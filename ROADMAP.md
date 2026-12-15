@@ -1,0 +1,31 @@
+# Pioneers roadmap (owner: Ethan; orchestrated by default agent, built by pioneers agent)
+
+Goal: self-hosted multiplayer Catan-style game, UI very close to colonist.io (original art/branding), playing vs friends (invite link, guest name or account) and vs smart bots. Run locally for now; Vercel/GitHub later (do NOT push/deploy without Ethan's approval).
+
+## Milestones (do in order; each ends with tests passing + a short report + screenshots)
+- M1 DONE: base engine + hot-seat board (26 tests).
+- M2 Multiplayer + lobby + auth:
+  - Node server (ws) hosting engine rooms; Next.js frontend; one command `npm run dev:all` starts everything. Document LAN/Tailscale access.
+  - Lobby: create game (choose ruleset: base / seafarers / cities-knights, players 3-4 (5-6 later), VP target, bots count, private/public), shareable invite link `/join/<code>`.
+  - Joining: guest (type a name, no signup) or account (username+password, SQLite, hashed with argon2/bcrypt; persistent stats). Session cookie. Reconnect to a game in progress.
+  - Hidden information per client (server sends each client only its own hand/dev cards; others see counts).
+  - Real propose / counter / accept / reject player-trade flow with other players, plus bank trade; game log; chat; turn timer option.
+  - Server-authoritative; clients send intents only.
+- M3 UI to colonist.io feel (see UI SPEC below). Compare against live colonist.io in a browser tool and iterate with screenshots until close.
+- M4 Seafarers (all official scenarios incl. the standard ones: Heading for New Shores, Four Islands, Fog Islands, Through the Desert, Forgotten Tribe, Cloth for Catan, Pirate Islands, Wonders). Fetch official rule PDFs, cite sections in tests.
+- M5 Cities & Knights (full: commodities, event die, barbarians, knights, city improvements, metropolises, progress cards (all), walls, merchant, defender of Catan VP, 13 VP).
+- M6 Bots: strong, rules-aware, uses the same engine action API (legal-move generator). Start with heuristic/expectimax (production value of intersections/pips, port/resource diversity, robber targeting, dev card timing, trade evaluation, longest road blocking, city/dev-card tempo, discard choice), then MCTS / rollouts for tuning. Difficulty levels. Benchmark: bots must beat a random bot ~100% and a naive greedy bot >60% in self-play over 500 seeded games; report results. Bots must never make illegal moves or stall.
+- M7 Polish: animations, sounds (original), mobile layout, 5-6 players, spectators, replays, rematch.
+
+## Rules correctness (non-negotiable)
+Every rule in base, 5-6 extension, Seafarers, and Cities & Knights must be implemented per the OFFICIAL rulebooks (catan.com/game-rules PDFs). Fetch the PDFs, extract rules into docs/rules/*.md with section citations, and write tests per rule (incl. edge cases: bank shortage, longest road splits/ties, robber/pirate, discard half, knights activation, barbarian attack ties, metropolis stealing, etc). Where the rulebook is ambiguous, pick the official/FAQ answer and note it. Make known house-rule variants lobby options. Never claim rules complete without a rule-by-rule checklist (docs/rules/CHECKLIST.md) all ticked with test names.
+
+## UI SPEC (colonist.io-like; original art)
+- Full-screen ocean-blue board centered, hexes with rounded pastel terrain colors, number tokens w/ pip dots (6/8 red), harbors with ratio badges, robber as dark pawn, hover highlights on legal vertices/edges (ghost pieces), click to build.
+- Top-left: game log / chat panel (collapsible) with colored player names and icons for events (dice, builds, trades, steals).
+- Right (or left) side: player panels list: avatar, name, VP, resource card count, dev card count, longest road/largest army badges, turn indicator ring.
+- Bottom center: your hand as real card faces (resource cards fanned/stacked with counts), dev cards beside it; bottom action bar: dice (roll button), build buttons (road/settlement/city/dev card) with costs & disabled states, trade button, end turn.
+- Trade UI: modal with offer/request card pickers, bank/port rates legend, propose to all or specific; incoming offers as banners with accept/decline/counter.
+- Dice with animation, robber steal/discard modals, resource-gain floating cards, sounds off by default.
+- Winning screen with stats. Dark/light. Responsive.
+- Research colonist.io in a browser (landing page, help pages, YouTube gameplay stills if reachable); grab screenshots to a docs/ui-reference folder (for internal reference only; don't ship their assets).
