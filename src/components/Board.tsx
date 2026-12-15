@@ -23,13 +23,13 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
   const b = s.board;
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
   return (
-    <svg viewBox="-400 -360 800 720" aria-label="board" className="board">
+    <svg viewBox="-340 -312 680 624" aria-label="board" className="board">
       <defs>
         <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" /></filter>
         <filter id="drop"><feDropShadow dx="0" dy="2" stdDeviation="1.5" floodOpacity=".45" /></filter>
         <pattern id="wave" width="44" height="26" patternUnits="userSpaceOnUse"><path d="M0 13 Q11 5 22 13 T44 13" stroke="#ffffff1c" strokeWidth="2" fill="none" /></pattern>
       </defs>
-      <rect x="-400" y="-360" width="800" height="720" fill="url(#wave)" />
+      <rect x="-600" y="-500" width="1200" height="1000" fill="url(#wave)" />
       {/* island: glow + sand rim */}
       <g strokeLinejoin="round">
         {b.hexes.map(h => <polygon key={'g' + h.id} points={hexPts(h)} fill="#7fe4ff" stroke="#7fe4ff" strokeWidth={30} filter="url(#glow)" opacity={0.8} />)}
@@ -49,7 +49,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
             </g>)}
             {s.robber === h.id && <g filter="url(#drop)" transform={`translate(${cx + (h.number ? 22 : 0)},${cy + (h.number ? -2 : 4)})`}>
               <ellipse cx={0} cy={14} rx={9} ry={4} fill="#0004" /><path d="M-8 14 Q-8 0 0 -2 Q8 0 8 14 Z" fill="#222" stroke="#000" /><circle cx={0} cy={-8} r={6.5} fill="#2b2b2b" stroke="#000" /></g>}
-            {can && <polygon points={hexPts(h)} fill="#fff" opacity={0.28} className="pulse" />}
+            {can && <polygon points={hexPts(h)} fill="#fff" fillOpacity={0.3} className="pulse" />}
           </g>
         );
       })}
@@ -76,7 +76,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           <g key={e.id} data-testid={`edge-${e.id}`} onClick={() => can && onEdge(e.id)} style={{ cursor: can ? 'pointer' : 'default' }}>
             {owner !== null
               ? <><line {...l} stroke="#000a" strokeWidth={11} strokeLinecap="round" /><line {...l} stroke={s.players[owner].color} strokeWidth={7} strokeLinecap="round" /></>
-              : <><line {...l} stroke="#fff" strokeOpacity={0.22} strokeWidth={16} strokeLinecap="round" /><line {...l} stroke={myColor} strokeOpacity={0.75} strokeWidth={7} strokeLinecap="round" className="pulse" /></>}
+              : <><line {...l} stroke="transparent" strokeWidth={34} strokeLinecap="round" /><line {...l} stroke="#fff" strokeOpacity={0.22} strokeWidth={16} strokeLinecap="round" /><line {...l} stroke={myColor} strokeOpacity={0.75} strokeWidth={7} strokeLinecap="round" className="pulse" /></>}
           </g>
         );
       })}
@@ -91,6 +91,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           <g key={v.id} data-testid={`vertex-${v.id}`} onClick={() => can && onVertex(v.id)} style={{ cursor: can ? 'pointer' : 'default' }} filter={bd ? 'url(#drop)' : undefined}>
             {bd ? <polygon points={bd.kind === 'settlement' ? settle : city} fill={col} stroke="#000" strokeWidth={2} strokeLinejoin="round" />
               : <><circle cx={x} cy={y} r={13} fill="#fff" fillOpacity={0.25} /><polygon points={settle} fill={col} fillOpacity={0.7} stroke="#fff" strokeWidth={1.5} className="pulse" /></>}
+            {can && <circle cx={x} cy={y - 3} r={34} fill="transparent" />}
             {can && bd && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
           </g>
         );

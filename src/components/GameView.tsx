@@ -4,6 +4,7 @@ import { COSTS, RESOURCES, legalRoad, legalSettlement, tradeRatio } from '@/engi
 import type { Action, ClientState, Hand, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK } from './Board';
+import PanZoom from './PanZoom';
 
 type Mode = null | 'road' | 'settlement' | 'city';
 const sum = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
@@ -27,6 +28,13 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const actor = setup ? setupP : s.current;
   const myTurn = me !== null && actor === me;
   const sp = actor;
+
+  const compact = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px), (max-height: 500px)').matches;
+  const [feedOpen, setFeedOpen] = useState(!compact);
+  const feedLen = s.log.length + room.chat.length;
+  const seen = useRef(feedLen);
+  useEffect(() => { if (feedOpen) seen.current = feedLen; }, [feedOpen, feedLen]);
+  const unread = feedLen - seen.current;
 
   // reset local mode whenever phase/turn changes
   useEffect(() => { setMode(null); }, [s.turn, s.phase]);
@@ -69,7 +77,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (setup) return myTurn ? `Place your ${s.setup.step}` : `${nm(sp)} is placing a ${s.setup.step}…`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
     if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
-    if (s.phase === 'robber') return myTurn ? 'Move the robber — click a hex' : `${nm(s.current)} is moving the robber…`;
+    if (s.phase === 'robber') return myTurn ? 'Move the robber — pick a hex' : `${nm(s.current)} is moving the robber…`;
     if (s.phase === 'roadBuilding') return myTurn ? `Place ${s.freeRoads} free road(s)` : `${nm(s.current)} is placing roads…`;
     return myTurn ? 'Your turn' : `${nm(s.current)}'s turn`;
   })();
@@ -77,7 +85,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   return (
     <div className="gv" data-testid="game-view">
       <div className="boardwrap">
-        <Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex} />
+        <PanZoom><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex} /></PanZoom>
       </div>
 
       <div className="topbar">
@@ -85,12 +93,13 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         <div className="chip">🏆 {s.vpTarget} VP</div>
         <Timer room={room} />
         {!connected && <div className="chip warn">Reconnecting…</div>}
+        <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread">{unread}</i> : null}</button>
       </div>
       <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
       {error && <div className="toast" data-testid="toast">{error}</div>}
 
       <Players s={s} room={room} />
-      <Feed s={s} room={room} send={send} />
+      <Feed s={s} room={room} send={send} open={feedOpen} setOpen={setFeedOpen} />
       <TradeBanner s={s} me={me} act={act} onCounter={() => setPanel('counter')} />
 
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} onDevPick={setDevPick} />}
@@ -157,8 +166,8 @@ function colorize(text: string, s: ClientState) {
 }
 const logIcon = (l: string) => /rolls/.test(l) ? '🎲' : /steals/.test(l) ? '🥷' : /trade|offer|counter|accepts|declines/.test(l) ? '🤝' : /builds|settlement|city/.test(l) ? '🏠' : /discard/.test(l) ? '🗑️' : /wins/.test(l) ? '🏆' : /Longest|Largest/.test(l) ? '🎖️' : /plays|buys/.test(l) ? '📜' : '•';
 
-function Feed({ s, room, send }: { s: ClientState; room: RoomView; send: (m: object) => void }) {
-  const [text, setText] = useState(''); const [open, setOpen] = useState(true);
+function Feed({ s, room, send, open, setOpen }: { s: ClientState; room: RoomView; send: (m: object) => void; open: boolean; setOpen: (o: boolean) => void }) {
+  const [text, setText] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const items = useMemo(() => {
     const out: { k: string; node: React.ReactNode }[] = [];
@@ -256,13 +265,14 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade 
   );
   return (
     <div className="actions">
-      <button className={'roll' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
+      {s.phase === 'roll' || s.phase === 'setup'
+        ? <button className={'primary' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
+        : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>End turn ▶</button>}
       <B k="road" label="Road" icon="🛤️" c={COSTS.road} />
       <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />
       <B k="city" label="City" icon="🏙️" c={COSTS.city} />
       <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span></button>
-      <button className="act" data-testid="open-trade" disabled={!(myTurn && s.phase === 'main') && !(s.phase === 'main')} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
-      <button className={'end' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>End turn ▶</button>
+      <button className="act" data-testid="open-trade" disabled={s.phase !== 'main'} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
     </div>
   );
 }

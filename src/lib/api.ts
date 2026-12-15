@@ -21,7 +21,7 @@ export function useMe() {
 
 const wsUrl = () => process.env.NEXT_PUBLIC_WS_URL ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname}:4000`;
 
-export function useRoom(code: string) {
+export function useRoom(code: string, enabled = true) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [gone, setGone] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -30,6 +30,7 @@ export function useRoom(code: string) {
   const errTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
+    if (!enabled) return;
     let closed = false; let retry = 0; let timer: ReturnType<typeof setTimeout>;
     const open = () => {
       const ws = new WebSocket(wsUrl()); wsRef.current = ws;
@@ -44,7 +45,7 @@ export function useRoom(code: string) {
     };
     open();
     return () => { closed = true; clearTimeout(timer); wsRef.current?.close(); };
-  }, [code]);
+  }, [code, enabled]);
 
   const send = useCallback((m: object) => { if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify(m)); }, []);
   const act = useCallback((action: Action) => send({ t: 'action', action }), [send]);
