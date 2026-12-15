@@ -139,7 +139,7 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
           <div key={p.id} className={'pp' + (cur ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color }} data-testid={`player-${p.id}`}>
             <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
             <div className="pi">
-              <div className="pn">{p.name}{s.me === p.id && ' (you)'}</div>
+              <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}</div>
               <div className="ps">
                 <span title="Cards in hand">🃏 {p.handCount}</span>
                 <span title="Development cards">📜 {p.devCount}</span>
