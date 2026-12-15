@@ -152,7 +152,10 @@ function checkWin(s: GameState) {
   if (totalVP(s, s.current) >= s.vpTarget) { s.phase = 'over'; s.winner = s.current; s.log.push(`${s.players[s.current].name} wins!`); }
 }
 
+/** Reject unknown keys / non-integer counts (e.g. {knight:1}) that would otherwise slip past RESOURCES-only loops. */
+const malformed = (h: Partial<Hand>) => Object.entries(h).some(([k, v]) => !RESOURCES.includes(k as Resource) || !Number.isInteger(v));
 function checkTradeTerms(give: Partial<Hand>, get: Partial<Hand>): string | null {
+  if (malformed(give) || malformed(get)) return 'Bad amount';
   if (total(give) < 1 || total(get) < 1) return 'Trade must give and get something';
   for (const r of RESOURCES) {
     if ((give[r] ?? 0) < 0 || (get[r] ?? 0) < 0) return 'Bad amount';
@@ -185,6 +188,7 @@ function step(s: GameState, a: Action): string | null {
     const owe = s.discards[a.player];
     if (!owe) return 'Player does not need to discard';
     const pl = s.players[a.player];
+    if (malformed(a.cards) || RESOURCES.some(r => (a.cards[r] ?? 0) < 0)) return 'Bad amount';
     if (total(a.cards) !== owe) return `Must discard exactly ${owe}`;
     if (!canAfford(pl.hand, a.cards)) return 'Not enough cards';
     for (const r of RESOURCES) { const n = a.cards[r] ?? 0; if (n < 0) return 'Bad amount'; pl.hand[r] -= n; s.bank[r] += n; }
@@ -237,7 +241,7 @@ function step(s: GameState, a: Action): string | null {
       if (s.phase === 'roadBuilding') {
         if (!legalRoad(s, s.current, a.edge)) return 'Illegal road spot';
         s.roads[a.edge] = s.current; s.freeRoads--;
-        if (s.freeRoads <= 0 || roadCount(s, s.current) >= LIMITS.road || !s.board.edges.some(e => legalRoad(s, s.current, e.id))) { s.phase = 'main'; s.freeRoads = 0; }
+        if (s.freeRoads <= 0 || roadCount(s, s.current) >= LIMITS.road || !s.board.edges.some(e => legalRoad(s, s.current, e.id))) { s.phase = s.afterRobber; s.freeRoads = 0; }
         updateLongestRoad(s); checkWin(s);
         return null;
       }
@@ -311,7 +315,7 @@ function step(s: GameState, a: Action): string | null {
     case 'playKnight': case 'playRoadBuilding': case 'playYearOfPlenty': case 'playMonopoly': {
       const kind: DevType = a.type === 'playKnight' ? 'knight' : a.type === 'playRoadBuilding' ? 'roadBuilding' : a.type === 'playYearOfPlenty' ? 'yearOfPlenty' : 'monopoly';
       if (s.devPlayedThisTurn) return 'Already played a development card this turn';
-      if (kind === 'knight' ? !(s.phase === 'roll' || s.phase === 'main') : s.phase !== 'main') return 'Cannot play that now';
+      if (!(s.phase === 'roll' || s.phase === 'main')) return 'Cannot play that now'; // CN3081 p.9: any dev card may be played before the roll or in the Action phase
       if (me.dev[kind] < 1) return 'You do not have a playable card';
       me.dev[kind]--; s.devPlayedThisTurn = true;
       s.log.push(`${name} plays ${kind}.`);
@@ -320,7 +324,7 @@ function step(s: GameState, a: Action): string | null {
         s.afterRobber = s.phase as 'roll' | 'main'; s.phase = 'robber';
       } else if (a.type === 'playRoadBuilding') {
         const left = LIMITS.road - roadCount(s, s.current);
-        if (left > 0 && s.board.edges.some(e => legalRoad(s, s.current, e.id))) { s.phase = 'roadBuilding'; s.freeRoads = Math.min(2, left); }
+        if (left > 0 && s.board.edges.some(e => legalRoad(s, s.current, e.id))) { s.afterRobber = s.phase as 'roll' | 'main'; s.phase = 'roadBuilding'; s.freeRoads = Math.min(2, left); }
       } else if (a.type === 'playYearOfPlenty') {
         for (const r of [a.a, a.b]) { if (!RESOURCES.includes(r)) return 'Bad resource'; }
         const need: Partial<Hand> = {}; need[a.a] = (need[a.a] ?? 0) + 1; need[a.b] = (need[a.b] ?? 0) + 1;
@@ -350,8 +354,7 @@ function step(s: GameState, a: Action): string | null {
       if (s.phase !== 'main') return 'Cannot trade now';
       const other = s.players[a.with];
       if (!other || a.with === s.current) return 'Pick another player';
-      if (total(a.give) < 1 || total(a.get) < 1) return 'Trade must give and get something';
-      for (const r of RESOURCES) { if ((a.give[r] ?? 0) < 0 || (a.get[r] ?? 0) < 0) return 'Bad amount'; if ((a.give[r] ?? 0) > 0 && (a.get[r] ?? 0) > 0) return 'Cannot swap same resource'; }
+      const badTerms = checkTradeTerms(a.give, a.get); if (badTerms) return badTerms;
       if (!canAfford(me.hand, a.give) || !canAfford(other.hand, a.get)) return 'Someone lacks the cards';
       for (const r of RESOURCES) {
         const g = a.give[r] ?? 0, t = a.get[r] ?? 0;
@@ -414,6 +417,7 @@ function step(s: GameState, a: Action): string | null {
       for (const k of Object.keys(me.newDev) as DevType[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; }
       s.current = (s.current + 1) % s.players.length;
       s.turn++; s.phase = 'roll'; s.dice = null; s.devPlayedThisTurn = false;
+      checkWin(s); // CN3081 p.10: VPs gained on others' turns (e.g. Longest Route) win once it is your turn
       return null;
     }
   }
