@@ -29,3 +29,9 @@ Every rule in base, 5-6 extension, Seafarers, and Cities & Knights must be imple
 - Dice with animation, robber steal/discard modals, resource-gain floating cards, sounds off by default.
 - Winning screen with stats. Dark/light. Responsive.
 - Research colonist.io in a browser (landing page, help pages, YouTube gameplay stills if reachable); grab screenshots to a docs/ui-reference folder (for internal reference only; don't ship their assets).
+
+## RESPONSIVE / MOBILE REQUIREMENT (added by Ethan; applies to every milestone)
+- The whole app (landing, lobby, join page, game, trade, modals, game-over) must be fully usable on a phone (iPhone Safari, ~390x844, portrait AND landscape), tablet and desktop. Test each at 390x844, 768x1024, 1440x900 with screenshots.
+- Mobile game UI: board fills the screen with pinch-zoom + drag-pan and tap targets >=44px; hand as a compact bottom card tray; collapsible log/chat and player panels (drawers/sheets); big, thumb-reachable action bar (roll, build, trade, end turn); legal build spots easy to tap; no hover-only interactions; no horizontal page scroll; safe-area insets; works as a Home Screen web app (PWA manifest).
+- Easy to use: first-time player can create a game and start playing in <30s; tooltips/legend for costs and trade rates; clear "your turn" indicator and prompts of what to do next; undo-free but confirm-on-risky actions; readable at a glance.
+- Orchestrator rejects "done" unless mobile screenshots (portrait phone) of lobby + in-game + trade modal look good and a full turn can be played with touch emulation.

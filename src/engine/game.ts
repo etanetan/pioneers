@@ -17,7 +17,8 @@ const emptyDev = (): DevHand => ({ knight: 0, victoryPoint: 0, roadBuilding: 0, 
 const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const canAfford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
-export function newGame(seed: number, names: string[]): GameState {
+export interface GameOptions { vpTarget?: number }
+export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 3 || names.length > 4) throw new Error('3-4 players');
   const s: GameState = {
     seed, rng: seed >>> 0, board: null as never, players: [], buildings: [], roads: [], robber: 0,
@@ -25,7 +26,7 @@ export function newGame(seed: number, names: string[]): GameState {
     phase: 'setup', current: 0, turn: 0, setup: { index: 0, step: 'settlement', lastVertex: null },
     dice: null, discards: {}, afterRobber: 'main', freeRoads: 0, devPlayedThisTurn: false,
     longestRoad: { holder: null, length: 0 }, largestArmy: { holder: null, size: 0 },
-    winner: null, log: [],
+    winner: null, vpTarget: opts.vpTarget ?? 10, trade: null, tradeSeq: 0, log: [],
   };
   s.board = generateBoard(s);
   s.buildings = s.board.vertices.map(() => null);
@@ -39,6 +40,13 @@ export function newGame(seed: number, names: string[]): GameState {
   s.devDeck = shuffle(s, deck);
   s.log.push('Game started. Setup: place a settlement and a road.');
   return s;
+}
+
+/** Who must send this action (server uses this to authorize). */
+export function actorFor(s: GameState, a: Action): number {
+  if (a.type === 'discard' || a.type === 'respondTrade') return a.player;
+  if (s.phase === 'setup') return setupPlayer(s);
+  return s.current;
 }
 
 /** Setup order: 0..n-1 then n-1..0. */
@@ -62,14 +70,15 @@ export function totalVP(s: GameState, p: number): number {
   return publicVP(s, p) + pl.dev.victoryPoint + pl.newDev.victoryPoint;
 }
 
-export function legalSettlement(s: GameState, p: number, v: number, needRoad: boolean): boolean {
+type Geo = Pick<GameState, 'board' | 'buildings' | 'roads'>;
+export function legalSettlement(s: Geo, p: number, v: number, needRoad: boolean): boolean {
   const vx = s.board.vertices[v];
   if (!vx || s.buildings[v]) return false;
   if (vx.neighbors.some(n => s.buildings[n])) return false;
   if (needRoad && !vx.edges.some(e => s.roads[e] === p)) return false;
   return true;
 }
-export function legalRoad(s: GameState, p: number, e: number): boolean {
+export function legalRoad(s: Geo, p: number, e: number): boolean {
   const ed = s.board.edges[e];
   if (!ed || s.roads[e] !== null) return false;
   return [ed.a, ed.b].some(v => {
@@ -84,7 +93,7 @@ function legalSetupRoad(s: GameState, e: number): boolean {
   return !!ed && s.roads[e] === null && s.setup.lastVertex !== null && (ed.a === s.setup.lastVertex || ed.b === s.setup.lastVertex);
 }
 
-export function tradeRatio(s: GameState, p: number, r: Resource): number {
+export function tradeRatio(s: Geo, p: number, r: Resource): number {
   let ratio = 4;
   for (const h of s.board.harbors) {
     const e = s.board.edges[h.edge];
@@ -140,7 +149,16 @@ function updateLargestArmy(s: GameState) {
 }
 function checkWin(s: GameState) {
   if (s.phase === 'setup') return;
-  if (totalVP(s, s.current) >= 10) { s.phase = 'over'; s.winner = s.current; s.log.push(`${s.players[s.current].name} wins!`); }
+  if (totalVP(s, s.current) >= s.vpTarget) { s.phase = 'over'; s.winner = s.current; s.log.push(`${s.players[s.current].name} wins!`); }
+}
+
+function checkTradeTerms(give: Partial<Hand>, get: Partial<Hand>): string | null {
+  if (total(give) < 1 || total(get) < 1) return 'Trade must give and get something';
+  for (const r of RESOURCES) {
+    if ((give[r] ?? 0) < 0 || (get[r] ?? 0) < 0) return 'Bad amount';
+    if ((give[r] ?? 0) > 0 && (get[r] ?? 0) > 0) return 'Cannot swap same resource';
+  }
+  return null;
 }
 
 function pay(s: GameState, p: number, cost: Partial<Hand>) {
@@ -342,7 +360,56 @@ function step(s: GameState, a: Action): string | null {
       s.log.push(`${name} trades with ${other.name}.`);
       return null;
     }
+    case 'proposeTrade': {
+      if (s.phase !== 'main') return 'Cannot trade now';
+      const bad = checkTradeTerms(a.give, a.get); if (bad) return bad;
+      if (!canAfford(me.hand, a.give)) return 'You lack those cards';
+      const to = (a.to && a.to.length ? a.to : s.players.map(p => p.id)).filter(i => i !== s.current && s.players[i]);
+      if (!to.length) return 'Pick someone to trade with';
+      s.trade = { id: ++s.tradeSeq, from: s.current, to: [...new Set(to)], give: a.give, get: a.get, responses: {} };
+      s.log.push(`${name} offers a trade.`);
+      return null;
+    }
+    case 'respondTrade': {
+      const t = s.trade; if (!t) return 'No open trade';
+      if (!t.to.includes(a.player)) return 'Not offered to you';
+      const rp = s.players[a.player];
+      if (a.response === 'accept') {
+        if (!canAfford(rp.hand, t.get)) return 'You lack those cards';
+        t.responses[a.player] = { kind: 'accept' };
+        s.log.push(`${rp.name} accepts the offer.`);
+      } else if (a.response === 'reject') {
+        t.responses[a.player] = { kind: 'reject' };
+        s.log.push(`${rp.name} declines the offer.`);
+      } else {
+        const give = a.give ?? {}, get = a.get ?? {};
+        const bad = checkTradeTerms(give, get); if (bad) return bad;
+        if (!canAfford(me.hand, give)) return 'Proposer lacks those cards';
+        if (!canAfford(rp.hand, get)) return 'You lack those cards';
+        t.responses[a.player] = { kind: 'counter', give, get };
+        s.log.push(`${rp.name} counters the offer.`);
+      }
+      return null;
+    }
+    case 'confirmTrade': {
+      const t = s.trade; if (!t) return 'No open trade';
+      const r = t.responses[a.with];
+      if (!r || r.kind === 'reject') return 'That player has not accepted';
+      const give = r.kind === 'counter' ? r.give! : t.give, get = r.kind === 'counter' ? r.get! : t.get;
+      const other = s.players[a.with];
+      if (!canAfford(me.hand, give) || !canAfford(other.hand, get)) return 'Someone lacks the cards';
+      for (const k of RESOURCES) { const g = give[k] ?? 0, w = get[k] ?? 0; me.hand[k] += w - g; other.hand[k] += g - w; }
+      s.trade = null;
+      s.log.push(`${name} trades with ${other.name}.`);
+      return null;
+    }
+    case 'cancelTrade': {
+      if (!s.trade) return 'No open trade';
+      s.trade = null; s.log.push(`${name} cancels the offer.`);
+      return null;
+    }
     case 'endTurn': {
+      s.trade = null;
       if (s.phase !== 'main') return 'Cannot end turn now';
       for (const k of Object.keys(me.newDev) as DevType[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; }
       s.current = (s.current + 1) % s.players.length;
