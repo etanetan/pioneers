@@ -1,0 +1,161 @@
+import { randomInt } from 'node:crypto';
+import { Action, GameState, ClientState, COLORS, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
+import { Store, User } from './db';
+
+export interface Settings {
+  ruleset: 'base'; maxPlayers: 3 | 4; vpTarget: number; bots: number; isPublic: boolean; turnTimer: number; // seconds, 0 = off
+}
+export interface Seat { userId: number; name: string; isGuest: boolean }
+export interface ChatMsg { name: string; seat: number; text: string; at: number; logIndex: number }
+export interface Room {
+  code: string; host: number; settings: Settings; status: 'lobby' | 'playing' | 'over';
+  seats: Seat[]; chat: ChatMsg[]; state: GameState | null; deadline: number | null; timerKey: string; recorded: boolean; created: number;
+}
+export interface RoomView {
+  code: string; settings: Settings; status: Room['status']; hostSeat: number; mySeat: number | null;
+  seats: { name: string; color: string; online: boolean; isGuest: boolean }[];
+  game: ClientState | null; chat: ChatMsg[]; deadline: number | null; now: number;
+}
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const DEFAULTS: Settings = { ruleset: 'base', maxPlayers: 4, vpTarget: 10, bots: 0, isPublic: false, turnTimer: 0 };
+
+export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
+  const s = { ...base };
+  if (input && typeof input === 'object') {
+    if (input.maxPlayers === 3 || input.maxPlayers === 4) s.maxPlayers = input.maxPlayers;
+    if (Number.isInteger(input.vpTarget) && input.vpTarget >= 5 && input.vpTarget <= 20) s.vpTarget = input.vpTarget;
+    if (typeof input.isPublic === 'boolean') s.isPublic = input.isPublic;
+    if (Number.isInteger(input.turnTimer) && input.turnTimer >= 0 && input.turnTimer <= 600) s.turnTimer = input.turnTimer;
+  }
+  return s; // ruleset fixed to base and bots fixed to 0 until M4/M6
+}
+
+export class Hub {
+  rooms = new Map<string, Room>();
+  online = new Map<string, Map<number, number>>(); // code -> userId -> connection count
+  onChange: (code: string) => void = () => {};
+  constructor(public store: Store, public now: () => number = Date.now) {
+    for (const j of store.allRooms()) { const r: Room = JSON.parse(j); this.rooms.set(r.code, r); }
+  }
+
+  private save(r: Room) { this.store.saveRoom(r.code, JSON.stringify(r)); this.onChange(r.code); }
+  seatOf(r: Room, u: User | null): number | null {
+    if (!u) return null; const i = r.seats.findIndex(s => s.userId === u.id); return i < 0 ? null : i;
+  }
+  setOnline(code: string, userId: number, delta: 1 | -1) {
+    let m = this.online.get(code); if (!m) this.online.set(code, (m = new Map()));
+    const n = (m.get(userId) ?? 0) + delta; if (n <= 0) m.delete(userId); else m.set(userId, n);
+    this.onChange(code);
+  }
+
+  create(u: User, input: any): Room {
+    let code: string;
+    do { code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join(''); } while (this.rooms.has(code));
+    const r: Room = {
+      code, host: u.id, settings: cleanSettings(input), status: 'lobby', seats: [{ userId: u.id, name: u.name, isGuest: u.isGuest }],
+      chat: [], state: null, deadline: null, timerKey: '', recorded: false, created: this.now(),
+    };
+    this.rooms.set(code, r); this.save(r); return r;
+  }
+
+  join(code: string, u: User): Room | string {
+    const r = this.rooms.get(code.toUpperCase()); if (!r) return 'No such game';
+    if (this.seatOf(r, u) !== null) return r; // reconnect
+    if (r.status !== 'lobby') return 'Game already started';
+    if (r.seats.length >= r.settings.maxPlayers) return 'Game is full';
+    r.seats.push({ userId: u.id, name: u.name, isGuest: u.isGuest }); this.save(r); return r;
+  }
+
+  leave(r: Room, u: User) {
+    if (r.status !== 'lobby') return;
+    r.seats = r.seats.filter(s => s.userId !== u.id);
+    if (!r.seats.length) { this.rooms.delete(r.code); this.store.deleteRoom(r.code); this.onChange(r.code); return; }
+    if (r.host === u.id) r.host = r.seats[0].userId;
+    this.save(r);
+  }
+
+  setSettings(r: Room, u: User, input: any): string | null {
+    if (r.host !== u.id) return 'Only the host can change settings';
+    if (r.status !== 'lobby') return 'Game already started';
+    const s = cleanSettings(input, r.settings);
+    if (r.seats.length > s.maxPlayers) return 'Too many players seated for that size';
+    r.settings = s; this.save(r); return null;
+  }
+
+  start(r: Room, u: User, seed = randomInt(1, 2 ** 31)): string | null {
+    if (r.host !== u.id) return 'Only the host can start';
+    if (r.status !== 'lobby') return 'Already started';
+    if (r.seats.length < 3) return 'Need at least 3 players';
+    r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.vpTarget });
+    r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
+  }
+
+  act(r: Room, u: User, action: Action): string | null {
+    if (r.status !== 'playing' || !r.state) return 'Game is not running';
+    const seat = this.seatOf(r, u); if (seat === null) return 'You are not in this game';
+    if (!action || typeof action !== 'object' || typeof (action as any).type !== 'string') return 'Bad action';
+    if ((action as any).type === 'playerTrade') return 'Use propose/accept'; // atomic trade is hot-seat only
+    if (actorFor(r.state, action) !== seat) return 'Not your turn';
+    return this.applyAction(r, action);
+  }
+
+  private applyAction(r: Room, action: Action): string | null {
+    const res = apply(r.state!, action);
+    if (!res.ok) return res.error;
+    r.state = res.state;
+    if (r.state.phase === 'over') this.finish(r);
+    this.touchTimer(r); this.save(r); return null;
+  }
+
+  private finish(r: Room) {
+    r.status = 'over'; r.deadline = null;
+    if (!r.recorded) { r.recorded = true; r.seats.forEach((s, i) => this.store.recordResult(s.userId, r.state!.winner === i)); }
+  }
+
+  private touchTimer(r: Room) {
+    const s = r.state; if (!s || r.status !== 'playing' || !r.settings.turnTimer) { r.deadline = null; return; }
+    const key = `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${Object.keys(s.discards).join(',')}`;
+    if (key !== r.timerKey) { r.timerKey = key; r.deadline = this.now() + r.settings.turnTimer * 1000; }
+  }
+
+  /** Called every second: auto-plays for whoever ran out of time. */
+  tick() {
+    for (const r of this.rooms.values()) {
+      if (r.status !== 'playing' || !r.state || !r.deadline || this.now() < r.deadline) continue;
+      const a = autoMove(r.state);
+      if (!a) continue;
+      if (this.applyAction(r, a)) { // auto-move rejected: bump timer to avoid spinning
+        r.deadline = this.now() + 5000; this.save(r);
+      }
+    }
+  }
+
+  chat(r: Room, u: User, text: string): string | null {
+    const seat = this.seatOf(r, u); if (seat === null) return 'Join the game to chat';
+    text = String(text ?? '').trim().slice(0, 300); if (!text) return null;
+    r.chat.push({ name: r.seats[seat].name, seat, text, at: this.now(), logIndex: r.state?.log.length ?? 0 });
+    if (r.chat.length > 200) r.chat.shift();
+    this.save(r); return null;
+  }
+
+  view(r: Room, u: User | null): RoomView {
+    const seat = this.seatOf(r, u);
+    const on = this.online.get(r.code);
+    return {
+      code: r.code, settings: r.settings, status: r.status, mySeat: seat,
+      hostSeat: r.seats.findIndex(s => s.userId === r.host),
+      seats: r.seats.map((s, i) => ({ name: s.name, color: COLORS[i], online: !!on?.get(s.userId), isGuest: s.isGuest })),
+      game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
+    };
+  }
+
+  publicList() {
+    return [...this.rooms.values()].filter(r => r.settings.isPublic && r.status === 'lobby' && r.seats.length < r.settings.maxPlayers)
+      .map(r => ({ code: r.code, host: r.seats[0].name, players: r.seats.length, maxPlayers: r.settings.maxPlayers, vpTarget: r.settings.vpTarget }));
+  }
+  mine(u: User) {
+    return [...this.rooms.values()].filter(r => this.seatOf(r, u) !== null && r.status !== 'over')
+      .map(r => ({ code: r.code, status: r.status, players: r.seats.map(s => s.name) }));
+  }
+}

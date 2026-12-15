@@ -1,2 +1,2 @@
-import Game from '@/components/Game';
-export default function Page() { return <Game />; }
+import Home from '@/components/Home';
+export default function Page() { return <Home />; }

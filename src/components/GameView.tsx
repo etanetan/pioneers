@@ -1,0 +1,404 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { COSTS, RESOURCES, legalRoad, legalSettlement, tradeRatio } from '@/engine';
+import type { Action, ClientState, Hand, Resource } from '@/engine';
+import type { RoomView } from '@/lib/api';
+import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK } from './Board';
+
+type Mode = null | 'road' | 'settlement' | 'city';
+const sum = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
+const afford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
+const DEV_LABEL: Record<string, string> = { knight: 'Knight', victoryPoint: 'Victory Point', roadBuilding: 'Road Building', yearOfPlenty: 'Year of Plenty', monopoly: 'Monopoly' };
+const DEV_ICON: Record<string, string> = { knight: '⚔️', victoryPoint: '🏆', roadBuilding: '🛤️', yearOfPlenty: '🎁', monopoly: '💰' };
+const DICE = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+
+interface Props { room: RoomView; send: (m: object) => void; act: (a: Action) => void; error: string; connected: boolean }
+
+export default function GameView({ room, send, act, error, connected }: Props) {
+  const s = room.game!;
+  const me = room.mySeat;
+  const mine = me !== null ? s.players[me] : null;
+  const [mode, setMode] = useState<Mode>(null);
+  const [panel, setPanel] = useState<null | 'trade' | 'counter'>(null);
+  const [victimHex, setVictimHex] = useState<number | null>(null);
+  const [devPick, setDevPick] = useState<null | 'yearOfPlenty' | 'monopoly'>(null);
+  const setupP = s.players.length ? (s.setup.index < s.players.length ? s.setup.index : 2 * s.players.length - 1 - s.setup.index) : 0;
+  const setup = s.phase === 'setup';
+  const actor = setup ? setupP : s.current;
+  const myTurn = me !== null && actor === me;
+  const sp = actor;
+
+  // reset local mode whenever phase/turn changes
+  useEffect(() => { setMode(null); }, [s.turn, s.phase]);
+
+  const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : 'road') : s.phase === 'roadBuilding' ? 'road' : mode;
+
+  const vertexSpots = useMemo(() => {
+    const out = new Set<number>();
+    if (!myTurn) return out;
+    if (effMode === 'settlement' && (setup || s.phase === 'main')) s.board.vertices.forEach(v => legalSettlement(s, sp, v.id, !setup) && out.add(v.id));
+    if (effMode === 'city' && s.phase === 'main') s.board.vertices.forEach(v => s.buildings[v.id]?.owner === sp && s.buildings[v.id]!.kind === 'settlement' && out.add(v.id));
+    return out;
+  }, [s, effMode, setup, sp, myTurn]);
+  const edgeSpots = useMemo(() => {
+    const out = new Set<number>();
+    if (!myTurn || effMode !== 'road') return out;
+    if (setup) s.board.edges.forEach(e => (e.a === s.setup.lastVertex || e.b === s.setup.lastVertex) && s.roads[e.id] === null && out.add(e.id));
+    else if (s.phase === 'main' || s.phase === 'roadBuilding') s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
+    return out;
+  }, [s, effMode, setup, sp, myTurn]);
+  const hexSpots = useMemo(() => new Set(myTurn && s.phase === 'robber' ? s.board.hexes.filter(h => h.id !== s.robber).map(h => h.id) : []), [s, myTurn]);
+
+  const victimsOf = (hex: number) => {
+    const set = new Set<number>();
+    s.board.hexes[hex].vertices.forEach(v => { const b = s.buildings[v]; if (b && b.owner !== s.current && s.players[b.owner].handCount > 0) set.add(b.owner); });
+    return [...set];
+  };
+  const onHex = (h: number) => { const v = victimsOf(h); if (v.length > 1) setVictimHex(h); else act({ type: 'moveRobber', hex: h, victim: v[0] }); };
+  const onVertex = (v: number) => { act(effMode === 'city' ? { type: 'buildCity', vertex: v } : { type: 'placeSettlement', vertex: v }); setMode(null); };
+  const onEdge = (e: number) => { act({ type: 'placeRoad', edge: e }); if (s.phase !== 'roadBuilding') setMode(null); };
+
+  const myColor = mine?.color ?? '#fff';
+  const hand = mine?.hand;
+  const canBuild = myTurn && s.phase === 'main' && !!hand;
+  const iOweDiscard = me !== null && s.phase === 'discard' && !!s.discards[me];
+
+  const prompt = (() => {
+    const nm = (i: number) => s.players[i].name;
+    if (s.phase === 'over') return `🏆 ${nm(s.winner!)} wins!`;
+    if (setup) return myTurn ? `Place your ${s.setup.step}` : `${nm(sp)} is placing a ${s.setup.step}…`;
+    if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
+    if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
+    if (s.phase === 'robber') return myTurn ? 'Move the robber — click a hex' : `${nm(s.current)} is moving the robber…`;
+    if (s.phase === 'roadBuilding') return myTurn ? `Place ${s.freeRoads} free road(s)` : `${nm(s.current)} is placing roads…`;
+    return myTurn ? 'Your turn' : `${nm(s.current)}'s turn`;
+  })();
+
+  return (
+    <div className="gv" data-testid="game-view">
+      <div className="boardwrap">
+        <Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex} />
+      </div>
+
+      <div className="topbar">
+        <div className="chip">Game <b>{room.code}</b></div>
+        <div className="chip">🏆 {s.vpTarget} VP</div>
+        <Timer room={room} />
+        {!connected && <div className="chip warn">Reconnecting…</div>}
+      </div>
+      <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
+      {error && <div className="toast" data-testid="toast">{error}</div>}
+
+      <Players s={s} room={room} />
+      <Feed s={s} room={room} send={send} />
+      <TradeBanner s={s} me={me} act={act} onCounter={() => setPanel('counter')} />
+
+      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} onDevPick={setDevPick} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => setPanel('trade')} />}
+      {s.dice && <Dice d={s.dice} />}
+
+      {panel && mine && hand && <TradeComposer s={s} me={me!} hand={hand} counter={panel === 'counter'} act={act} onClose={() => setPanel(null)} />}
+      {iOweDiscard && hand && <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />}
+      {victimHex !== null && (
+        <div className="modal"><div className="panel">
+          <h3>Steal from…</h3>
+          <div className="row">{victimsOf(victimHex).map(v => <button key={v} className="cta" style={{ background: s.players[v].color }} onClick={() => { act({ type: 'moveRobber', hex: victimHex, victim: v }); setVictimHex(null); }}>{s.players[v].name} ({s.players[v].handCount})</button>)}</div>
+        </div></div>
+      )}
+      {devPick && <DevPick kind={devPick} act={act} onClose={() => setDevPick(null)} />}
+      {s.phase === 'over' && <Winner s={s} room={room} />}
+    </div>
+  );
+}
+
+function Timer({ room }: { room: RoomView }) {
+  const [, tick] = useState(0);
+  const skew = useRef(0);
+  useEffect(() => { skew.current = Date.now() - room.now; }, [room.now]);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t); }, []);
+  if (!room.deadline) return null;
+  const left = Math.max(0, Math.ceil((room.deadline + skew.current - Date.now()) / 1000));
+  return <div className={'chip' + (left <= 10 ? ' warn' : '')} data-testid="timer">⏱ {left}s</div>;
+}
+
+function Players({ s, room }: { s: ClientState; room: RoomView }) {
+  return (
+    <div className="players">
+      {s.players.map(p => {
+        const cur = (s.phase === 'setup' ? (s.setup.index < s.players.length ? s.setup.index : 2 * s.players.length - 1 - s.setup.index) : s.current) === p.id;
+        return (
+          <div key={p.id} className={'pp' + (cur ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color }} data-testid={`player-${p.id}`}>
+            <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
+            <div className="pi">
+              <div className="pn">{p.name}{s.me === p.id && ' (you)'}</div>
+              <div className="ps">
+                <span title="Cards in hand">🃏 {p.handCount}</span>
+                <span title="Development cards">📜 {p.devCount}</span>
+                <span title="Knights played">⚔️ {p.knightsPlayed}</span>
+                {s.longestRoad.holder === p.id && <span title="Longest Road">🛣️</span>}
+                {s.largestArmy.holder === p.id && <span title="Largest Army">🛡️</span>}
+              </div>
+            </div>
+            <div className="vp" title="Victory points">{p.vp}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function colorize(text: string, s: ClientState) {
+  const names = s.players.map(p => p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`(${names.join('|')})`, 'g');
+  return text.split(re).map((part, i) => {
+    const p = s.players.find(p => p.name === part);
+    return p ? <b key={i} style={{ color: p.color }}>{part}</b> : <span key={i}>{part}</span>;
+  });
+}
+const logIcon = (l: string) => /rolls/.test(l) ? '🎲' : /steals/.test(l) ? '🥷' : /trade|offer|counter|accepts|declines/.test(l) ? '🤝' : /builds|settlement|city/.test(l) ? '🏠' : /discard/.test(l) ? '🗑️' : /wins/.test(l) ? '🏆' : /Longest|Largest/.test(l) ? '🎖️' : /plays|buys/.test(l) ? '📜' : '•';
+
+function Feed({ s, room, send }: { s: ClientState; room: RoomView; send: (m: object) => void }) {
+  const [text, setText] = useState(''); const [open, setOpen] = useState(true);
+  const ref = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => {
+    const out: { k: string; node: React.ReactNode }[] = [];
+    s.log.forEach((l, i) => {
+      room.chat.filter(c => c.logIndex === i).forEach((c, j) => out.push({ k: `c${i}-${j}`, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> }));
+      out.push({ k: `l${i}`, node: <div className="msg"><span className="ic">{logIcon(l)}</span> {colorize(l, s)}</div> });
+    });
+    room.chat.filter(c => c.logIndex >= s.log.length).forEach((c, j) => out.push({ k: `cz${j}`, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> }));
+    return out;
+  }, [s, room.chat, room.seats]);
+  useEffect(() => { ref.current?.scrollTo(0, ref.current.scrollHeight); }, [items.length, open]);
+  return (
+    <div className={'feed' + (open ? '' : ' closed')}>
+      <div className="feedhead" onClick={() => setOpen(!open)}>Log &amp; chat <span>{open ? '▾' : '▴'}</span></div>
+      {open && <>
+        <div className="feedbody" ref={ref} data-testid="feed">{items.map(i => <div key={i.k}>{i.node}</div>)}</div>
+        {room.mySeat !== null && <input className="chatin" data-testid="chat-input" placeholder="Say something…" value={text} maxLength={300} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim()) { send({ t: 'chat', text }); setText(''); } }} />}
+      </>}
+    </div>
+  );
+}
+
+function Card({ r, n, dim, onClick, small }: { r: Resource; n?: number; dim?: boolean; onClick?: () => void; small?: boolean }) {
+  return (
+    <div className={'card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (onClick ? ' click' : '')} onClick={onClick} data-testid={`card-${r}`}
+      style={{ background: `linear-gradient(160deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }} title={RES_NAME[r]}>
+      <div className="ci">{RES_ICON[r]}</div>
+      {n !== undefined && <div className="cn">{n}</div>}
+    </div>
+  );
+}
+const CardRow = ({ h, small }: { h: Partial<Hand>; small?: boolean }) => <span className="cardrow">{RESOURCES.filter(r => (h[r] ?? 0) > 0).map(r => <span key={r} className="cardx"><Card r={r} small={small} />{(h[r] ?? 0) > 1 && <i>×{h[r]}</i>}</span>)}</span>;
+
+function HandBar({ s, mine, act, myTurn, onDevPick }: { s: ClientState; mine: ClientState['players'][number]; act: (a: Action) => void; myTurn: boolean; onDevPick: (k: 'yearOfPlenty' | 'monopoly') => void }) {
+  const hand = mine.hand!; const dev = mine.dev!; const nd = mine.newDev!;
+  const gained = useHandDiff(hand);
+  const canPlay = myTurn && !s.devPlayedThisTurn;
+  const play = (k: string) => {
+    if (k === 'knight') act({ type: 'playKnight' });
+    else if (k === 'roadBuilding') act({ type: 'playRoadBuilding' });
+    else if (k === 'yearOfPlenty' || k === 'monopoly') onDevPick(k);
+  };
+  const devKinds = Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
+  return (
+    <div className="hand" data-testid="hand">
+      <div className="gains">{gained.map(g => <span key={g.id} className={'gain ' + (g.n > 0 ? 'plus' : 'minus')}>{g.n > 0 ? '+' : ''}{g.n} {RES_ICON[g.r]}</span>)}</div>
+      <div className="cards">
+        {RESOURCES.map(r => hand[r] > 0 ? (
+          <div key={r} className="stack" data-testid={`hand-${r}`} data-n={hand[r]}>
+            {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ left: i * 10 }}><Card r={r} /></div>)}
+            <div className="badge-n">{hand[r]}</div>
+          </div>
+        ) : null)}
+        {sum(hand) === 0 && <div className="hint">No resource cards yet</div>}
+        {devKinds.length > 0 && <div className="sep" />}
+        {devKinds.map(k => {
+          const playable = dev[k as keyof typeof dev]; const fresh = nd[k as keyof typeof nd];
+          const can = canPlay && playable > 0 && k !== 'victoryPoint' && (k === 'knight' ? (s.phase === 'roll' || s.phase === 'main') : s.phase === 'main');
+          return (
+            <div key={k} className={'dev' + (can ? ' click' : '') + (playable === 0 ? ' dim' : '')} data-testid={`dev-${k}`} onClick={() => can && play(k)} title={`${DEV_LABEL[k]}${fresh ? ` (${fresh} new — playable next turn)` : ''}`}>
+              <div className="ci">{DEV_ICON[k]}</div><div className="dl">{DEV_LABEL[k]}</div>
+              <div className="badge-n">{playable + fresh}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function useHandDiff(hand: Hand) {
+  const prev = useRef<Hand | null>(null);
+  const [items, setItems] = useState<{ id: number; r: Resource; n: number }[]>([]);
+  const id = useRef(0);
+  useEffect(() => {
+    if (prev.current) {
+      const add = RESOURCES.map(r => ({ r, n: hand[r] - prev.current![r] })).filter(d => d.n !== 0).map(d => ({ ...d, id: ++id.current }));
+      if (add.length) {
+        setItems(x => [...x, ...add]);
+        setTimeout(() => setItems(x => x.filter(i => !add.some(a => a.id === i.id))), 2600);
+      }
+    }
+    prev.current = { ...hand };
+  }, [hand]);
+  return items;
+}
+
+function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void;
+}) {
+  const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
+  const B = ({ k, label, icon, c }: { k: 'road' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
+    <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c)} title={`${label}: ${cost(c)}`} onClick={() => setMode(mode === k ? null : k)}>
+      <span className="ai">{icon}</span><span className="al">{label}</span></button>
+  );
+  return (
+    <div className="actions">
+      <button className={'roll' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
+      <B k="road" label="Road" icon="🛤️" c={COSTS.road} />
+      <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />
+      <B k="city" label="City" icon="🏙️" c={COSTS.city} />
+      <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span></button>
+      <button className="act" data-testid="open-trade" disabled={!(myTurn && s.phase === 'main') && !(s.phase === 'main')} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
+      <button className={'end' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>End turn ▶</button>
+    </div>
+  );
+}
+
+function Dice({ d }: { d: [number, number] }) {
+  return <div className="dice" key={d.join('-') + Math.random()} data-testid="dice" title={`${d[0] + d[1]}`}><span className="die roll">{DICE[d[0]]}</span><span className="die roll">{DICE[d[1]]}</span><b>{d[0] + d[1]}</b></div>;
+}
+
+function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {
+  const t = s.trade; if (!t || me === null) return null;
+  const from = s.players[t.from];
+  if (me === t.from) {
+    return (
+      <div className="tradeban" data-testid="trade-mine">
+        <div>Your offer: <CardRow h={t.give} small /> ⇄ <CardRow h={t.get} small /></div>
+        {t.to.map(p => {
+          const r = t.responses[p];
+          return (
+            <div key={p} className="resp"><b style={{ color: s.players[p].color }}>{s.players[p].name}</b>
+              {!r && <span className="hint">thinking…</span>}
+              {r?.kind === 'reject' && <span className="no">declined</span>}
+              {r?.kind === 'accept' && <><span className="yes">accepted</span><button className="cta sm" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
+              {r?.kind === 'counter' && <><span className="yes">counter: give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept</button></>}
+            </div>
+          );
+        })}
+        <button className="link" data-testid="cancel-trade" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button>
+      </div>
+    );
+  }
+  if (!t.to.includes(me)) return <div className="tradeban"><b style={{ color: from.color }}>{from.name}</b> is trading with others.</div>;
+  const r = t.responses[me]; const hand = s.players[me].hand!;
+  const can = afford(hand, t.get);
+  return (
+    <div className="tradeban incoming" data-testid="trade-incoming">
+      <div><b style={{ color: from.color }}>{from.name}</b> offers <CardRow h={t.give} small /> for your <CardRow h={t.get} small /></div>
+      {r ? <div className="hint">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div> : (
+        <div className="row">
+          <button className="cta sm" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>Accept</button>
+          <button className="sm" data-testid="trade-decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>Decline</button>
+          <button className="sm" data-testid="trade-counter" onClick={onCounter}>Counter</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stepper({ label, h, set, max }: { label: string; h: Partial<Hand>; set: (h: Partial<Hand>) => void; max?: Hand }) {
+  return (
+    <div className="stepper"><div className="sl">{label}</div>
+      <div className="srow">{RESOURCES.map(r => (
+        <div key={r} className="sc"><Card r={r} small n={h[r] ?? 0} dim={!(h[r])} />
+          <div className="pm"><button data-testid={`${label}-${r}-minus`} onClick={() => set({ ...h, [r]: Math.max(0, (h[r] ?? 0) - 1) })}>−</button>
+            <button data-testid={`${label}-${r}-plus`} disabled={!!max && (h[r] ?? 0) >= max[r]} onClick={() => set({ ...h, [r]: (h[r] ?? 0) + 1 })}>+</button></div>
+        </div>))}</div></div>
+  );
+}
+
+function TradeComposer({ s, me, hand, counter, act, onClose }: { s: ClientState; me: number; hand: Hand; counter: boolean; act: (a: Action) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<'players' | 'bank'>('players');
+  const t = s.trade;
+  // counter mode: I give what the proposer asked for (t.get) and get what they offered (t.give) by default
+  const [give, setGive] = useState<Partial<Hand>>(counter && t ? t.get : {});
+  const [get, setGet] = useState<Partial<Hand>>(counter && t ? t.give : {});
+  const [to, setTo] = useState<number[]>([]);
+  const [bg, setBg] = useState<Resource>('brick'); const [bt, setBt] = useState<Resource>('ore');
+  const myTurn = s.current === me;
+  const others = s.players.filter(p => p.id !== me);
+  const ratio = tradeRatio(s, me, bg);
+  const submit = () => {
+    if (counter) act({ type: 'respondTrade', player: me, response: 'counter', give: get, get: give }); // convert to proposer's perspective
+    else act({ type: 'proposeTrade', give, get, to });
+    onClose();
+  };
+  return (
+    <div className="modal" data-testid="trade-modal"><div className="panel wide">
+      <div className="mh"><h3>{counter ? 'Counter offer' : 'Trade'}</h3><button className="link" data-testid="trade-close" onClick={onClose}>✕</button></div>
+      {!counter && myTurn && <div className="tabs"><button className={tab === 'players' ? 'tab on' : 'tab'} onClick={() => setTab('players')}>Players</button><button className={tab === 'bank' ? 'tab on' : 'tab'} data-testid="tab-bank" onClick={() => setTab('bank')}>Bank / ports</button></div>}
+      {(tab === 'players' || counter || !myTurn) && <>
+        <Stepper label="You give" h={give} set={setGive} max={hand} />
+        <Stepper label="You get" h={get} set={setGet} />
+        {!counter && <div className="row">To: <button className={to.length === 0 ? 'tab on' : 'tab'} onClick={() => setTo([])}>Everyone</button>
+          {others.map(p => <button key={p.id} className={to.includes(p.id) ? 'tab on' : 'tab'} style={{ borderColor: p.color }} onClick={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])}>{p.name}</button>)}</div>}
+        <button className="cta" data-testid="trade-send" disabled={sum(give) < 1 || sum(get) < 1 || (!counter && !myTurn)} onClick={submit}>{counter ? 'Send counter' : 'Propose trade'}</button>
+      </>}
+      {tab === 'bank' && !counter && myTurn && <>
+        <div className="sl">Give {ratio} of</div><div className="row">{RESOURCES.map(r => <Card key={r} r={r} small dim={bg !== r} onClick={() => setBg(r)} n={hand[r]} />)}</div>
+        <div className="sl">Get 1 of</div><div className="row">{RESOURCES.map(r => <Card key={r} r={r} small dim={bt !== r} onClick={() => setBt(r)} />)}</div>
+        <button className="cta" data-testid="bank-send" disabled={bg === bt || hand[bg] < ratio || s.phase !== 'main'} onClick={() => { act({ type: 'bankTrade', give: bg, get: bt }); }}>Trade {ratio}:1</button>
+        <div className="hint">Your rates: {RESOURCES.map(r => `${RES_ICON[r]} ${tradeRatio(s, me, r)}:1`).join('  ')}</div>
+      </>}
+    </div></div>
+  );
+}
+
+function DiscardModal({ owe, hand, act, me }: { owe: number; hand: Hand; act: (a: Action) => void; me: number }) {
+  const [sel, setSel] = useState<Partial<Hand>>({});
+  const n = sum(sel);
+  return (
+    <div className="modal" data-testid="discard-modal"><div className="panel wide">
+      <h3>Rolled a 7 — discard {owe} cards <span className="hint">({n}/{owe})</span></h3>
+      <div className="srow">{RESOURCES.map(r => (
+        <div key={r} className="sc"><Card r={r} n={hand[r] - (sel[r] ?? 0)} dim={hand[r] === 0} />
+          <div className="pm"><button onClick={() => setSel({ ...sel, [r]: Math.max(0, (sel[r] ?? 0) - 1) })}>−</button>
+            <b>{sel[r] ?? 0}</b>
+            <button data-testid={`discard-${r}-plus`} disabled={(sel[r] ?? 0) >= hand[r] || n >= owe} onClick={() => setSel({ ...sel, [r]: (sel[r] ?? 0) + 1 })}>+</button></div></div>))}</div>
+      <button className="cta" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>Discard</button>
+    </div></div>
+  );
+}
+
+function DevPick({ kind, act, onClose }: { kind: 'yearOfPlenty' | 'monopoly'; act: (a: Action) => void; onClose: () => void }) {
+  const [picks, setPicks] = useState<Resource[]>([]);
+  const need = kind === 'yearOfPlenty' ? 2 : 1;
+  const choose = (r: Resource) => {
+    const next = [...picks, r];
+    if (next.length < need) return setPicks(next);
+    act(kind === 'monopoly' ? { type: 'playMonopoly', resource: r } : { type: 'playYearOfPlenty', a: next[0], b: next[1] });
+    onClose();
+  };
+  return (
+    <div className="modal"><div className="panel">
+      <div className="mh"><h3>{kind === 'monopoly' ? 'Monopoly: pick a resource' : `Year of Plenty: pick ${need - picks.length} more`}</h3><button className="link" onClick={onClose}>✕</button></div>
+      <div className="row">{RESOURCES.map(r => <Card key={r} r={r} onClick={() => choose(r)} />)}</div>
+    </div></div>
+  );
+}
+
+function Winner({ s, room }: { s: ClientState; room: RoomView }) {
+  const ranked = [...s.players].sort((a, b) => b.vp - a.vp);
+  return (
+    <div className="modal win" data-testid="winner"><div className="panel">
+      <h2>🏆 {s.players[s.winner!].name} wins!</h2>
+      {ranked.map(p => <div key={p.id} className="seat"><span className="dot" style={{ background: p.color }} /><b>{p.name}</b><span style={{ marginLeft: 'auto' }}>{p.vp} VP</span></div>)}
+      <p className="hint">{s.turn} turns · game {room.code}</p>
+      <a className="cta" href="/">Back to lobby</a>
+    </div></div>
+  );
+}
