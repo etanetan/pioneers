@@ -113,6 +113,11 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
     if (s.setup.step === 'settlement') return sc === 'pirates' ? 'Tap a glowing spot on the main island' : sc === 'cloth' ? 'Tap a glowing spot (not on the village islands)' : 'Tap a glowing spot';
     return o.sc ? 'Tap a glowing road/ship spot — pick Road or Ship above' : 'Tap a glowing road spot';
   }
+  if (s.phase === 'displace') return s.ck?.displaced?.player === o.me ? 'Tap a glowing spot on your routes' : 'Waiting for the displaced knight';
+  if (s.phase === 'respond') {
+    const q = s.ck?.queue[0]; if (!q || q.player !== o.me) return 'Waiting for the card to resolve';
+    return q.kind === 'treason' ? 'Tap one of your knights to remove it' : q.kind === 'treasonPlace' ? 'Tap a glowing spot next to your road' : 'Answer the card prompt';
+  }
   if (s.phase === 'gold') return o.iOweGold ? 'Choose any resources from the bank' : 'Waiting for others to choose';
   if (s.phase === 'discard') return o.iOweDiscard ? 'Pick cards to discard, then confirm' : 'Waiting for discards';
   if (s.phase === 'robber') return o.myTurn ? (sc === 'pirates' ? 'Choose who to steal from' : s.sf.pirateInPlay ? 'Tap a land hex (robber) or a sea hex (pirate)' : 'Tap a glowing hex') : 'Waiting for the robber';
@@ -121,13 +126,13 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   if (s.phase === 'roll') return o.myTurn ? (s.ck ? 'Roll the dice (Alchemy can be played first)' : sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : 'Roll the dice (you may also play a Knight first)') : 'Waiting for the roll';
   if (!o.myTurn) return 'Watch the log — trade offers appear here';
   if (o.mode === 'moveShip') return o.selShip === null ? 'Tap one of your glowing ships' : 'Tap a destination for the ship';
-  if (o.mode === 'ship') return 'Tap a ghost ship — near two ghosts? a chooser will appear';
+  if (o.mode === 'ship') return 'Tap a ghost ship (two close? a chooser opens)';
   if (o.mode === 'road' || o.mode === 'settlement' || o.mode === 'city') return 'Tap a glowing spot (tap the button again to cancel)';
   const tips: Record<string, string> = {
-    wonders: 'Claim a wonder you qualify for, then build its levels (🏛️ Wonders)',
-    pirates: 'Extend your ship line toward your fortress; Knights turn ships into warships',
+    wonders: 'Claim a wonder, then build its levels (🏛️)',
+    pirates: 'Extend your ship line to the fortress; Knights arm ships',
     cloth: 'Connect roads/ships to a village to take cloth',
-    tribe: 'Sail ships onto tokens (★ VP, 🃏 card, ⚓ port)',
+    tribe: 'Sail onto tokens (★ VP, 🃏 card, ⚓ port)',
     fogIslands: 'Build next to fog (?) to reveal hexes',
     newShores: 'Sail to a small island for bonus VP',
     fourIslands: 'Settle a new island for bonus VP',

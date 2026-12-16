@@ -244,7 +244,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     return myTurn ? 'Your turn' : `${nm(s.current)}'s turn`;
   })();
 
-  const hint = nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc });
+  const hint = ckPick ? 'Tap a glowing target on the board — ✕ Cancel at the top' : nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc });
   // bot pacing: server exposes the bot that is up and its due time -> show "<name> is thinking…" until it acts
   const botThink = room.botSeat !== null && room.botDue !== null && s.phase !== 'over' && s.players[room.botSeat]
     ? s.players[room.botSeat].name.replace(/ \(bot\)$/, '') : null;
