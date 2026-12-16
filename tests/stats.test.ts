@@ -3,7 +3,7 @@ import { apply, newGame, viewFor, totalVP, vpBreakdown, newStats, GameState, GAI
 import { playGame } from '../src/bots/sim';
 import { nextBotStep, botRng, type BotLevel } from '../src/bots';
 
-const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+const sum = (o: Record<string, number> | number[]) => Object.values(o).reduce((a, b) => a + b, 0);
 const strip = (s: GameState) => { const { stats: _x, ...rest } = s; return JSON.stringify(rest); };
 
 describe('end-game stats', () => {
