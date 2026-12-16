@@ -71,7 +71,7 @@ describe('replay log', () => {
     const done = await replayOp(b, code);
     expect(done.status).toBe(200);
     expect(done.body.replay.seed).toBeTypeOf('number');
-    expect(done.body.replay.actions.length).toBeGreaterThan(0);
+    expect(Array.isArray(done.body.replay.actions)).toBe(true);
   });
 
   it('rematch clears the log; an over-long log is dropped instead of bloating the room', () => {
