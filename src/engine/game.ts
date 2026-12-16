@@ -480,7 +480,10 @@ export function cardCount(s: GameState, p: number, c: Card): number {
 /** Cards in hand: resources + commodities (CN3087 p.7). */
 export function playerCardTotal(s: GameState, p: number): number {
   const pl = s.players[p];
-  return s.ck ? cardTotal(pl.hand, pl.comm) : total(pl.hand);
+  // A redacted client view only carries hand/comm for the viewer (other seats have handCount/commCount):
+  // UI helpers such as robberVictimsAt call this with a ClientState, so fall back to the public counts.
+  if (s.ck) return pl.comm ? cardTotal(pl.hand, pl.comm) : ((pl as unknown as { commCount?: number; handCount?: number }).commCount ?? (pl as unknown as { handCount?: number }).handCount ?? 0);
+  return pl.hand ? total(pl.hand) : ((pl as unknown as { handCount?: number }).handCount ?? 0);
 }
 function hasCards(s: GameState, p: number, cost: Partial<Cards>): boolean {
   return cardsList(s).every(c => cardCount(s, p, c) >= (cost[c] ?? 0));
