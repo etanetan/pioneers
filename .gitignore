@@ -4,3 +4,5 @@ next-env.d.ts
 *.tsbuildinfo
 data
 *.db*
+.vercel
+.env*

@@ -10,3 +10,13 @@
 - Not browser-audited by me; relying on job's screenshots/tests. Base game checklist 154/159 ticked.
 - Gaps: Seafarers, Cities & Knights absent; 5 base checklist rows unticked; bots don't propose trades; hand tray overflow; unread badge counts log lines.
 - Verdict: NOT DONE. Next: Seafarers job queued.
+
+## 2026-12-15 Ethan UI feedback (style must move closer to colonist.io)
+Refs saved: docs/ui-reference/colonist-ref-1.jpg, colonist-ref-2.jpg. Ethan: "ours looks a bit worse".
+Concrete gaps vs colonist:
+- Hexes: ours are washed-out/pastel with heavy glowing sand rim. Colonist = saturated flat terrain colors (dark green forest with pine illustrations, bright yellow wheat, light green sheep, brick red-orange hills, gray ore/mountain), crisp thin hex edges and pale numbered discs with pips; terrain art is bold illustrated icons, not tiny emoji.
+- Pieces: colonists' roads/settlements/cities are team-colored with white outlines and read instantly; ours are dark/dull small pieces.
+- Chrome: ours is dark translucent navy panels. Colonist = cream/off-white cards with crisp colored player panels, avatar circles, big beveled square action buttons, cleaner typography.
+- Board fill: ours leaves lots of empty ocean; fit the board tighter to the viewport with less water margin.
+- Hand tray: show real card faces/counts in the bottom cream tray, not an empty box saying "No resource cards yet".
+Add this to the UI polish backlog; do not regress rules/tests/mobile.
