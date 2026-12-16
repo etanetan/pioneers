@@ -1,6 +1,7 @@
 import {
-  Action, Building, DevHand, DevType, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
+  Action, Building, Card, Cards, Commodity, COMMODITIES, DevHand, DevType, EVENT_FACES, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
 } from './types';
+import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRACK, emptyComm, initCk } from './ck';
 import { generateBoard } from './board';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
 import { randInt, shuffle } from './rng';
@@ -23,7 +24,7 @@ const emptyDev = (): DevHand => ({ knight: 0, victoryPoint: 0, roadBuilding: 0, 
 export const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const canAfford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
-export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean }
+export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean }
 
 function emptySf(edges: number, players: number): SfState {
   return {
@@ -50,13 +51,15 @@ const NEW_WORLD_PORTS: Harbor['type'][] = ['brick', 'lumber', 'wool', 'grain', '
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 3 || names.length > 4) throw new Error('3-4 players');
   const sc = opts.scenario ?? 'base';
+  const ck = !!opts.ck;
+  if (ck && sc !== 'base') throw new Error('Cities & Knights supports the base board only for now');
   const s: GameState = {
     seed, rng: seed >>> 0, scenario: sc, board: null as never, players: [], buildings: [], roads: [], robber: 0,
     bank: { brick: 19, lumber: 19, wool: 19, grain: 19, ore: 19 }, devDeck: [],
     phase: 'setup', current: 0, turn: 0, first: 0, setup: { index: 0, step: 'settlement', lastVertex: null },
     dice: null, discards: {}, afterRobber: 'main', freeRoads: 0, devPlayedThisTurn: false,
     longestRoad: { holder: null, length: 0 }, largestArmy: { holder: null, size: 0 },
-    winner: null, vpTarget: opts.vpTarget ?? 10, trade: null, tradeSeq: 0, log: [], sf: null as never,
+    winner: null, vpTarget: opts.vpTarget ?? 10, trade: null, tradeSeq: 0, log: [], sf: null as never, ck: null,
   };
   let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null;
   if (sc === 'base') {
@@ -80,14 +83,22 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     }
   }
   if (sc === 'pirates' || sc === 'wonders') { s.sf.longestRouteInPlay = sc === 'wonders'; s.sf.largestArmyInPlay = sc === 'wonders'; }
-  s.players = names.map((name, id): Player => ({ id, name, color: COLORS[id], hand: emptyHand(), dev: emptyDev(), newDev: emptyDev(), knightsPlayed: 0 }));
+  if (ck) {
+    // CN3087 p.4-5, p.8: robber starts next to the barbarian track (inactive); 13 VP; no development cards, no Largest Army.
+    s.ck = initCk(names.length);
+    s.robber = -1;
+    s.vpTarget = opts.vpTarget ?? 13;
+    s.sf.largestArmyInPlay = false;
+  }
+  s.players = names.map((name, id): Player => ({ id, name, color: COLORS[id], hand: emptyHand(), comm: emptyComm(), dev: emptyDev(), newDev: emptyDev(), knightsPlayed: 0 }));
   const deck: DevType[] = [
     ...Array(14).fill('knight'), ...Array(5).fill('victoryPoint'),
     ...Array(2).fill('roadBuilding'), ...Array(2).fill('yearOfPlenty'), ...Array(2).fill('monopoly'),
   ];
-  s.devDeck = shuffle(s, deck);
+  s.devDeck = ck ? [] : shuffle(s, deck);
   if (opts.rollForFirst) rollForFirst(s);
-  s.log.push(sc === 'base' ? 'Game started. Setup: place a settlement and a road.' : sc === 'newWorld' ? `${SCENARIOS[sc].name}. Place a port in turn, then setup.` : `${SCENARIOS[sc].name}. Setup: place a settlement and a road (or a ship on the coast).`);
+  s.log.push(ck ? 'Cities & Knights. Setup round 1: place a settlement and a road; round 2: place a city and a road.'
+    : sc === 'base' ? 'Game started. Setup: place a settlement and a road.' : sc === 'newWorld' ? `${SCENARIOS[sc].name}. Place a port in turn, then setup.` : `${SCENARIOS[sc].name}. Setup: place a settlement and a road (or a ship on the coast).`);
   if (sc === 'cloth') initCloth(s);
   if (sc === 'pirates') initPirates(s);
   if (sc === 'wonders') initWonders(s);
@@ -184,7 +195,7 @@ export function shipCount(s: GameState, p: number): number { return s.sf.ships.f
 export function publicVP(s: GameState, p: number): number {
   return count(s, p, 'settlement') + 2 * count(s, p, 'city')
     + (s.longestRoad.holder === p ? 2 : 0) + (s.largestArmy.holder === p ? 2 : 0)
-    + (s.sf.bonus[p] ?? 0) + clothVP(s, p);
+    + (s.sf.bonus[p] ?? 0) + clothVP(s, p) + (s.ck ? s.ck.defenderTokens[p] : 0);
 }
 export function totalVP(s: GameState, p: number): number {
   const pl = s.players[p];
@@ -369,7 +380,7 @@ function updateLongestRoad(s: GameState) {
   }
 }
 function updateLargestArmy(s: GameState) {
-  if (!s.sf.largestArmyInPlay) return;
+  if (!s.sf.largestArmyInPlay || s.ck) return;
   const p = s.players[s.current];
   if (p.knightsPlayed >= 3 && p.knightsPlayed > s.largestArmy.size && s.largestArmy.holder !== s.current) {
     s.largestArmy = { holder: s.current, size: p.knightsPlayed };
@@ -387,14 +398,55 @@ export function checkWin(s: GameState) {
 
 /** Reject unknown keys / non-integer counts (e.g. {knight:1}) that would otherwise slip past RESOURCES-only loops. */
 const malformed = (h: Partial<Hand>) => Object.entries(h).some(([k, v]) => !RESOURCES.includes(k as Resource) || !Number.isInteger(v));
-function checkTradeTerms(give: Partial<Hand>, get: Partial<Hand>): string | null {
-  if (malformed(give) || malformed(get)) return 'Bad amount';
-  if (total(give) < 1 || total(get) < 1) return 'Trade must give and get something';
-  for (const r of RESOURCES) {
-    if ((give[r] ?? 0) < 0 || (get[r] ?? 0) < 0) return 'Bad amount';
-    if ((give[r] ?? 0) > 0 && (get[r] ?? 0) > 0) return 'Cannot swap same resource';
+
+// ---------- card helpers (resources, plus commodities in Cities & Knights) ----------
+const isCommKey = (k: string): k is Commodity => (COMMODITIES as string[]).includes(k);
+/** Card types valid in this game: resources, plus commodities in Cities & Knights. */
+export const cardsList = (s: GameState): Card[] => (s.ck ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
+export function cardCount(s: GameState, p: number, c: Card): number {
+  return isCommKey(c) ? s.players[p].comm[c] : s.players[p].hand[c];
+}
+/** Cards in hand: resources + commodities (CN3087 p.7). */
+export function playerCardTotal(s: GameState, p: number): number {
+  const pl = s.players[p];
+  return s.ck ? cardTotal(pl.hand, pl.comm) : total(pl.hand);
+}
+function hasCards(s: GameState, p: number, cost: Partial<Cards>): boolean {
+  return cardsList(s).every(c => cardCount(s, p, c) >= (cost[c] ?? 0));
+}
+function changeCards(s: GameState, p: number, delta: Partial<Cards>): void {
+  for (const c of cardsList(s)) { const n = delta[c] ?? 0; if (!n) continue; if (isCommKey(c)) s.players[p].comm[c] += n; else s.players[p].hand[c] += n; }
+}
+function bankOf(s: GameState, c: Card): number {
+  if (!isCommKey(c)) return s.bank[c];
+  return s.ck ? s.ck.supply[c] : 0;
+}
+/** Add (positive) or remove (negative) cards to/from the bank / commodity supply. */
+function bankChange(s: GameState, c: Card, delta: number): void {
+  if (isCommKey(c)) { if (s.ck) s.ck.supply[c] += delta; } else s.bank[c] += delta;
+}
+const malformedCards = (s: GameState, h: Partial<Cards>) => {
+  const allowed = cardsList(s);
+  return Object.entries(h).some(([k, v]) => !allowed.includes(k as Card) || !Number.isInteger(v) || (v as number) < 0);
+};
+function checkTradeTerms(give: Partial<Cards>, get: Partial<Cards>, cards: Card[] = RESOURCES): string | null {
+  const bad = (h: Partial<Cards>) => Object.entries(h).some(([k, v]) => !cards.includes(k as Card) || !Number.isInteger(v) || (v as number) < 0);
+  if (bad(give) || bad(get)) return 'Bad amount';
+  const sum = (h: Partial<Cards>) => cards.reduce((n, c) => n + (h[c] ?? 0), 0);
+  if (sum(give) < 1 || sum(get) < 1) return 'Trade must give and get something';
+  for (const c of cards) {
+    if ((give[c] ?? 0) > 0 && (get[c] ?? 0) > 0) return 'Cannot swap same resource';
   }
   return null;
+}
+/** 3:1 generic harbor applies to commodities; 2:1 resource harbors do not (CN3087 p.7). */
+function commodityTradeRatio(s: GameState, p: number): number {
+  for (const h of s.board.harbors) {
+    if (h.type !== 'any') continue;
+    const e = s.board.edges[h.edge];
+    if ([e.a, e.b].some(v => s.buildings[v]?.owner === p)) return 3;
+  }
+  return 4;
 }
 
 function pay(s: GameState, p: number, cost: Partial<Hand>) {
@@ -501,7 +553,7 @@ export function pirateHexes(s: GameState): (number | null)[] {
 }
 export function robberVictimsAt(s: GameState, hex: number, p: number): number[] {
   const v = new Set<number>();
-  for (const x of s.board.hexes[hex].vertices) { const b = s.buildings[x]; if (b && b.owner !== p && total(s.players[b.owner].hand) > 0) v.add(b.owner); }
+  for (const x of s.board.hexes[hex].vertices) { const b = s.buildings[x]; if (b && b.owner !== p && playerCardTotal(s, b.owner) > 0) v.add(b.owner); }
   return [...v];
 }
 /** Players with a ship on an edge of `hex` that have something to steal (a card, or cloth when `cloth`). */
@@ -521,10 +573,10 @@ export function anyFreeRoute(s: GameState, p: number): boolean {
 }
 
 function steal(s: GameState, thief: number, victim: number) {
-  const pool: Resource[] = [];
-  for (const r of RESOURCES) for (let i = 0; i < s.players[victim].hand[r]; i++) pool.push(r);
-  const r = pool[randInt(s, pool.length)];
-  s.players[victim].hand[r]--; s.players[thief].hand[r]++;
+  const pool: Card[] = [];
+  for (const c of cardsList(s)) for (let i = 0; i < cardCount(s, victim, c); i++) pool.push(c);
+  const c = pool[randInt(s, pool.length)];
+  changeCards(s, victim, { [c]: -1 }); changeCards(s, thief, { [c]: 1 });
   s.log.push(`${s.players[thief].name} steals a card from ${s.players[victim].name}.`);
 }
 
@@ -545,13 +597,18 @@ function step(s: GameState, a: Action): string | null {
     const owe = s.discards[a.player];
     if (!owe) return 'Player does not need to discard';
     const pl = s.players[a.player];
-    if (malformed(a.cards) || RESOURCES.some(r => (a.cards[r] ?? 0) < 0)) return 'Bad amount';
-    if (total(a.cards) !== owe) return `Must discard exactly ${owe}`;
-    if (!canAfford(pl.hand, a.cards)) return 'Not enough cards';
-    for (const r of RESOURCES) { const n = a.cards[r] ?? 0; if (n < 0) return 'Bad amount'; pl.hand[r] -= n; s.bank[r] += n; }
+    if (malformedCards(s, a.cards)) return 'Bad amount';
+    const cards = cardsList(s);
+    if (cards.reduce((n, c) => n + (a.cards[c] ?? 0), 0) !== owe) return `Must discard exactly ${owe}`;
+    if (!hasCards(s, a.player, a.cards)) return 'Not enough cards';
+    for (const c of cards) { const k = a.cards[c] ?? 0; if (!k) continue; changeCards(s, a.player, { [c]: -k }); bankChange(s, c, k); }
     delete s.discards[a.player];
     s.log.push(`${pl.name} discards ${owe}.`);
-    if (Object.keys(s.discards).length === 0) { s.phase = 'robber'; s.afterRobber = 'main'; }
+    if (Object.keys(s.discards).length === 0) {
+      s.afterRobber = 'main';
+      // CN3087 p.7: the robber is inactive until the first barbarian attack -> a 7 only discards, no robber move
+      s.phase = s.ck && !s.ck.robberActive ? 'main' : 'robber';
+    }
     return null;
   }
   if (a.type === 'chooseGold') {
@@ -592,6 +649,20 @@ function step(s: GameState, a: Action): string | null {
         if (s.setup.step !== 'settlement') return 'Place a road';
         const p = setupPlayer(s);
         if (!legalSetupSettlement(s, p, a.vertex)) return 'Illegal settlement spot';
+        if (s.ck && setupRound(s) === 1) {
+          // CN3087 p.5 Setup 6-7: round 2 places a CITY; starting resources = 1 resource card per adjacent hex
+          // (the rulebook says "1 matching resource card" -> resources only, no commodities; docs/rules/ck.md).
+          if (count(s, p, 'city') >= LIMITS.city) return 'No cities left';
+          s.buildings[a.vertex] = { owner: p, kind: 'city' };
+          s.setup.step = 'road'; s.setup.lastVertex = a.vertex;
+          s.log.push(`${s.players[p].name} places a city.`);
+          for (const h of s.board.vertices[a.vertex].hexes) {
+            const t = s.board.hexes[h].terrain;
+            if (t === 'gold' || t === 'desert' || t === 'sea' || t === 'fog') continue;
+            if (s.bank[t] > 0) { s.players[p].hand[t]++; s.bank[t]--; }
+          }
+          return null;
+        }
         s.buildings[a.vertex] = { owner: p, kind: 'settlement' };
         s.setup.step = 'road'; s.setup.lastVertex = a.vertex;
         islandBonus(s, p, a.vertex, true);
@@ -682,6 +753,7 @@ function step(s: GameState, a: Action): string | null {
     }
     case 'roll': {
       if (s.phase !== 'roll') return 'Cannot roll now';
+      if (s.ck) { ckRoll(s); return null; }
       const d1 = randInt(s, 6) + 1, d2 = randInt(s, 6) + 1;
       s.dice = [d1, d2];
       const sum = d1 + d2;
@@ -705,6 +777,7 @@ function step(s: GameState, a: Action): string | null {
     }
     case 'moveRobber': {
       if (s.phase !== 'robber') return 'Cannot move robber now';
+      if (s.ck && s.robber < 0) return 'The robber is not active yet';
       if (s.robber < 0) return piratesRobber(s, a.victim);
       if (!robberHexes(s).includes(a.hex)) return 'Must move robber to a different land hex';
       s.robber = a.hex;
@@ -745,6 +818,10 @@ function step(s: GameState, a: Action): string | null {
       if (s.phase !== 'main') return 'Cannot build now';
       const b = s.buildings[a.vertex];
       if (!b || b.owner !== s.current || b.kind !== 'settlement') return 'Need your own settlement';
+      if (s.ck) { // CN3087 p.11: a city without a settlement piece left (flipped) must be upgraded before any other settlement
+        const flipped = s.buildings.map((x, i) => (x && x.owner === s.current && x.kind === 'settlement' && x.flipped ? i : -1)).filter(i => i >= 0);
+        if (flipped.length && !flipped.includes(a.vertex)) return 'Upgrade the flipped city first';
+      }
       if (count(s, s.current, 'city') >= LIMITS.city) return 'No cities left';
       if (!canAfford(me.hand, COSTS.city)) return 'Cannot afford city';
       pay(s, s.current, COSTS.city);
@@ -754,6 +831,7 @@ function step(s: GameState, a: Action): string | null {
       return null;
     }
     case 'buyDev': {
+      if (s.ck) return 'No development cards in Cities & Knights';
       if (s.phase !== 'main') return 'Cannot buy now';
       if (!s.devDeck.length) return 'Deck empty';
       if (!canAfford(me.hand, COSTS.dev)) return 'Cannot afford';
@@ -765,6 +843,7 @@ function step(s: GameState, a: Action): string | null {
       return null;
     }
     case 'playKnight': case 'playRoadBuilding': case 'playYearOfPlenty': case 'playMonopoly': {
+      if (s.ck) return 'No development cards in Cities & Knights';
       const kind: DevType = a.type === 'playKnight' ? 'knight' : a.type === 'playRoadBuilding' ? 'roadBuilding' : a.type === 'playYearOfPlenty' ? 'yearOfPlenty' : 'monopoly';
       if (s.devPlayedThisTurn && !(s.scenario === 'pirates' && kind === 'knight')) return 'Already played a development card this turn';
       if (!(s.phase === 'roll' || s.phase === 'main')) return 'Cannot play that now'; // CN3081 p.9: any dev card may be played before the roll or in the Action phase
@@ -803,10 +882,24 @@ function step(s: GameState, a: Action): string | null {
     case 'bankTrade': {
       if (s.phase !== 'main') return 'Cannot trade now';
       if (a.give === a.get) return 'Pick different resources';
-      const ratio = tradeRatio(s, s.current, a.give);
-      if (me.hand[a.give] < ratio) return `Need ${ratio} ${a.give}`;
-      if (s.bank[a.get] < 1) return 'Bank is out of that resource';
-      me.hand[a.give] -= ratio; s.bank[a.give] += ratio; s.bank[a.get]--; me.hand[a.get]++;
+      if (s.ck) {
+        // CN3087 p.7: with the supply you may trade resources for commodities; 4:1/3:1 may trade commodities for
+        // resources or other commodities. 2:1 resource harbors stay resource-only.
+        const cards = cardsList(s);
+        if (!cards.includes(a.give) || !cards.includes(a.get)) return 'Pick different resources';
+        const ratio = isCommKey(a.give) ? commodityTradeRatio(s, s.current) : tradeRatio(s, s.current, a.give);
+        if (cardCount(s, s.current, a.give) < ratio) return `Need ${ratio} ${a.give}`;
+        if (bankOf(s, a.get) < 1) return 'Bank is out of that resource';
+        changeCards(s, s.current, { [a.give]: -ratio, [a.get]: 1 } as Partial<Cards>);
+        bankChange(s, a.give, ratio); bankChange(s, a.get, -1);
+        s.log.push(`${name} trades ${ratio} ${a.give} for 1 ${a.get}.`);
+        return null;
+      }
+      const ratio = tradeRatio(s, s.current, a.give as Resource);
+      const give = a.give as Resource, get = a.get as Resource;
+      if (me.hand[give] < ratio) return `Need ${ratio} ${give}`;
+      if (s.bank[get] < 1) return 'Bank is out of that resource';
+      me.hand[give] -= ratio; s.bank[give] += ratio; s.bank[get]--; me.hand[get]++;
       s.log.push(`${name} trades ${ratio} ${a.give} for 1 ${a.get}.`);
       return null;
     }
@@ -814,19 +907,20 @@ function step(s: GameState, a: Action): string | null {
       if (s.phase !== 'main') return 'Cannot trade now';
       const other = s.players[a.with];
       if (!other || a.with === s.current) return 'Pick another player';
-      const badTerms = checkTradeTerms(a.give, a.get); if (badTerms) return badTerms;
-      if (!canAfford(me.hand, a.give) || !canAfford(other.hand, a.get)) return 'Someone lacks the cards';
-      for (const r of RESOURCES) {
-        const g = a.give[r] ?? 0, t = a.get[r] ?? 0;
-        me.hand[r] += t - g; other.hand[r] += g - t;
+      const cards = cardsList(s);
+      const badTerms = checkTradeTerms(a.give, a.get, cards); if (badTerms) return badTerms;
+      if (!hasCards(s, s.current, a.give) || !hasCards(s, a.with, a.get)) return 'Someone lacks the cards';
+      for (const c of cards) {
+        const g = a.give[c] ?? 0, t = a.get[c] ?? 0;
+        changeCards(s, s.current, { [c]: t - g }); changeCards(s, a.with, { [c]: g - t });
       }
       s.log.push(`${name} trades with ${other.name}.`);
       return null;
     }
     case 'proposeTrade': {
       if (s.phase !== 'main') return 'Cannot trade now';
-      const bad = checkTradeTerms(a.give, a.get); if (bad) return bad;
-      if (!canAfford(me.hand, a.give)) return 'You lack those cards';
+      const bad = checkTradeTerms(a.give, a.get, cardsList(s)); if (bad) return bad;
+      if (!hasCards(s, s.current, a.give)) return 'You lack those cards';
       const to = (a.to && a.to.length ? a.to : s.players.map(p => p.id)).filter(i => i !== s.current && s.players[i]);
       if (!to.length) return 'Pick someone to trade with';
       s.trade = { id: ++s.tradeSeq, from: s.current, to: [...new Set(to)], give: a.give, get: a.get, responses: {} };
@@ -838,7 +932,7 @@ function step(s: GameState, a: Action): string | null {
       if (!t.to.includes(a.player)) return 'Not offered to you';
       const rp = s.players[a.player];
       if (a.response === 'accept') {
-        if (!canAfford(rp.hand, t.get)) return 'You lack those cards';
+        if (!hasCards(s, a.player, t.get)) return 'You lack those cards';
         t.responses[a.player] = { kind: 'accept' };
         s.log.push(`${rp.name} accepts the offer.`);
       } else if (a.response === 'reject') {
@@ -846,9 +940,9 @@ function step(s: GameState, a: Action): string | null {
         s.log.push(`${rp.name} declines the offer.`);
       } else {
         const give = a.give ?? {}, get = a.get ?? {};
-        const bad = checkTradeTerms(give, get); if (bad) return bad;
-        if (!canAfford(me.hand, give)) return 'Proposer lacks those cards';
-        if (!canAfford(rp.hand, get)) return 'You lack those cards';
+        const bad = checkTradeTerms(give, get, cardsList(s)); if (bad) return bad;
+        if (!hasCards(s, s.current, give)) return 'Proposer lacks those cards';
+        if (!hasCards(s, a.player, get)) return 'You lack those cards';
         t.responses[a.player] = { kind: 'counter', give, get };
         s.log.push(`${rp.name} counters the offer.`);
       }
@@ -860,8 +954,8 @@ function step(s: GameState, a: Action): string | null {
       if (!r || r.kind === 'reject') return 'That player has not accepted';
       const give = r.kind === 'counter' ? r.give! : t.give, get = r.kind === 'counter' ? r.get! : t.get;
       const other = s.players[a.with];
-      if (!canAfford(me.hand, give) || !canAfford(other.hand, get)) return 'Someone lacks the cards';
-      for (const k of RESOURCES) { const g = give[k] ?? 0, w = get[k] ?? 0; me.hand[k] += w - g; other.hand[k] += g - w; }
+      if (!hasCards(s, s.current, give) || !hasCards(s, a.with, get)) return 'Someone lacks the cards';
+      for (const c of cardsList(s)) { const g = give[c] ?? 0, w = get[c] ?? 0; changeCards(s, s.current, { [c]: w - g }); changeCards(s, a.with, { [c]: g - w }); }
       s.trade = null;
       s.log.push(`${name} trades with ${other.name}.`);
       return null;
@@ -885,6 +979,40 @@ function step(s: GameState, a: Action): string | null {
     }
   }
   return 'Unknown action';
+}
+
+/** Cities & Knights Roll Dice phase (CN3087 p.6): roll 2 production dice + event die, resolve the event die
+ *  (barbarian ship / progress draws) BEFORE the production dice; production or 7 follows. */
+function ckRoll(s: GameState) {
+  const ck = s.ck!;
+  const name = s.players[s.current].name;
+  const red = randInt(s, 6) + 1, yellow = randInt(s, 6) + 1;
+  const face = EVENT_FACES[randInt(s, EVENT_FACES.length)];
+  s.dice = [red, yellow]; ck.redDie = red; ck.eventDie = face;
+  s.log.push(`${name} rolls ${red + yellow} (red ${red}, yellow ${yellow}); event die: ${face}.`);
+  // 1. event die first
+  if (face === 'ship') {
+    ck.barbarian++;
+    s.log.push(`The barbarian ship advances to space ${ck.barbarian} of ${CK_BARBARIAN_TRACK}.`);
+    if (ck.barbarian >= CK_BARBARIAN_TRACK) ckBarbarianAttack(s);
+  }
+  // (science/trade/politics icons draw progress cards only for players with a city improvement on that track — later slice)
+  // 2. production dice
+  const sum = red + yellow;
+  if (sum === 7) {
+    s.discards = {};
+    for (const p of s.players) {
+      const n = cardTotal(p.hand, p.comm);
+      if (n > ckHandLimit(s, p.id)) s.discards[p.id] = Math.floor(n / 2);
+    }
+    s.afterRobber = 'main';
+    if (Object.keys(s.discards).length) s.phase = 'discard';
+    else s.phase = ck.robberActive ? 'robber' : 'main'; // robber inactive until the first barbarian attack
+  } else {
+    ckProduce(s, sum);
+    s.phase = 'main';
+  }
+  checkWin(s);
 }
 
 function produce(s: GameState, sum: number) {

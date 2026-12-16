@@ -243,8 +243,9 @@ function smartMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action {
     if (noSpot && bestSc > cur + 0.2 && goal?.goal === 'road') return best;
   }
 
-  // bank trades toward goal
-  const trades = of('bankTrade');
+  // bank trades toward goal (bots only play base/Seafarers: bank trades are resource-only there)
+  const trades = of('bankTrade').filter(t => (RESOURCES as string[]).includes(t.give) && (RESOURCES as string[]).includes(t.get))
+    .map(t => ({ ...t, give: t.give as Resource, get: t.get as Resource }));
   if (trades.length) {
     const g = pickGoal(s, p);
     if (g) {
@@ -284,7 +285,9 @@ function greedyMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action 
   // naive 4:1 (or whatever ratio) conversion of a big pile into something missing for the next goal
   const g = pickGoal(s, p);
   if (g) {
-    const trades = of('bankTrade').filter(t => (g.cost[t.get] ?? 0) > me.hand[t.get] && me.hand[t.give] - tradeRatio(s, p, t.give) >= (g.cost[t.give] ?? 0));
+    const trades = of('bankTrade').filter(t => (RESOURCES as string[]).includes(t.give) && (RESOURCES as string[]).includes(t.get))
+      .map(t => ({ ...t, give: t.give as Resource, get: t.get as Resource }))
+      .filter(t => (g.cost[t.get] ?? 0) > me.hand[t.get] && me.hand[t.give] - tradeRatio(s, p, t.give) >= (g.cost[t.give] ?? 0));
     if (trades.length) return trades[0];
   }
   return { type: 'endTurn' };
