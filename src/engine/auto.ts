@@ -1,6 +1,6 @@
-import { Action, GameState, RESOURCES, Hand } from './types';
+import { Action, Cards, GameState, RESOURCES, Hand } from './types';
 import {
-  LIMITS, actorFor, goldDue, legalPortEdges, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
+  LIMITS, actorFor, cardCount, cardsList, goldDue, legalPortEdges, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
 } from './game';
 
 /**
@@ -27,13 +27,15 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
     case 'discard': {
       const pid = Number(Object.keys(s.discards)[0]);
       let owe = s.discards[pid];
-      const hand: Hand = { ...s.players[pid].hand };
-      const cards: Partial<Hand> = {};
+      // resources, plus commodities in Cities & Knights (CN3087 p.7)
+      const cards: Partial<Cards> = {};
+      for (const c of cardsList(s)) cards[c] = cardCount(s, pid, c);
+      const out: Partial<Cards> = {};
       while (owe > 0) {
-        const have = RESOURCES.filter(r => hand[r] > 0);
-        const r = pick(have); hand[r]--; cards[r] = (cards[r] ?? 0) + 1; owe--;
+        const have = cardsList(s).filter(c => (cards[c] ?? 0) > 0);
+        const c = pick(have); cards[c]!--; out[c] = (out[c] ?? 0) + 1; owe--;
       }
-      return { type: 'discard', player: pid, cards };
+      return { type: 'discard', player: pid, cards: out };
     }
     case 'gold': {
       const pid = Number(Object.keys(s.sf.gold)[0]);

@@ -267,12 +267,22 @@ const CK = {
     ['Barbarians attack all islands at once; gold fields give resources only; knights move along road/ship routes', 12],
   ],
 };
-md += '\n## Cities & Knights (CN3087) — NOT IMPLEMENTED (skeleton; all unticked)\n';
-n = 0;
+md += '\n## Cities & Knights (CN3087) — slice 1 implemented (setup, turn phases, commodities, event die, barbarian track/attack)\n\nA row is ticked only when a test whose title starts with the row ID exists in tests/ck*.test.ts and passed. Rules: see docs/rules/ck.md.\n';
+n = 0; // reused variable from the Seafarers table above
+const ckTests = tests.filter(t => /^tests\/ck.*\.test\.ts$/.test(t.file) && /^CK-\d+ /.test(t.title));
 for (const [sec, rules] of Object.entries(CK)) {
   md += `\n### ${sec}\n\n${HEAD}\n`;
-  rules.forEach(([r, p]) => { n++; md += `| CK-${String(n).padStart(3, '0')} | [ ] | ${esc(r)} | CN3087 p.${p} | TBD |\n`; });
+  rules.forEach(([r, p]) => {
+    n++; const id = `CK-${String(n).padStart(3, '0')}`;
+    const ts = ckTests.filter(t => t.title.startsWith(id + ' '));
+    const ok = ts.length > 0 && ts.every(t => t.status === 'passed');
+    const names = ts.map(t => `\`${esc(t.title)}\` (${t.file})`).join('; ');
+    md += `| ${id} | ${ok ? '[x]' : '[ ]'} | ${esc(r)} | CN3087 p.${p} | ${names || 'TBD'} |\n`;
+  });
 }
+const ckPart = md.split('## Cities & Knights')[1] ?? '';
+const ckDone = (ckPart.match(/\| \[x\] \|/g) || []).length, ckOpen = (ckPart.match(/\| \[ \] \|/g) || []).length;
+console.log(`C&K rows: ${ckDone + ckOpen}, ticked ${ckDone}, unticked ${ckOpen}`);
 
 // --- 2-player variant (docs/rules/2p.md): tests/two-player.test.ts, IDs 2P-* ---
 md += '\n## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rules/2p.md)\n\n' + HEAD + '\n';

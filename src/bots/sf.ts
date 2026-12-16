@@ -350,7 +350,10 @@ function lineShips(s: GameState, p: number, ships: A<'placeShip'>[], thr: number
 
 // ---------- main phase ----------
 function bankTradeSf(s: GameState, p: number, legal: Action[], goal: GoalPick | null, rnd: Rnd): Action | null {
-  const hand = s.players[p].hand; const trades = of(legal, 'bankTrade');
+  const hand = s.players[p].hand;
+  // bots only play base/Seafarers, where bank trades are resource-only
+  const trades = of(legal, 'bankTrade').filter(t => (RESOURCES as string[]).includes(t.give) && (RESOURCES as string[]).includes(t.get))
+    .map(t => ({ ...t, give: t.give as Resource, get: t.get as Resource }));
   if (!trades.length) return null;
   if (goal) {
     const miss = missing(hand, goal.cost);

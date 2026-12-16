@@ -305,41 +305,43 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 | SF-057 | [x] | Build your own islands; win at 12 VP | CN3083 p.20 | `SF-057 New World: the game is won at 12 VP (11 is not enough)` (tests/seafarers-newworld.test.ts); `SF-057 New World: every seed builds random islands from the Seafarers hex set (23 land + 19 sea, 3-5 islands of 3-9 hexes that never touch)` (tests/seafarers-newworld.test.ts); `SF-057 New World: bots play the variant to a 12-VP winner with no illegal moves, stalls or fallbacks` (tests/seafarers-newworld.test.ts); `SF-057 New World: random legal play (fuzzer) conserves every resource and gets past the ports phase` (tests/seafarers-newworld.test.ts) |
 | SF-058 | [x] | +1 VP first settlement per unexplored island; ports placed alternately, >=1 edge apart | CN3083 p.20 | `SF-058 New World: the first settlement on each unexplored island gives +1 VP per player; home islands and repeats give nothing` (tests/seafarers-newworld.test.ts); `SF-058 New World: ports are placed alternately in turn order, each a random tile from the 10-port pool, at least one edge from every other port` (tests/seafarers-newworld.test.ts); `SF-058 New World: a port may only go on a free coastal edge away from other ports, and only on the placing player's turn` (tests/seafarers-newworld.test.ts) |
 
-## Cities & Knights (CN3087) — NOT IMPLEMENTED (skeleton; all unticked)
+## Cities & Knights (CN3087) — slice 1 implemented (setup, turn phases, commodities, event die, barbarian track/attack)
+
+A row is ticked only when a test whose title starts with the row ID exists in tests/ck*.test.ts and passed. Rules: see docs/rules/ck.md.
 
 ### Setup & turn structure
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-001 | [ ] | Round 1: settlement + road in order; round 2 (reverse): CITY + road; starting resources 1 card per hex of the city | CN3087 p.5 | TBD |
-| CK-002 | [ ] | Turn = Roll Dice phase, Production phase, Action phase | CN3087 p.6 | TBD |
-| CK-003 | [ ] | Roll 2 production dice + red/yellow identification + event die; event die resolved before production | CN3087 p.6 | TBD |
-| CK-004 | [ ] | Win at 13 VP on your turn | CN3087 p.2 | TBD |
-| CK-005 | [ ] | Dev cards, Largest Army tile and sea frame 1-2 not used; Knights replace them | CN3087 p.3 | TBD |
+| CK-001 | [x] | Round 1: settlement + road in order; round 2 (reverse): CITY + road; starting resources 1 card per hex of the city | CN3087 p.5 | `CK-001 setup: round 1 is settlement + road in turn order; round 2 is a city + road in reverse order, and the city pays 1 resource per adjacent hex (no commodities)` (tests/ck.test.ts) |
+| CK-002 | [x] | Turn = Roll Dice phase, Production phase, Action phase | CN3087 p.6 | `CK-002 turn structure: Roll Dice phase -> Production phase -> Action phase, then pass left` (tests/ck.test.ts) |
+| CK-003 | [x] | Roll 2 production dice + red/yellow identification + event die; event die resolved before production | CN3087 p.6 | `CK-003 roll 2 production dice + event die; the event die resolves before the production dice` (tests/ck.test.ts) |
+| CK-004 | [x] | Win at 13 VP on your turn | CN3087 p.2 | `CK-004 first player to reach 13 VP on their own turn wins` (tests/ck.test.ts) |
+| CK-005 | [x] | Dev cards, Largest Army tile and sea frame 1-2 not used; Knights replace them | CN3087 p.3 | `CK-005 development cards, Largest Army and the base sea frame are not used; Knights replace them` (tests/ck.test.ts) |
 
 ### Commodities & production
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-006 | [ ] | Commodities: paper (forest), cloth (pasture), coin (mountain); 12 of each in the supply | CN3087 p.3 | TBD |
-| CK-007 | [ ] | City production: forest -> 1 wood + 1 paper; pasture -> 1 wool + 1 cloth; mountain -> 1 ore + 1 coin; field 2 wheat; hill 2 brick | CN3087 p.7 | TBD |
-| CK-008 | [ ] | Settlements collect resources as normal | CN3087 p.7 | TBD |
-| CK-009 | [ ] | Hand size for 7-roll discard counts resources + commodities | CN3087 p.7 | TBD |
-| CK-010 | [ ] | Trade: players may trade any mix of resources + commodities; bank/port trades may swap commodities | CN3087 p.7 | TBD |
+| CK-006 | [x] | Commodities: paper (forest), cloth (pasture), coin (mountain); 12 of each in the supply | CN3087 p.3 | `CK-006 commodities: paper (forest), cloth (pasture), coin (mountain), 12 of each in the supply` (tests/ck.test.ts) |
+| CK-007 | [x] | City production: forest -> 1 wood + 1 paper; pasture -> 1 wool + 1 cloth; mountain -> 1 ore + 1 coin; field 2 wheat; hill 2 brick | CN3087 p.7 | `CK-007 city production: forest -> 1 wood + 1 paper; pasture -> 1 wool + 1 cloth; mountain -> 1 ore + 1 coin; field -> 2 grain; hill -> 2 brick` (tests/ck.test.ts) |
+| CK-008 | [x] | Settlements collect resources as normal | CN3087 p.7 | `CK-008 settlements collect resources as normal (1 resource, never a commodity)` (tests/ck.test.ts) |
+| CK-009 | [x] | Hand size for 7-roll discard counts resources + commodities | CN3087 p.7 | `CK-009 a 7 discards half of resources + commodities (more than 7 cards; each city wall adds 2 to the limit)` (tests/ck.test.ts) |
+| CK-010 | [x] | Trade: players may trade any mix of resources + commodities; bank/port trades may swap commodities | CN3087 p.7 | `CK-010 trading: player trades may mix resources and commodities; supply trades swap commodities at 4:1 or 3:1 at a generic harbor (not at a 2:1 resource harbor)` (tests/ck.test.ts) |
 | CK-011 | [ ] | Progress cards cannot be traded | CN3087 p.7 | TBD |
 
 ### Event die & barbarians
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-012 | [ ] | Ship face on event die moves the barbarian ship 1 space; at the last space barbarians attack | CN3087 p.6 | TBD |
-| CK-013 | [ ] | First attack moves the robber from the track to the desert (robber inactive until then; no stealing on a 7 before) | CN3087 p.6 | TBD |
-| CK-014 | [ ] | Barbarian strength = number of cities (incl. metropolis) on the board | CN3087 p.11 | TBD |
-| CK-015 | [ ] | Defender strength = sum of active knight strengths | CN3087 p.11 | TBD |
-| CK-016 | [ ] | Barbarians win if strength > defenders: lowest contributor(s) lose a city to settlement; wall removed; metropolis cities immune; zero-knight players count lowest; next-lowest if none pillageable | CN3087 p.11 | TBD |
+| CK-012 | [x] | Ship face on event die moves the barbarian ship 1 space; at the last space barbarians attack | CN3087 p.6 | `CK-012 the ship face on the event die moves the barbarian ship one space; reaching the last space triggers the attack` (tests/ck.test.ts) |
+| CK-013 | [x] | First attack moves the robber from the track to the desert (robber inactive until then; no stealing on a 7 before) | CN3087 p.6 | `CK-013 the robber is inactive until the first barbarian attack: a 7 only discards; the first attack puts the robber on the desert` (tests/ck.test.ts) |
+| CK-014 | [x] | Barbarian strength = number of cities (incl. metropolis) on the board | CN3087 p.11 | `CK-014 barbarians' strength = number of cities on the board (including cities with a metropolis)` (tests/ck.test.ts) |
+| CK-015 | [x] | Defender strength = sum of active knight strengths | CN3087 p.11 | `CK-015 defenders' strength = sum of the strength of all ACTIVE knights` (tests/ck.test.ts) |
+| CK-016 | [x] | Barbarians win if strength > defenders: lowest contributor(s) lose a city to settlement; wall removed; metropolis cities immune; zero-knight players count lowest; next-lowest if none pillageable | CN3087 p.11 | `CK-016 barbarians win when strength > defenders: lowest contributors lose a city, walls are removed, metropolises are immune, zero-knight players count lowest, and the next-lowest tier is pillaged when the lowest has nothing pillageable` (tests/ck.test.ts) |
 | CK-017 | [ ] | Defenders win if >=: top single contributor gets a VP token (1 VP); tied top -> each draws a progress card of choice (starting with current player) | CN3087 p.11 | TBD |
-| CK-018 | [ ] | After attack barbarian ship returns to start and all knights become inactive | CN3087 p.11 | TBD |
-| CK-019 | [ ] | City without a settlement piece left is turned on its side and must be upgraded first | CN3087 p.11 | TBD |
+| CK-018 | [x] | After attack barbarian ship returns to start and all knights become inactive | CN3087 p.11 | `CK-018 after an attack the barbarian ship returns to the start and all knights become inactive` (tests/ck.test.ts) |
+| CK-019 | [x] | City without a settlement piece left is turned on its side and must be upgraded first | CN3087 p.11 | `CK-019 a pillaged city with no settlement piece left in the supply is turned on its side: treated as a settlement and must be upgraded first` (tests/ck.test.ts) |
 
 ### Knights
 
@@ -399,7 +401,7 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
 | CK-048 | [ ] | Longest Route tile (2 VP) uses roads; knights break routes into segments | CN3087 p.9 | TBD |
-| CK-049 | [ ] | Defender of Catan VP tokens (1 VP each) from successful defence | CN3087 p.11 | TBD |
+| CK-049 | [x] | Defender of Catan VP tokens (1 VP each) from successful defence | CN3087 p.11 | `CK-049 Defender of Catan VP tokens are worth 1 VP each; a tie for top defender awards no token` (tests/ck.test.ts) |
 | CK-050 | [ ] | Largest Army not used | CN3087 p.3 | TBD |
 
 ### Combining with Seafarers

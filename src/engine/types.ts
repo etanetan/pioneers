@@ -5,7 +5,18 @@ export type Terrain = Resource | 'desert' | 'sea' | 'gold' | 'fog';
 export type DevType = 'knight' | 'victoryPoint' | 'roadBuilding' | 'yearOfPlenty' | 'monopoly';
 export const DEV_TYPES: DevType[] = ['knight', 'victoryPoint', 'roadBuilding', 'yearOfPlenty', 'monopoly'];
 export type Hand = Record<Resource, number>;
+/** Cities & Knights commodities: paper (forest), cloth (pasture), coin (mountain). */
+export type Commodity = 'paper' | 'cloth' | 'coin';
+export const COMMODITIES: Commodity[] = ['paper', 'cloth', 'coin'];
+export type CommHand = Record<Commodity, number>;
+export type Card = Resource | Commodity;
+/** A hand of resources + commodities (trade/discard/bank actions in Cities & Knights). */
+export type Cards = Hand & CommHand;
 export type DevHand = Record<DevType, number>;
+/** Event die faces (CN3087 p.6): barbarian ship + one icon per city-improvement track. */
+export type EventFace = 'ship' | 'science' | 'trade' | 'politics';
+export const EVENT_FACES: EventFace[] = ['ship', 'science', 'trade', 'politics'];
+export type Improvement = 'trade' | 'politics' | 'science';
 
 /** `region`: island id for Seafarers (0 = main/first island, -1 = sea/fog). `village`: Cloth for Catan village hex. */
 export interface Hex { id: number; q: number; r: number; terrain: Terrain; number: number | null; vertices: number[]; region: number; village?: boolean }
@@ -17,14 +28,41 @@ export interface Board { hexes: Hex[]; vertices: Vertex[]; edges: Edge[]; harbor
 export type ScenarioId = 'base' | 'newShores' | 'fourIslands' | 'fogIslands' | 'desert' | 'tribe' | 'cloth' | 'pirates' | 'wonders' | 'newWorld';
 export const SF_SCENARIOS: ScenarioId[] = ['newShores', 'fourIslands', 'fogIslands', 'desert', 'tribe', 'cloth', 'pirates', 'wonders', 'newWorld'];
 
-export interface Building { owner: number; kind: 'settlement' | 'city' }
+/** `flipped`: a city with no settlement piece left in the supply, turned on its side and treated as a settlement (CN3087 p.11).
+ *  `metropolis`: track of the metropolis standing on this city (CN3087 p.8). */
+export interface Building { owner: number; kind: 'settlement' | 'city'; flipped?: boolean; metropolis?: Improvement }
 export interface Player {
   id: number; name: string; color: string;
-  hand: Hand; dev: DevHand; newDev: DevHand; knightsPlayed: number;
+  hand: Hand; comm: CommHand; dev: DevHand; newDev: DevHand; knightsPlayed: number;
 }
-export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; give?: Partial<Hand>; get?: Partial<Hand> }
+/** A knight on the board (CN3087 p.9): level 1 basic / 2 strong / 3 mighty; strength = level. Inactive = laid down. */
+export interface Knight { owner: number; vertex: number; level: 1 | 2 | 3; active: boolean }
+/** Cities & Knights state. Always null unless the game was started with `{ck: true}`. */
+export interface CkState {
+  /** commodity supply (12 of each, CN3087 p.3) */
+  supply: CommHand;
+  /** barbarian ship position: 0 = starting space; 7 = last space (attack) */
+  barbarian: number;
+  /** barbarian attacks resolved so far */
+  attacks: number;
+  /** the robber sits by the barbarian track (inactive) until the first attack puts it on the desert (CN3087 p.6) */
+  robberActive: boolean;
+  eventDie: EventFace | null;
+  /** the red production die (1-6): compared with a city improvement's range to draw a progress card (CN3087 p.6) */
+  redDie: number | null;
+  knights: Knight[];
+  /** city improvement level 0-5 per track (later slices) */
+  improvements: { trade: number; politics: number; science: number }[];
+  /** city walls per player (max 3, each +2 hand size on a 7; later slices build them) */
+  walls: number[];
+  /** Defender of Catan VP tokens per player (1 VP each, CN3087 p.11) */
+  defenderTokens: number[];
+  /** players owed one progress card of choice (tied top defenders, CN3087 p.11) — cards arrive with the progress-card slice */
+  pendingDraws: number[];
+}
+export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; give?: Partial<Cards>; get?: Partial<Cards> }
 /** give/get are from the proposer's perspective (proposer gives `give`, receives `get`). */
-export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Hand>; get: Partial<Hand>; responses: Record<number, TradeResponse> }
+export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Cards>; get: Partial<Cards>; responses: Record<number, TradeResponse> }
 export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'over';
 
 /** Forgotten Tribe: token lying on an edge, taken by the first ship/road placed there. */
@@ -134,6 +172,8 @@ export interface GameState {
   tradeSeq: number;
   log: string[];
   sf: SfState;
+  /** Cities & Knights state; null for base game and Seafarers-only games. */
+  ck: CkState | null;
 }
 
 export type Action =
@@ -144,7 +184,7 @@ export type Action =
   | { type: 'placePort'; edge: number }
   | { type: 'moveShip'; from: number; to: number }
   | { type: 'roll' }
-  | { type: 'discard'; player: number; cards: Partial<Hand> }
+  | { type: 'discard'; player: number; cards: Partial<Cards> }
   | { type: 'chooseGold'; player: number; cards: Partial<Hand> }
   | { type: 'moveRobber'; hex: number; victim?: number }
   /** hex = null puts the pirate back on the frame. `cloth`: Cloth for Catan, steal a cloth token instead of a card. */
@@ -155,10 +195,10 @@ export type Action =
   | { type: 'playRoadBuilding' }
   | { type: 'playYearOfPlenty'; a: Resource; b: Resource }
   | { type: 'playMonopoly'; resource: Resource }
-  | { type: 'bankTrade'; give: Resource; get: Resource }
-  | { type: 'playerTrade'; with: number; give: Partial<Hand>; get: Partial<Hand> }
-  | { type: 'proposeTrade'; give: Partial<Hand>; get: Partial<Hand>; to?: number[] }
-  | { type: 'respondTrade'; player: number; response: 'accept' | 'reject' | 'counter'; give?: Partial<Hand>; get?: Partial<Hand> }
+  | { type: 'bankTrade'; give: Card; get: Card }
+  | { type: 'playerTrade'; with: number; give: Partial<Cards>; get: Partial<Cards> }
+  | { type: 'proposeTrade'; give: Partial<Cards>; get: Partial<Cards>; to?: number[] }
+  | { type: 'respondTrade'; player: number; response: 'accept' | 'reject' | 'counter'; give?: Partial<Cards>; get?: Partial<Cards> }
   | { type: 'confirmTrade'; with: number }
   | { type: 'cancelTrade' }
   // Wonders of Catan
