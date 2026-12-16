@@ -1,6 +1,6 @@
 # TODO (next 3)
 1. Play a real multi-human game on the live site (phones) and collect feedback; fix what breaks.
-2. Rules gaps flagged by the audit (docs/rules/p56.md): official fixed 5-6p harbor/token layout (in progress: paired agent), (Paired Players rule: DONE, default), Seafarers 5-6p (needs official rulebook text in docs/rules/src).
+2. Rules gaps flagged by the audit (docs/rules/p56.md): 5-6p: pre-placed beginner starting positions + 5-player inactive colour (Paired Players, lettered spiral and fixed harbors are done), Seafarers 5-6p (needs official rulebook text in docs/rules/src).
 3. Hardening leftovers: owner-token on the Redis room lock, expiry for guest/user records.
 
 ## Later

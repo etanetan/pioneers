@@ -4,7 +4,7 @@
  */
 import { Board, GameState, Harbor, Hex, Terrain } from './types';
 import { geometry, sixEightAdjacent } from './board';
-import { shuffle } from './rng';
+import { randInt, shuffle } from './rng';
 
 /** Rows of the 5-6 player frame: 3,4,5,6,5,4,3 = 30 land hexes (pointy-top axial coordinates, centred). */
 export const P56_ROWS = [3, 4, 5, 6, 5, 4, 3];
@@ -20,10 +20,16 @@ export const P56_TERRAINS: Terrain[] = [
   ...Array(6).fill('lumber'), ...Array(6).fill('wool'), ...Array(6).fill('grain'),
   ...Array(5).fill('brick'), ...Array(5).fill('ore'), 'desert', 'desert',
 ];
-/** 28 number tokens as counted in the official illustration B (docs/rules/src/p56-old.txt p.2): 2 x1, 12 x3, every other value x3. */
-export const P56_NUMBERS = [2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12, 12];
-/** 11 harbors: 6 generic 3:1 + one 2:1 per resource. */
-export const P56_HARBORS: Harbor['type'][] = ['any', 'any', 'any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'grain', 'ore'];
+/** 28 number tokens of the 2022 rulebook (docs/rules/src/p56-2022.txt p.5): 2 x2, 12 x2, every other value x3 (3-6, 8-11). */
+export const P56_NUMBERS = [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12];
+/**
+ * Values of the lettered tokens A..Y, ZA, ZB, ZC in placement order. The letter->value list is NOT printed in the 2022 booklet; it is read back
+ * from its "Starting Set-up for 5-6 New Players" board (spiral from the upper-right corner, the desert there is skipped). Verified: this order
+ * (and only this order, no rotation of it) never puts a 6/8 next to a 6/8 for any desert placement and any of the six start corners (test P56-SPIRAL-02).
+ */
+export const P56_SPIRAL_VALUES = [6, 10, 6, 3, 12, 8, 9, 12, 8, 5, 11, 8, 4, 11, 9, 2, 11, 5, 10, 3, 9, 4, 3, 10, 5, 4, 2, 6];
+/** Official frame harbors (11): 5 generic 3:1 + 2:1 brick, lumber, grain, ore and TWO wool (the 3-3 frame piece adds a wool harbor, the 5-5 piece a 3:1). */
+export const P56_HARBORS: Harbor['type'][] = ['any', 'any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'wool', 'grain', 'ore'];
 export const P56_BANK = 24;
 /** 34 development cards: 20 knights, 5 VP, 3 road building, 3 year of plenty, 3 monopoly. */
 export const P56_DEV: Record<string, number> = { knight: 20, victoryPoint: 5, roadBuilding: 3, yearOfPlenty: 3, monopoly: 3 };
@@ -40,26 +46,79 @@ export const pairedP2 = (p1: number, n: number): number => (p1 + 3) % n;
 /** True while the Paired Players "player 2" part of the turn is running (no player trade, no roll). */
 export const isPlayer2Part = (s: Pick<GameState, 'pp'>): boolean => !!s.pp && s.pp.part === 2;
 
-export function generateBoard56(rng: { rng: number }): Board {
-  const { hexes, vertices, edges } = geometry(P56_COORDS);
-  const terrains = shuffle(rng, P56_TERRAINS);
-  hexes.forEach((h, i) => { h.terrain = terrains[i]; h.region = 0; h.number = null; });
-  const land = hexes.filter(h => h.terrain !== 'desert');
-  // No adjacent 6/8 whenever possible: reshuffle the tokens (bounded retries; the last attempt is kept if none is clean).
-  let best: number[] = shuffle(rng, P56_NUMBERS);
-  for (let t = 0; t < 400; t++) {
-    const nums = shuffle(rng, P56_NUMBERS);
-    land.forEach((h, i) => { h.number = nums[i]; });
-    if (!sixEightAdjacent(hexes)) { best = nums; break; }
+/** (row, index) -> hex id in `P56_COORDS` order (rows 3,4,5,6,5,4,3). */
+const ROW_START = [0, 3, 7, 12, 18, 23, 27];
+const hid = (row: number, k: number) => ROW_START[row] + k;
+/** Spiral rings as (row, index): outer ring from the upper-right corner counter-clockwise, then the second ring, then the centre four. */
+const RING1: [number, number][] = [[0, 2], [0, 1], [0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [6, 1], [6, 2], [5, 3], [4, 4], [3, 5], [2, 4], [1, 3]];
+const RING2: [number, number][] = [[1, 2], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [5, 2], [4, 3], [3, 4], [2, 3]];
+const RING3: [number, number][] = [[2, 2], [3, 2], [4, 2], [3, 3]];
+/** The six corner hexes of the frame: tokens may start on any of them [p56-2022 p.4 step 3]. */
+export const P56_CORNERS = [hid(0, 2), hid(0, 0), hid(3, 0), hid(6, 0), hid(6, 2), hid(3, 5)];
+
+/**
+ * Hex ids in token placement order for a spiral starting on corner hex `start` (counter-clockwise, outside in, [p56-2022 p.4 step 3]).
+ * Each ring continues in the ring inside it: the second ring starts next to the start hex, the centre ring next to the second ring's first hex.
+ */
+export function spiralOrder56(hexes: { id: number; vertices: number[] }[], start: number): number[] {
+  const ids = (r: [number, number][]) => r.map(([a, b]) => hid(a, b));
+  const touch = (a: number, b: number) => hexes[a].vertices.filter(v => hexes[b].vertices.includes(v)).length === 2; // neighbours share an edge
+  const rot = <T,>(arr: T[], i: number) => arr.slice(i).concat(arr.slice(0, i));
+  const r1 = ids(RING1), r2 = ids(RING2), r3 = ids(RING3);
+  const o1 = rot(r1, r1.indexOf(start));
+  const j = r2.findIndex(h => touch(h, start)); const o2 = rot(r2, j);
+  const k = r3.findIndex(h => touch(h, o2[0])); const o3 = rot(r3, k);
+  return [...o1, ...o2, ...o3];
+}
+
+/** Official number-token placement: tokens in letter order along the spiral, skipping deserts. */
+export function placeTokensSpiral(hexes: Hex[], start: number) {
+  let n = 0;
+  for (const id of spiralOrder56(hexes, start)) {
+    const h = hexes[id];
+    h.number = h.terrain === 'desert' ? null : P56_SPIRAL_VALUES[n++];
   }
-  land.forEach((h, i) => { h.number = best[i]; });
-  // coast edges in angular order; 11 harbors spread evenly, never on neighbouring edges
-  const coast = edges.filter(e => e.hexes.length === 1).map(e => {
-    const mx = (vertices[e.a].x + vertices[e.b].x) / 2, my = (vertices[e.a].y + vertices[e.b].y) / 2;
-    return { id: e.id, ang: Math.atan2(my - 0, mx + Math.sqrt(3) * 0.5) }; // board centre sits at x = -sqrt(3)/2 (rows centred on -0.5 columns)
-  }).sort((p, q) => p.ang - q.ang);
-  const types = shuffle(rng, P56_HARBORS);
-  const harbors: Harbor[] = types.map((type, i) => ({ type, edge: coast[Math.floor((i * coast.length) / types.length)].id }));
+}
+
+/** Starting Set-up for 5-6 New Players [p56-2022 p.5], row by row: terrain + number. */
+const BEGINNER: [Terrain, number | null][] = [
+  ['brick', 10], ['wool', 6], ['desert', null],
+  ['brick', 6], ['grain', 2], ['ore', 9], ['brick', 11],
+  ['lumber', 3], ['ore', 11], ['lumber', 5], ['grain', 10], ['wool', 4],
+  ['desert', null], ['wool', 5], ['grain', 4], ['ore', 6], ['wool', 3], ['grain', 8],
+  ['lumber', 12], ['ore', 10], ['wool', 2], ['brick', 4], ['lumber', 11],
+  ['lumber', 8], ['grain', 3], ['lumber', 9], ['grain', 5],
+  ['brick', 9], ['wool', 12], ['ore', 8],
+];
+/**
+ * Fixed harbor frame [p56-2022 p.3 illustration + p.5 board picture]: (row, index, side) of the coast hex edge each harbor piece faces, clockwise from the
+ * top left. Types as printed: 5 x 3:1, 2:1 wool x2 (one on the 3-3 frame piece, bottom right), brick, lumber, grain, ore. Read from the picture (+-1 edge).
+ */
+const HARBOR_SITES: [number, number, 'NE' | 'E' | 'SE' | 'SW' | 'W' | 'NW'][] = [
+  [0, 0, 'NW'], [0, 1, 'NE'], [1, 3, 'NE'], [3, 5, 'E'], [4, 4, 'SE'], [6, 2, 'E'], [6, 1, 'SE'], [6, 0, 'SW'], [5, 0, 'W'], [3, 0, 'SW'], [2, 0, 'W'],
+];
+export const P56_FIXED_HARBOR_TYPES: Harbor['type'][] = ['any', 'wool', 'any', 'any', 'brick', 'wool', 'lumber', 'any', 'grain', 'any', 'ore'];
+const SIDE_K = { NE: 0, E: 1, SE: 2, SW: 3, W: 4, NW: 5 } as const;
+
+export interface Board56Options { /** fixed "Starting Set-up for 5-6 New Players" hexes + tokens */ beginner?: boolean; /** shuffle the 11 harbor pieces over the frame sites */ randomHarbors?: boolean }
+
+export function generateBoard56(rng: { rng: number }, opts: Board56Options = {}): Board {
+  const { hexes, vertices, edges } = geometry(P56_COORDS);
+  hexes.forEach(h => { h.region = 0; h.number = null; });
+  if (opts.beginner) hexes.forEach((h, i) => { h.terrain = BEGINNER[i][0]; h.number = BEGINNER[i][1]; });
+  else {
+    // experienced players: shuffle the 30 hexes, then place the lettered tokens along the spiral from a random non-desert corner (A on a corner)
+    const terrains = shuffle(rng, P56_TERRAINS);
+    hexes.forEach((h, i) => { h.terrain = terrains[i]; });
+    const corners = P56_CORNERS.filter(c => hexes[c].terrain !== 'desert');
+    placeTokensSpiral(hexes as Hex[], corners[randInt(rng, corners.length)]);
+  }
+  const types = opts.randomHarbors ? shuffle(rng, P56_HARBORS) : P56_FIXED_HARBOR_TYPES;
+  const harbors: Harbor[] = HARBOR_SITES.map(([row, k, side], i) => {
+    const h = hexes[hid(row, k)], a = h.vertices[SIDE_K[side]], b = h.vertices[(SIDE_K[side] + 1) % 6];
+    const e = edges.find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))!;
+    return { type: types[i], edge: e.id };
+  });
   return { hexes: hexes as Hex[], vertices, edges, harbors };
 }
 

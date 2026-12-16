@@ -56,27 +56,27 @@ describe('5-6 player board [docs/rules/p56.md]', () => {
     for (const v of b.vertices) { expect(v.hexes.length).toBeGreaterThanOrEqual(1); expect(v.neighbors.length).toBeGreaterThanOrEqual(2); expect(v.neighbors.length).toBeLessThanOrEqual(3); }
     expect(b.hexes[s.robber].terrain).toBe('desert');
   });
-  it('P56-BOARD-03 28 number tokens exactly as in the official illustration B (2 x1, 3-6/8-11 x3, 12 x3), none on deserts', () => {
+  it('P56-BOARD-03 28 number tokens as in the 2022 rulebook (2 x2, 12 x2, 3-6/8-11 x3), none on deserts', () => {
     const s = newGame(4, names(6));
     const nums = s.board.hexes.filter(h => h.number !== null).map(h => h.number!).sort((a, b) => a - b);
     expect(nums).toEqual([...P56_NUMBERS].sort((a, b) => a - b));
     expect(nums.length).toBe(28);
-    expect(nums.filter(n => n === 2).length).toBe(1);
-    expect(nums.filter(n => n === 12).length).toBe(3);
+    expect(nums.filter(n => n === 2).length).toBe(2);
+    expect(nums.filter(n => n === 12).length).toBe(2);
     for (const v of [3, 4, 5, 6, 8, 9, 10, 11]) expect(nums.filter(n => n === v).length).toBe(3);
     for (const h of s.board.hexes) if (h.terrain === 'desert') expect(h.number).toBeNull();
   });
-  it('P56-BOARD-04 no adjacent 6/8 on 200 seeds', () => {
+  it('P56-BOARD-04 no adjacent 6/8 on 200 seeds (the lettered spiral guarantees it)', () => {
     let bad = 0;
     for (let seed = 1; seed <= 200; seed++) if (sixEightAdjacent(newGame(seed, names(5 + (seed % 2))).board.hexes)) bad++;
     expect(bad).toBe(0);
   });
-  it('P56-BOARD-05 11 harbors (6 generic 3:1 + one 2:1 per resource) on distinct coastal edges, no shared corners', () => {
+  it('P56-BOARD-05 11 official frame harbors (5 generic 3:1, 2:1 wool x2, brick, lumber, grain, ore) on distinct coastal edges, no shared corners', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const s = newGame(seed, names(6)); const b = s.board;
       expect(b.harbors.length).toBe(11);
-      expect(b.harbors.filter(h => h.type === 'any').length).toBe(6);
-      for (const r of RESOURCES) expect(b.harbors.filter(h => h.type === r).length).toBe(1);
+      expect(b.harbors.filter(h => h.type === 'any').length).toBe(5);
+      for (const r of RESOURCES) expect(b.harbors.filter(h => h.type === r).length).toBe(r === 'wool' ? 2 : 1);
       expect(new Set(b.harbors.map(h => h.edge)).size).toBe(11);
       const corners = b.harbors.flatMap(h => [b.edges[h.edge].a, b.edges[h.edge].b]);
       expect(new Set(corners).size).toBe(22);

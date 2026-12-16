@@ -28,7 +28,7 @@ const emptyDev = (): DevHand => ({ knight: 0, victoryPoint: 0, roadBuilding: 0, 
 export const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const canAfford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
-export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean; /** 5-6 players: use the classic Special Building Phase instead of Paired Players */ classicSbp?: boolean }
+export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean; /** 5-6 players: use the classic Special Building Phase instead of Paired Players */ classicSbp?: boolean; /** 5-6 players: fixed official "Starting Set-up for 5-6 New Players" board (default: shuffled hexes + lettered token spiral) */ beginnerBoard?: boolean; /** 5-6 players: shuffle the 11 harbor pieces over the frame (default: official fixed harbors) */ randomHarbors?: boolean }
 /** Seafarers scenarios the engine can combine with Cities & Knights (CN3087 p.12 recommends newShores + desert; fourIslands works but is discouraged there). */
 export const CK_SF_SCENARIOS: ScenarioId[] = ['newShores', 'desert', 'fourIslands'];
 /** Scenarios offered with Cities & Knights in the lobby (the two CN3087 p.12 recommends); fourIslands/fog stay disabled there. */
@@ -86,7 +86,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   };
   let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null, b0 = { robber: null as number | null };
   if (sc === 'base') {
-    s.board = names.length > 4 ? generateBoard56(s) : generateBoard(s);
+    s.board = names.length > 4 ? generateBoard56(s, { beginner: opts.beginnerBoard, randomHarbors: opts.randomHarbors }) : generateBoard(s);
     s.robber = s.board.hexes.find(h => h.terrain === 'desert')!.id;
   } else {
     const def = SCENARIOS[sc];

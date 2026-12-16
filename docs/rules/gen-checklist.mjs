@@ -316,7 +316,7 @@ md += '\n## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rule
 md += '\n## 5-6 player extension (base game + Cities & Knights; docs/rules/p56.md — official extension PDF not in repo, see flags)\n\n' + HEAD + '\n';
 {
   const seen56 = new Map();
-  for (const t of tests.filter(t => t.file.endsWith('p56.test.ts') && /^P56-[A-Z0-9-]+ /.test(t.title))) {
+  for (const t of tests.filter(t => (t.file.endsWith('p56.test.ts') || t.file.endsWith('p56setup.test.ts')) && /^P56-[A-Z0-9-]+ /.test(t.title))) {
     const id = t.title.split(' ')[0];
     if (!seen56.has(id)) seen56.set(id, []);
     seen56.get(id).push(t);
