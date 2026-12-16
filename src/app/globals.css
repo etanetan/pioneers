@@ -262,6 +262,7 @@ input:focus { outline: none; border-color: #e8720c; }
   .boardwrap { inset: calc(150px + env(safe-area-inset-top)) 0 calc(158px + env(safe-area-inset-bottom)) 0; }
   .sctop { left: 4px; right: 4px; width: auto; top: calc(150px + env(safe-area-inset-top)); align-items: center; }
   .sctop .modebar { justify-content: center; max-width: 100%; }
+  .gv[data-ck] .sctop { top: calc(224px + env(safe-area-inset-top)); } /* below the C&K HUD on phones */
   .schud { justify-content: center; }
   .endwarn { font-size: 12.5px; text-align: center; }
 }
@@ -511,4 +512,13 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .hand .cards, .hand.snug .cards, .hand.tight .cards, .hand.tiny .cards { gap: 6px; }
   .actions .act .al, .act .al { font-size: 10.5px; letter-spacing: -.3px; }
   .gv:not([data-ck]):not([data-many]) .boardwrap { top: calc(172px + env(safe-area-inset-top)); }
+}
+
+/* touch targets (phone QA pass): C&K sheet tabs/close, board zoom, lobby option chips ≥ 44px */
+@media (max-width: 820px) {
+  .cktabs .tab { min-height: 44px; min-width: 44px; }
+  .cksheet button { min-height: 44px; }
+  .cksheet .mh .link { min-width: 44px; min-height: 44px; }
+  .zoomctl button { width: 44px; height: 44px; }
+  .home .seg .tab { min-height: 44px; min-width: 44px; }
 }
