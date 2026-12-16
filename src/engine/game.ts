@@ -134,7 +134,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     for (const [k, n] of Object.entries(P56_DEV)) deck.push(...Array(n).fill(k as DevType));
   }
   s.devDeck = ck ? [] : shuffle(s, deck);
-  if (names.length > 4) s.p56 = opts.classicSbp ? 'sbp' : 'paired';
+  if (names.length > 4) s.p56 = opts.classicSbp && sc === 'base' ? 'sbp' : 'paired'; // Seafarers 5-6 is paired-players only (sf56-2025 p.2)
   if (opts.rollForFirst) rollForFirst(s);
   s.log.push(ck ? 'Cities & Knights. Setup round 1: place a settlement and a road; round 2: place a city and a road.'
     : sc === 'base' ? 'Game started. Setup: place a settlement and a road.' : sc === 'newWorld' ? `${SCENARIOS[sc].name}. Place a port in turn, then setup.` : `${SCENARIOS[sc].name}. Setup: place a settlement and a road (or a ship on the coast).`);

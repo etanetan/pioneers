@@ -108,7 +108,7 @@ describe('5-6 player supplies and setup [docs/rules/p56.md]', () => {
     expect(new Set(COLORS).size).toBe(6);
     expect(newGame(1, names(6)).players.map(p => p.color)).toEqual(COLORS);
     expect(() => newGame(1, names(7))).toThrow();
-    expect(() => newGame(1, names(5), { scenario: 'newShores' })).toThrow();
+    expect(() => newGame(1, names(5), { scenario: 'wonders' })).toThrow(); // only the reproduced Seafarers 5-6 scenarios are allowed (tests/sf56.test.ts)
   });
   it('P56-SETUP-01 setup snakes 0..n-1 then n-1..0 for 5 and 6 players, then the first player rolls', () => {
     for (const n of [5, 6]) {

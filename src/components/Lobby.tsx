@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type { RoomView } from '@/lib/api';
 import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
-import { ckVpTarget } from '@/engine';
+import { ckVpTarget, hasScenario56 } from '@/engine';
 
 export default function Lobby({ room, send, error }: { room: RoomView; send: (m: object) => void; error: string }) {
   const host = room.mySeat === room.hostSeat;
@@ -12,7 +12,7 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
   const vpOpts = room.settings.maxPlayers === 2 ? [10, 12, 15] : [8, 10, 12];
   const choosePlayers = (n: number) => {
     const patch: Record<string, unknown> = { maxPlayers: n, bots: Math.min(room.settings.bots, n - 1) };
-    if (n >= 5) patch.scenario = 'base';
+    if (n >= 5 && !hasScenario56(room.settings.scenario ?? 'base')) patch.scenario = 'base';
     if (n === 2) {
       patch.scenario = 'base'; patch.ck = false;
       if (![10, 12, 15].includes(room.settings.vpTarget)) patch.vpTarget = 15;
@@ -43,15 +43,15 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
         <div className="panel">
           <h2>Settings</h2>
           <div className="sl">Game</div>
-          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2 || room.settings.maxPlayers >= 5} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
+          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} players={room.settings.maxPlayers} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
           <CkOption host={host} scenario={room.settings.scenario ?? 'base'} value={!!room.settings.ck} onChange={v => set({ ck: v })} disabled={!ckAllowed(room.settings.scenario ?? 'base', room.settings.maxPlayers)}
             why={room.settings.maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
           <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`lobby-players-${n}`} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
           {room.settings.maxPlayers >= 5 && <>
-            <p className="hint" data-testid="lobby-p56-note">5-6 player extension: 30-hex board, 5+ players needed to start. {room.settings.classicSbp ? 'Classic Special Building Phase: after each turn every other player may build once (no trading).' : 'Paired Players (official): player 1 rolls and plays a full turn, then player 2 (3rd seat to the left) may build and trade with the bank only.'}</p>
-            <label>5-6 turn rule <span className="seg"><button data-testid="lobby-paired" disabled={!host} className={!room.settings.classicSbp ? 'tab on' : 'tab'} onClick={() => set({ classicSbp: false })}>Paired players</button><button data-testid="lobby-sbp" disabled={!host} className={room.settings.classicSbp ? 'tab on' : 'tab'} onClick={() => set({ classicSbp: true })}>Classic special building</button></span></label>
-            <label>5-6 board <span className="seg"><button data-testid="lobby-board-variable" disabled={!host} className={!room.settings.beginnerBoard ? 'tab on' : 'tab'} onClick={() => set({ beginnerBoard: false })}>Variable (shuffled)</button><button data-testid="lobby-board-beginner" disabled={!host} className={room.settings.beginnerBoard ? 'tab on' : 'tab'} onClick={() => set({ beginnerBoard: true })}>Beginner layout</button></span></label>
-            <label>Harbors <span className="seg"><button data-testid="lobby-harbors-fixed" disabled={!host} className={!room.settings.randomHarbors ? 'tab on' : 'tab'} onClick={() => set({ randomHarbors: false })}>Official</button><button data-testid="lobby-harbors-random" disabled={!host} className={room.settings.randomHarbors ? 'tab on' : 'tab'} onClick={() => set({ randomHarbors: true })}>Random</button></span></label>
+            <p className="hint" data-testid="lobby-p56-note">5-6 player extension: {(room.settings.scenario ?? 'base') === 'base' ? '30-hex board' : 'official Seafarers 5-6 map (15 ships per player)'}, 5+ players needed to start. {room.settings.classicSbp && (room.settings.scenario ?? 'base') === 'base' ? 'Classic Special Building Phase: after each turn every other player may build once (no trading).' : 'Paired Players (official): player 1 rolls and plays a full turn, then player 2 (3rd seat to the left) may build and trade with the bank only.'}</p>
+            {(room.settings.scenario ?? 'base') === 'base' && <label>5-6 turn rule <span className="seg"><button data-testid="lobby-paired" disabled={!host} className={!room.settings.classicSbp ? 'tab on' : 'tab'} onClick={() => set({ classicSbp: false })}>Paired players</button><button data-testid="lobby-sbp" disabled={!host} className={room.settings.classicSbp ? 'tab on' : 'tab'} onClick={() => set({ classicSbp: true })}>Classic special building</button></span></label>}
+            {(room.settings.scenario ?? 'base') === 'base' && <label>5-6 board <span className="seg"><button data-testid="lobby-board-variable" disabled={!host} className={!room.settings.beginnerBoard ? 'tab on' : 'tab'} onClick={() => set({ beginnerBoard: false })}>Variable (shuffled)</button><button data-testid="lobby-board-beginner" disabled={!host} className={room.settings.beginnerBoard ? 'tab on' : 'tab'} onClick={() => set({ beginnerBoard: true })}>Beginner layout</button></span></label>}
+            {(room.settings.scenario ?? 'base') === 'base' && <label>Harbors <span className="seg"><button data-testid="lobby-harbors-fixed" disabled={!host} className={!room.settings.randomHarbors ? 'tab on' : 'tab'} onClick={() => set({ randomHarbors: false })}>Official</button><button data-testid="lobby-harbors-random" disabled={!host} className={room.settings.randomHarbors ? 'tab on' : 'tab'} onClick={() => set({ randomHarbors: true })}>Random</button></span></label>}
           </>}
           {room.settings.maxPlayers === 2 && <p className="hint" data-testid="lobby-two-player-note">2-player variant: base board, Friendly Robber, 9-card hand limit, 15 VP to win by default.</p>}
           {room.settings.ck

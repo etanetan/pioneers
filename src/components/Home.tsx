@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api, useMe } from '@/lib/api';
 import AuthForm from './Auth';
 import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
-import { ckVpTarget } from '@/engine';
+import { ckVpTarget, hasScenario56 } from '@/engine';
 import type { ScenarioId } from '@/engine';
 
 export default function Home() {
@@ -16,7 +16,7 @@ export default function Home() {
   const ckOk = ckAllowed(scenario, maxPlayers);
   const choosePlayers = (n: number) => {
     setMax(n); setBots(b => Math.min(b, n - 1));
-    if (n >= 5) setScenario('base');
+    if (n >= 5 && !hasScenario56(scenario)) setScenario('base');
     if (n === 2) { setScenario('base'); setCk(false); if (![10, 12, 15].includes(vp)) setVp(15); else if (maxPlayers !== 2 && vp === 10) setVp(15); }
     else if (vp === 15) setVp(10);
   };
@@ -40,10 +40,10 @@ export default function Home() {
           <div className="panel">
             <h2>New game</h2>
             <div className="sl">Game</div>
-            <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2 || maxPlayers >= 5} />
+            <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
-            {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger 30-hex board; player 1 takes the turn, then player 2 (third seat to the left) builds and trades with the bank (official Paired Players; the older Special Building Phase is a lobby option). Base game or Cities & Knights.</p>}
+            {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger board (30-hex base map, or the official Seafarers 5-6 maps); player 1 takes the turn, then player 2 (third seat to the left) builds and trades with the bank (official Paired Players; the older Special Building Phase is a lobby option). Base game, Cities & Knights (base board) or the reproduced Seafarers scenarios.</p>}
             {maxPlayers === 2 && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
             {ck && ckOk
               ? <label>Victory points <b data-testid="scenario-vp">{ckVpTarget(scenario)} (Cities &amp; Knights{scenario === 'base' ? '' : `, scenario +2`})</b></label>

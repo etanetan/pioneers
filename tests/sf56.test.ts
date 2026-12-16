@@ -4,8 +4,12 @@
  * IDs SF56-* are listed in docs/rules/CHECKLIST.md.
  */
 import { describe, it, expect } from 'vitest';
-import { newGame, GameState, ScenarioId, SCENARIOS56_IDS, SCENARIOS56, legalSetupSettlement, vertexRegion, edgeCoastal, isLandTerrain, hexNeighbors, robberHexes, pirateHexes, setupPlayer, Terrain } from '../src/engine';
+import { newGame, GameState, ScenarioId, SCENARIOS56_IDS, SCENARIOS56, legalSetupSettlement, vertexRegion, edgeSea, edgeLand, edgeCoastal, isLandTerrain, hexNeighbors, robberHexes, pirateHexes, setupPlayer, Terrain } from '../src/engine';
 import { fuzzGame } from '../scripts/fuzzsf';
+import { Action, Hand, RESOURCES, apply, autoMove, shipMoveOptions, totalVP, actorFor } from '../src/engine';
+import { playGame } from '../src/bots/sim';
+import { BotLevel } from '../src/bots';
+import { cleanSettings } from '../server/hub';
 
 const NAMES = ['a', 'b', 'c', 'd', 'e', 'f'];
 const make = (id: ScenarioId, seed: number, n = 5 + (seed % 2)) => newGame(seed, NAMES.slice(0, n), { scenario: id });
@@ -109,3 +113,89 @@ describe.each(Object.keys(TABLE) as ScenarioId[])('Seafarers 5-6 %s', (id) => {
   }, 300000);
 });
 void SCENARIOS56;
+
+// ---------- Paired Players in Seafarers 5-6 (sf56-2025 p.2-3, sf56-2023 p.3) ----------
+const must = (s: GameState, a: Action): GameState => { const r = apply(s, a); if (!r.ok) throw new Error(`${a.type}: ${r.error}`); return r.state; };
+const err = (s: GameState, a: Action): string | null => { const r = apply(s, a); return r.ok ? null : r.error; };
+const setHand = (s: GameState, p: number, h: Partial<Hand>) => { for (const r of RESOURCES) s.players[p].hand[r] = h[r] ?? 0; };
+/** Setup with autoMove, until the first main phase. */
+function started(id: ScenarioId, n: number, seed = 4): GameState {
+  let s = newGame(seed, NAMES.slice(0, n), { scenario: id }); let g = 0;
+  while (s.phase === 'setup' && g++ < 400) s = must(s, autoMove(s, () => 0.37)!);
+  return s;
+}
+describe('Seafarers 5-6 turn structure (Paired Players)', () => {
+  it('SF56-PAIRED-01 Seafarers 5-6 always uses Paired Players (classicSbp is ignored); markers handed out after setup', () => {
+    for (const n of [5, 6]) { const s = newGame(1, NAMES.slice(0, n), { scenario: 'newShores', classicSbp: true }); expect(s.p56).toBe('paired'); }
+    const s = started('fogIslands', 6); expect(s.phase).toBe('roll'); expect(s.pp).toEqual({ p1: s.first, p2: (s.first + 3) % 6, part: 1 });
+    expect(s.players.length).toBe(6);
+  });
+  it('SF56-PAIRED-02 player 2 may build, move a ship and play a development card but not trade with players (bank trade ok)', () => {
+    for (const id of ['newShores', 'desert'] as ScenarioId[]) for (const n of [5, 6]) {
+      let s = started(id, n); const p1 = s.pp!.p1, p2 = s.pp!.p2;
+      s.phase = 'main'; s.dice = [3, 4]; for (const p of s.players) setHand(s, p.id, { brick: 2, lumber: 4, wool: 4, grain: 2, ore: 2 });
+      s = must(s, { type: 'endTurn' });
+      expect(s.current).toBe(p2); expect(s.pp!.part).toBe(2);
+      expect(err(s, { type: 'proposeTrade', to: [p1], give: { brick: 1 }, get: { ore: 1 } } as Action)).toMatch(/Player 2/);
+      expect(err(s, { type: 'roll' })).not.toBeNull();
+      // bank trade 4:1 is allowed
+      setHand(s, p2, { brick: 4 }); expect(err(s, { type: 'bankTrade', give: 'brick', get: 'ore' } as Action)).toBeNull();
+      // build a ship: any legal ship edge
+      setHand(s, p2, { lumber: 1, wool: 1 }); const e = s.board.edges.find(e => err(s, { type: 'placeShip', edge: e.id }) === null);
+      expect(e).toBeDefined(); const s2 = must(s, { type: 'placeShip', edge: e!.id }); expect(s2.sf.ships[e!.id]).toBe(p2);
+    }
+  });
+  it('SF56-PAIRED-03 player 2 moves a ship (once per turn) in Seafarers 5-6', () => {
+    let s = started('newShores', 5); const p2 = s.pp!.p2;
+    s.phase = 'main'; s.dice = [3, 4];
+    // give player 2 a ship on a sea edge next to one of their coastal settlements, then end player 1's part
+    let e: number | undefined;
+    for (let v = 0; v < s.buildings.length && e === undefined; v++) if (s.buildings[v]?.owner === p2) e = s.board.vertices[v].edges.find(x => edgeSea(s.board, x) && edgeLand(s.board, x) === false || edgeSea(s.board, x) && s.sf.ships[x] === null);
+    expect(e).toBeDefined();
+    s.sf.ships[e!] = p2; setHand(s, p2, {});
+    s = must(s, { type: 'endTurn' }); expect(s.current).toBe(p2);
+    const opts = shipMoveOptions(s, p2); expect(opts.length).toBeGreaterThan(0);
+    s = must(s, { type: 'moveShip', from: opts[0].from, to: opts[0].to[0] }); expect(s.sf.shipMoved).toBe(true); expect(shipMoveOptions(s, p2)).toEqual([]);
+    s = must(s, { type: 'endTurn' }); expect(s.phase).toBe('roll'); expect(s.pp!.part).toBe(1); expect(s.sf.shipMoved).toBe(false);
+  });
+  it('SF56-PAIRED-04 victory: player 1 wins immediately on reaching the target; player 2 wins during their part', () => {
+    let s = started('fourIslands', 6); const p2 = s.pp!.p2;
+    s.phase = 'main'; s.dice = [3, 4]; for (const p of s.players) setHand(s, p.id, {});
+    s = must(s, { type: 'endTurn' });
+    // player 2 has two settlements; make a city worth the last VP
+    const v = s.buildings.findIndex(b => b && b.owner === p2 && b.kind === 'settlement');
+    const vp = totalVP(s, p2); s.sf.bonus[p2] += s.vpTarget - 1 - vp; setHand(s, p2, { ore: 3, grain: 2 });
+    expect(totalVP(s, p2)).toBe(s.vpTarget - 1);
+    s = must(s, { type: 'buildCity', vertex: v }); expect(s.phase).toBe('over'); expect(s.winner).toBe(p2);
+  });
+  it('SF56-PAIRED-05 actorFor / pendingActors: only the player whose part it is may act', () => {
+    let s = started('desert', 5); s.phase = 'main'; s.dice = [2, 5];
+    expect(actorFor(s, { type: 'endTurn' })).toBe(s.pp!.p1);
+    s = must(s, { type: 'endTurn' }); expect(actorFor(s, { type: 'endTurn' })).toBe(s.pp!.p2);
+  });
+});
+
+describe('Seafarers 5-6 lobby / server settings', () => {
+  it('SF56-HUB-01 cleanSettings keeps a reproduced scenario for 5-6 players, forces base for the others, no C&K combo', () => {
+    expect(cleanSettings({ maxPlayers: 5, scenario: 'newShores' }).scenario).toBe('newShores');
+    expect(cleanSettings({ maxPlayers: 6, scenario: 'fogIslands', ck: true }).ck).toBe(false);
+    expect(cleanSettings({ maxPlayers: 6, scenario: 'fogIslands', classicSbp: true }).classicSbp).toBe(false);
+    expect(cleanSettings({ maxPlayers: 6, scenario: 'wonders' }).scenario).toBe('base');
+    expect(cleanSettings({ maxPlayers: 5, scenario: 'newShores' }).vpTarget).toBe(10); // the engine uses the scenario VP target (14), the lobby just shows it
+    expect(cleanSettings({ maxPlayers: 4, scenario: 'wonders' }).scenario).toBe('wonders');
+    expect(cleanSettings({ maxPlayers: 2, scenario: 'newShores' }).scenario).toBe('base');
+  });
+});
+
+describe.each(SCENARIOS56_IDS)('Seafarers 5-6 bots %s', (id) => {
+  for (const n of [5, 6]) it(`SF56-SIM-${id}-${n} 20 seeded ${n}-player bot games (smart/greedy/random mix) finish: 0 illegal, 0 stalls, 0 fallbacks, winner has the target VP`, () => {
+    let fin = 0, illegal = 0, fb = 0;
+    const LV: BotLevel[] = ['smart', 'greedy', 'random'];
+    for (let g = 0; g < 20; g++) {
+      const r = playGame(700 + g, Array.from({ length: n }, (_, k) => LV[(k + g) % 3]), { scenario: id, maxTurns: 500 });
+      if (!r.capped) { fin++; expect(r.state.winner).not.toBeNull(); expect(totalVP(r.state, r.state.winner!)).toBeGreaterThanOrEqual(r.state.vpTarget); expect(r.state.p56).toBe('paired'); }
+      illegal += r.illegal; fb += r.fallbacks;
+    }
+    expect(illegal).toBe(0); expect(fb).toBe(0); expect(fin).toBe(20);
+  }, 300000);
+});

@@ -1,5 +1,5 @@
 'use client';
-import { SCENARIOS, CK_LOBBY_SCENARIOS, ckVpTarget } from '@/engine';
+import { SCENARIOS, CK_LOBBY_SCENARIOS, ckVpTarget, hasScenario56, scenarioDef } from '@/engine';
 import type { ScenarioId } from '@/engine';
 
 export const scenarioName = (id: ScenarioId) => id === 'base' ? 'Base game' : SCENARIOS[id].name;
@@ -8,18 +8,19 @@ export const scenarioVp = (id: ScenarioId, base = 10) => id === 'base' ? base : 
 const ICON: Record<ScenarioId, string> = { base: '🏝️', newShores: '⛵', fourIslands: '🗺️', fogIslands: '🌫️', desert: '🏜️', tribe: '🗿', cloth: '🧵', pirates: '🏴‍☠️', wonders: '🏛️', newWorld: '🌍' };
 
 /** Card list: base game + the 8 Seafarers scenarios. The selected card expands to show its rules. */
-export default function ScenarioPicker({ value, onChange, disabled }: { value: ScenarioId; onChange: (s: ScenarioId) => void; disabled?: boolean }) {
+export default function ScenarioPicker({ value, onChange, disabled, players = 4 }: { value: ScenarioId; onChange: (s: ScenarioId) => void; disabled?: boolean; players?: number }) {
   const ids: ScenarioId[] = ['base', ...(Object.keys(SCENARIOS) as Exclude<ScenarioId, 'base'>[])];
   return (
     <div className="scenarios" data-testid="scenario-picker" role="radiogroup" aria-label="Game / scenario">
       {ids.map(id => {
         const on = id === value;
-        const def = id === 'base' ? null : SCENARIOS[id];
+        const def = id === 'base' ? null : scenarioDef(id, players);
+        const na = players >= 5 && id !== 'base' && !hasScenario56(id); // 5-6 players: only the reproduced official maps
         return (
-          <button key={id} type="button" role="radio" aria-checked={on} disabled={disabled} data-testid={`scenario-${id}`}
+          <button key={id} type="button" role="radio" aria-checked={on} disabled={disabled || na} data-testid={`scenario-${id}`} data-na={na ? '1' : undefined}
             className={'scard' + (on ? ' on' : '')} onClick={() => onChange(id)}>
             <span className="sh"><span className="si">{ICON[id]}</span><b>{id === 'base' ? 'Base game' : def!.name}</b><span className="svp">{id === 'base' ? 'VP 8–12' : `${def!.vp} VP`}</span></span>
-            <span className="sb">{id === 'base' ? 'Classic Catan: one island, 19 hexes (30 with 5–6 players), roads and settlements.' : def!.blurb}</span>
+            <span className="sb">{id === 'base' ? 'Classic Catan: one island, 19 hexes (30 with 5–6 players), roads and settlements.' : na ? 'Not yet available with 5–6 players (the official 5–6 map is not reproduced yet).' : players >= 5 ? `${def!.blurb} Official 5–6 player map.` : def!.blurb}</span>
             {on && def && <ul className="sr">{def.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>}
           </button>
         );
@@ -29,7 +30,7 @@ export default function ScenarioPicker({ value, onChange, disabled }: { value: S
 }
 
 /** Cities & Knights switch (3-4 players; base board, or the Seafarers scenarios Heading for New Shores / Through the Desert). Disabled otherwise. */
-export const ckAllowed = (scenario: ScenarioId, maxPlayers: number) => maxPlayers !== 2 && (scenario === 'base' || CK_LOBBY_SCENARIOS.includes(scenario));
+export const ckAllowed = (scenario: ScenarioId, maxPlayers: number) => maxPlayers !== 2 && (scenario === 'base' || (maxPlayers < 5 && CK_LOBBY_SCENARIOS.includes(scenario)));
 export function CkOption({ value, onChange, disabled, why, host = true, scenario = 'base' }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; why?: string; host?: boolean; scenario?: ScenarioId }) {
   return (
     <div className={'scard ckopt' + (value ? ' on' : '')} data-testid="ck-option" data-on={value ? '1' : '0'}>
