@@ -9,6 +9,7 @@ import {
   viewFor, SPIRAL_NUMBERS,
 } from '../src/engine';
 import { Store } from '../server/db';
+import { geometry, BASE_COORDS, spiralOrder, sixEightAdjacent } from '../src/engine/board';
 import { Hub } from '../server/hub';
 
 // ---------- helpers ----------
@@ -1063,10 +1064,11 @@ describe('First player by dice roll [CN3081 p.5 Setup 6]', () => {
 
 describe('Variable setup [CN3081 p.11]', () => {
   const ring = (q: number, r: number) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
-  it('B-SETUP-12 spiral option: the board spiral is a permutation of all 19 hexes, outer ring first, then inner ring, then centre', () => {
+  it('B-SETUP-12 default board uses the spiral: the board spiral is a permutation of all 19 hexes, outer ring first, then inner ring, then centre', () => {
     const starts = new Set<number>();
-    for (let seed = 1; seed <= 40; seed++) {
-      const s = newGame(seed, NAMES, { spiral: true }); const sp = s.board.spiral!;
+    for (let seed = 1; seed <= 60; seed++) {
+      const s = newGame(seed, NAMES); const sp = s.board.spiral!;
+      expect(sp).toBeDefined();
       expect(sp.length).toBe(19); expect([...sp].sort((a, b) => a - b)).toEqual(s.board.hexes.map(h => h.id));
       const rings = sp.map(id => ring(s.board.hexes[id].q, s.board.hexes[id].r));
       expect(rings).toEqual([...Array(12).fill(2), ...Array(6).fill(1), 0]);
@@ -1075,28 +1077,44 @@ describe('Variable setup [CN3081 p.11]', () => {
         if (i === 12) continue; // outer -> inner ring step
         expect(a.vertices.filter(v => b.vertices.includes(v)).length).toBe(2);
       }
+      // counterclockwise around the centre (screen y grows downward): the polar angle decreases from each hex to the next
+      const ang = (q: number, r: number) => Math.atan2(1.5 * r, Math.sqrt(3) * (q + r / 2));
+      for (let i = 1; i < sp.length; i++) {
+        const a = s.board.hexes[sp[i - 1]], b = s.board.hexes[sp[i]];
+        let d = ang(b.q, b.r) - ang(a.q, a.r);
+        while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+        if (i !== 12 && i !== 18) expect(d).toBeLessThan(0); // skip ring-entry jumps (outer->inner, inner->centre)
+      }
       starts.add(sp[0]);
     }
-    expect(starts.size).toBeGreaterThan(1); // the starting corner varies
+    expect(starts.size).toBe(6); // any of the 6 outer corners can be the starting corner
   });
   it('B-SETUP-12 number tokens A..R go along the spiral, the desert gets none and is skipped', () => {
     expect(SPIRAL_NUMBERS.length).toBe(18);
     for (let seed = 1; seed <= 40; seed++) {
-      const s = newGame(seed, NAMES, { spiral: true }); const b = s.board;
+      const s = newGame(seed, NAMES); const b = s.board;
       const seq = b.spiral!.filter(id => b.hexes[id].terrain !== 'desert').map(id => b.hexes[id].number);
       expect(seq).toEqual(SPIRAL_NUMBERS);
       expect(b.hexes.filter(h => h.terrain === 'desert').every(h => h.number === null)).toBe(true);
       expect(s.robber).toBe(b.hexes.find(h => h.terrain === 'desert')!.id);
     }
   });
-  it('B-SETUP-12 default random setup has no spiral and never puts 6/8 on adjacent hexes; the token multiset is the standard 18', () => {
+  it('B-SETUP-12 default spiral setup never puts 6/8 on adjacent hexes in any of the 6 rotations; the token multiset is the standard 18', () => {
     const std = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+    const { hexes } = geometry(BASE_COORDS);
+    for (let rot = 0; rot < 6; rot++) {
+      const sp = spiralOrder(hexes, rot, false); const hs = hexes.map(h => ({ ...h }));
+      let i = 0; for (const id of sp) { if (hs[id].terrain !== 'desert') hs[id].number = SPIRAL_NUMBERS[i++]; }
+      expect(sixEightAdjacent(hs)).toBe(false);
+    }
     for (let seed = 1; seed <= 300; seed++) {
-      const b = newGame(seed, NAMES.slice(0, 3 + (seed % 2))).board; expect(b.spiral).toBeUndefined();
+      const b = newGame(seed, NAMES.slice(0, 3 + (seed % 2))).board;
       const hot = b.hexes.filter(h => h.number === 6 || h.number === 8);
       for (const a of hot) for (const c of hot) if (a.id < c.id) expect(a.vertices.some(v => c.vertices.includes(v))).toBe(false);
       expect(b.hexes.map(h => h.number).filter((n): n is number => n !== null).sort((x, y) => x - y)).toEqual(std);
     }
+    // opts.spiral is accepted as a no-op and produces the same spiral board
+    expect(JSON.stringify(newGame(7, NAMES, { spiral: true }).board)).toBe(JSON.stringify(newGame(7, NAMES).board));
   });
 });
 

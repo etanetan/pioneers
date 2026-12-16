@@ -8,8 +8,7 @@ const TERRAINS: Terrain[] = [
   ...Array(4).fill('lumber'), ...Array(4).fill('wool'), ...Array(4).fill('grain'),
   ...Array(3).fill('brick'), ...Array(3).fill('ore'), 'desert',
 ];
-const NUMBERS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
-/** Official lettered-token order A..R (CN3081 p.11 Variable Setup alternative: place tokens in spiral order). */
+/** Official lettered-token order A..R (CN3081 p.11 Variable Setup: place tokens counterclockwise in spiral order). */
 export const SPIRAL_NUMBERS = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
 const HARBOR_TYPES: Harbor['type'][] = ['any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'grain', 'ore'];
 
@@ -73,25 +72,17 @@ export function spiralOrder(hexes: Hex[], rot: number, mirror: boolean): number[
   return out;
 }
 
+/** `spiral` is accepted as a no-op for compatibility; the official spiral placement is always used. */
 export interface BoardOptions { spiral?: boolean }
 
-export function generateBoard(rngHolder: { rng: number }, opts: BoardOptions = {}): Board {
+export function generateBoard(rngHolder: { rng: number }, _opts: BoardOptions = {}): Board {
   const { hexes, vertices, edges } = geometry(BASE_COORDS);
   const terrains = shuffle(rngHolder, TERRAINS);
   hexes.forEach((h, i) => { h.terrain = terrains[i]; h.region = 0; });
-  const land = hexes.filter(h => h.terrain !== 'desert');
-  let spiral: number[] | undefined;
-  if (opts.spiral) {
-    spiral = spiralOrder(hexes, randInt(rngHolder, 6), randInt(rngHolder, 2) === 1);
-    let i = 0;
-    for (const id of spiral) { const h = hexes[id]; if (h.terrain === 'desert') continue; h.number = SPIRAL_NUMBERS[i++]; }
-  } else {
-    for (let attempt = 0; attempt < 1000; attempt++) {
-      const nums = shuffle(rngHolder, NUMBERS);
-      land.forEach((h, i) => (h.number = nums[i]));
-      if (!sixEightAdjacent(hexes)) break;
-    }
-  }
+  // CN3081 p.11 Variable Setup: start at any outer corner, place discs counterclockwise around the spiral, skipping the desert.
+  const spiral = spiralOrder(hexes, randInt(rngHolder, 6), false);
+  let i = 0;
+  for (const id of spiral) { const h = hexes[id]; if (h.terrain === 'desert') continue; h.number = SPIRAL_NUMBERS[i++]; }
   // coast edges = edges that belong to exactly one hex, ordered by angle around center
   const coast = edges.filter(e => e.hexes.length === 1).map(e => {
     const mx = (vertices[e.a].x + vertices[e.b].x) / 2, my = (vertices[e.a].y + vertices[e.b].y) / 2;
@@ -102,7 +93,7 @@ export function generateBoard(rngHolder: { rng: number }, opts: BoardOptions = {
   const harbors: Harbor[] = [];
   let pos = 0;
   for (let i = 0; i < 9; i++) { harbors.push({ type: types[i], edge: coast[pos % coast.length].id }); pos += gaps[i % 3]; }
-  return { hexes, vertices, edges, harbors, ...(spiral ? { spiral } : {}) };
+  return { hexes, vertices, edges, harbors, spiral };
 }
 
 export function harborVertices(board: Board, h: Harbor): [number, number] {

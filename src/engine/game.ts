@@ -60,7 +60,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   };
   let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null;
   if (sc === 'base') {
-    s.board = generateBoard(s, { spiral: opts.spiral });
+    s.board = generateBoard(s);
     s.robber = s.board.hexes.find(h => h.terrain === 'desert')!.id;
   } else {
     const def = SCENARIOS[sc];

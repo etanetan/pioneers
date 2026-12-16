@@ -76,6 +76,12 @@ better-sqlite3 is compiled for /usr/local/bin/node (v21). Run with that node fir
 - Bots: propose trades, strength tuning; hand-tray overflow with many dev cards.
 - Next milestone: M5 Cities & Knights (goes after Seafarers; not started). Still no 5-6p, spectators, rematch.
 
+## Fix: number-token spiral placement (CN3081 p.11, 2026-12-15)
+- `generateBoard()` now always uses the official Variable Setup spiral: hexes are seeded-shuffled, then `SPIRAL_NUMBERS` (A..R) are laid along `spiralOrder(hexes, rot, false)` with a random starting corner (`rot` 0..5), counterclockwise, outer ring -> inner ring -> centre, desert skipped. `board.spiral` is always populated; `{spiral:true}` remains accepted as a no-op for compatibility. Removed the random-number default shuffle/rejection path (`NUMBERS`).
+- Verified no adjacent 6/8 for all 6 rotations (test enumerates every rotation + 300 seeded boards); token multiset stays the standard 18.
+- Seafarers scenario maps were left unchanged: their official Variable Setup (CN3083 p.5-11, p.20 New World) is random discs with red-number restrictions, not the base game's A-R spiral; `SPIRAL_NUMBERS`/base spiral geometry does not apply to the 23-disc random New World map. All SF map tests remain green.
+- Tests: rewrote the three B-SETUP-12 tests for default spiral/direction/rotations and fixed `botstall.test.ts` to read the actual setup actor instead of assuming seat 0 is first (seed RNG order changed with the spiral draw). `npm test` = 369 passed in 15 files; `npm run typecheck` clean. Checklist regenerated (base 159 rows, all ticked).
+
 ## M8 — Vercel deployment (DONE, LIVE at https://pioneers-deploy.vercel.app, 2026-12-15)
 **Live URL: https://pioneers-deploy.vercel.app** (Vercel project `pioneers-deploy`, prod alias). Base game + all 9 Seafarers scenarios, guests/accounts, bots, invite links, chat, reconnect — all playable on the live site.
 

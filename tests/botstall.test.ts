@@ -5,7 +5,7 @@ vi.mock('../src/bots', async orig => ({ ...(await orig<typeof import('../src/bot
 
 import { Store } from '../server/db';
 import { Hub } from '../server/hub';
-import { autoMove } from '../src/engine';
+import { autoMove, actorFor } from '../src/engine';
 
 describe('bot stall protection', () => {
   it('BOT-STALL hub falls back to autoMove after repeated bot stalls (never hangs)', () => {
@@ -16,10 +16,10 @@ describe('bot stall protection', () => {
     let ticks = 0, botMoves = 0;
     const startLog = room.state!.log.length;
     // human (seat 0) is passive here: we only tick bots
-    while (ticks++ < 200 && room.state!.setup.index < 2) { // seat 0 is first in setup: let it act, then bots must be force-moved
+    while (ticks++ < 200 && room.state!.setup.index < 2) { // the human seat only plays its own setup turns; bots must be force-moved
       const s = room.state!;
       if (hub.botStep(room)) { botMoves++; continue; }
-      if (s.phase === 'setup' && s.setup.index === 0 || (s.phase === 'setup' && [0].includes(s.setup.index % 3))) {
+      if (s.phase === 'setup' && actorFor(s, { type: 'roll' }) === 0) {
         const a = autoMove(s)!; if (hub.act(room, host, a)) break;
       }
     }
