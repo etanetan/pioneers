@@ -12,6 +12,7 @@ import type { CkPick } from '@/lib/ckui';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
+import Winner from './Winner';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
 type Victim = { hex: number; kind: 'robber' | 'pirate'; via?: number };
@@ -259,6 +260,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         <div className="chip">Game <b>{room.code}</b></div>
         <div className="chip">🏆 {s.vpTarget} VP</div>
         {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
+        {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
         {!connected && <div className="chip warn">Reconnecting…</div>}
@@ -334,7 +336,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
       {devPick && <DevPick kind={devPick} act={act} onClose={() => setDevPick(null)} />}
       {rulesOpen && <RulesSheet s={s} me={me} act={act} onClose={() => setRulesOpen(false)} />}
-      {s.phase === 'over' && <Winner s={s} room={room} />}
+      {s.phase === 'over' && <Winner s={s} room={room} send={send} />}
     </div>
   );
 }
@@ -814,18 +816,6 @@ function DevPick({ kind, act, onClose }: { kind: 'yearOfPlenty' | 'monopoly'; ac
     <div className="modal"><div className="panel">
       <div className="mh"><h3>{kind === 'monopoly' ? 'Monopoly: pick a resource' : `Year of Plenty: pick ${need - picks.length} more`}</h3><button className="link" onClick={onClose}>✕</button></div>
       <div className="row">{RESOURCES.map(r => <Card key={r} r={r} onClick={() => choose(r)} />)}</div>
-    </div></div>
-  );
-}
-
-function Winner({ s, room }: { s: ClientState; room: RoomView }) {
-  const ranked = [...s.players].sort((a, b) => b.vp - a.vp);
-  return (
-    <div className="modal win" data-testid="winner"><div className="panel">
-      <h2>🏆 {s.players[s.winner!].name} wins!</h2>
-      {ranked.map(p => <div key={p.id} className="seat"><span className="dot" style={{ background: p.color }} /><b>{p.name}</b><span style={{ marginLeft: 'auto' }}>{p.vp} VP</span></div>)}
-      <p className="hint">{s.turn} turns · game {room.code}</p>
-      <a className="cta" href="/">Back to lobby</a>
     </div></div>
   );
 }

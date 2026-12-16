@@ -467,3 +467,6 @@ input:focus { outline: none; border-color: #e8720c; }
 @media (max-height: 500px) and (min-width: 600px) {
   .cktop { top: 36px; left: 4px; } .gv[data-ck] .boardwrap { inset: 70px 190px 66px 4px; }
 }
+.chip.spectating { background: #e8eefc; border-color: #9fb4e6; box-shadow: 0 3px 0 #7f95c9; }
+.chip.specsignin { position: fixed; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 30; cursor: pointer; }
+.win .panel .link { display: block; margin: 8px auto 0; }

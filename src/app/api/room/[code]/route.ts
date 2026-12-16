@@ -27,8 +27,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ code: stri
     const me = await userFrom(req, backend);
     const body = await readJson(req);
     const t = String(body?.t ?? '');
-    if (!['action', 'chat', 'start', 'settings', 'join', 'rejoin', 'leave'].includes(t)) return jsonRes({ error: 'Unknown message' }, 400);
-    if (['action', 'chat', 'start', 'settings', 'join', 'rejoin'].includes(t) && !me) return jsonRes({ error: 'Sign in or pick a name first' }, 401);
+    if (!['action', 'chat', 'start', 'settings', 'join', 'rejoin', 'rematch', 'leave'].includes(t)) return jsonRes({ error: 'Unknown message' }, 400);
+    if (['action', 'chat', 'start', 'settings', 'join', 'rejoin', 'rematch'].includes(t) && !me) return jsonRes({ error: 'Sign in or pick a name first' }, 401);
     const r = await roomOp(backend, code, me, body as RoomMsg);
     return jsonRes(r.body, r.status);
   } catch (e) { return fail(e); }

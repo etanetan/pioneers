@@ -30,8 +30,11 @@ export default function JoinPage() {
           <h2>{info.host} invited you</h2>
           <p className="hint">Game {info.code} · {info.players.length}/{info.maxPlayers} players · {info.status}</p>
           <p>{info.players.join(', ')}</p>
-          {loaded && !me && <AuthForm onDone={refresh} title="Pick a name to join" />}
-          {me && <><p>Joining as <b>{me.name}</b></p><button className="cta" data-testid="join-btn" onClick={join}>Join game</button></>}
+          {info.status !== 'lobby' && room?.mySeat === null && <><p className="hint">This game has already {info.status === 'over' ? 'finished' : 'started'}.</p><a className="cta" data-testid="watch-btn" href={`/room/${info.code}`}>Watch</a></>}
+          {info.status === 'lobby' || room?.mySeat !== null ? <>
+            {loaded && !me && <AuthForm onDone={refresh} title="Pick a name to join" />}
+            {me && <><p>Joining as <b>{me.name}</b></p><button className="cta" data-testid="join-btn" onClick={join}>{room?.mySeat !== null ? 'Back to game' : 'Join game'}</button></>}
+          </> : null}
           {err && <div className="err">{err}</div>}
         </div>
       )}

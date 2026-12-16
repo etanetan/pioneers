@@ -166,6 +166,20 @@ export class Hub {
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
   }
 
+  /** Rematch: a seated human resets a finished game back to a fresh lobby in the same room. Seats/settings/host/bot settings are kept,
+   *  bot seats are dropped (start() re-adds them from settings.bots), human seat order rotates by one so the first seat changes.
+   *  Stats were already recorded once in finish(); recorded is re-armed for the next game. A second tap on an already-reset room is a no-op. */
+  rematch(r: Room, u: User): string | null {
+    const seat = this.seatOf(r, u); if (seat === null) return 'Only players can start a rematch';
+    if (r.status === 'lobby') return null;
+    if (r.status !== 'over') return 'Game is not over yet';
+    const humans = r.seats.filter(s => !s.bot);
+    if (humans.length > 1) humans.push(humans.shift()!);
+    r.seats = humans; r.state = null; r.status = 'lobby'; r.chat = [];
+    r.deadline = null; r.timerKey = ''; r.recorded = false; r.stalls = 0; r.botDue = null; delete r.botKey;
+    this.save(r); return null;
+  }
+
   act(r: Room, u: User, action: Action): string | null {
     if (r.status !== 'playing' || !r.state) return 'Game is not running';
     const seat = this.seatOf(r, u); if (seat === null) return 'You are not in this game';
