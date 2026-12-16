@@ -1,7 +1,7 @@
 import { Action, GameState, Hand, RESOURCES, Resource } from '../engine/types';
 import {
   COSTS, LIMITS, anyFreeRoute, count, goldDue, legalPortEdges, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
-  pirateHexes, pirateVictimsAt, portsPlayer, robberHexes, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
+  pirateHexes, pirateVictimsAt, portsPlayer, robberHexes, robberProtected, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
 } from '../engine/game';
 import { clothPirateAllowed } from '../engine/sf/cloth';
 import { piratesLine } from '../engine/sf/pirates';
@@ -49,7 +49,7 @@ export function robberVictims(s: GameState, hex: number, p: number): number[] {
   const v = new Set<number>();
   for (const x of s.board.hexes[hex].vertices) {
     const b = s.buildings[x];
-    if (b && b.owner !== p && total(s.players[b.owner].hand) > 0) v.add(b.owner);
+    if (b && b.owner !== p && !robberProtected(s, b.owner) && total(s.players[b.owner].hand) > 0) v.add(b.owner);
   }
   return [...v];
 }

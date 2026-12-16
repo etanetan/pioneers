@@ -159,9 +159,11 @@ describe('Setup [CN3081 p.4-5]', () => {
     expect(err(s, { type: 'roll' })).not.toBeNull();
     expect(err(s, { type: 'buyDev' })).not.toBeNull();
   });
-  it('B-SETUP-08 3 or 4 players only', () => {
-    expect(() => newGame(1, ['A', 'B'])).toThrow();
+  it('B-SETUP-08 2 to 4 players only; 2-player is a documented base-game variant', () => {
+    expect(() => newGame(1, ['A'])).toThrow();
     expect(() => newGame(1, NAMES.concat('E'))).toThrow();
+    expect(newGame(1, ['A', 'B']).players.length).toBe(2); // docs/rules/2p.md
+    expect(() => newGame(1, ['A', 'B'], { scenario: 'fourIslands' })).toThrow();
   });
   it('B-SETUP-09 initial supply: 19 of each resource; robber starts on the desert', () => {
     const s = newGame(1, NAMES);

@@ -274,6 +274,22 @@ for (const [sec, rules] of Object.entries(CK)) {
   rules.forEach(([r, p]) => { n++; md += `| CK-${String(n).padStart(3, '0')} | [ ] | ${esc(r)} | CN3087 p.${p} | TBD |\n`; });
 }
 
+// --- 2-player variant (docs/rules/2p.md): tests/two-player.test.ts, IDs 2P-* ---
+md += '\n## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rules/2p.md)\n\n' + HEAD + '\n';
+{
+  const seen2 = new Map();
+  for (const t of tests.filter(t => t.file.endsWith('two-player.test.ts') && /^2P-[A-Z]+-\d+ /.test(t.title))) {
+    const id = t.title.split(' ')[0];
+    if (!seen2.has(id)) seen2.set(id, []);
+    seen2.get(id).push(t);
+  }
+  for (const [id, ts] of seen2) {
+    const rule = ts.length === 1 ? ts[0].title.slice(id.length + 1) : ts.map(x => x.title.slice(id.length + 1)).join(' ; ');
+    const all = ts.every(x => x.status === 'passed');
+    md += row(id, rule, 'docs/rules/2p.md', all ? ts[0] : { ...ts[0], status: 'failed' }) + '\n';
+  }
+}
+
 writeFileSync(new URL('./CHECKLIST.md', import.meta.url), md);
 const base = md.split('## Seafarers')[0];
 const done = (base.match(/\| \[x\] \|/g) || []).length, open = (base.match(/\| \[ \] \|/g) || []).length;
