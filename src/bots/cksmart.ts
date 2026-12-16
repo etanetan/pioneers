@@ -24,7 +24,9 @@ export const CKP = {
   noImp: 0, noWall: 0, noKnights: 0, noCards: 0,
   convert: 1, resOre: 3,
   bias: { science: 6, politics: 0.4, trade: 0 },
-  recruitAt: 3,         // below this ship position knights are bought only after cities
+  knightTrade: 1,       // bank-trade for the resource a wanted knight is missing
+  fairExtra: 0,         // 1b: aim this far above a fair share of the barbarian strength
+  recruitAt: 1,         // below this ship position knights are bought only after cities
 };
 
 const COMM_TERRAIN: Record<Commodity, string> = { paper: 'lumber', cloth: 'wool', coin: 'ore' };
@@ -89,12 +91,27 @@ export function ckSmartPre(s: GameState, p: number, legal: Action[], rnd: Rnd): 
   // 1b. not even a fair share of the defence yet and the ship is on its way: knights come before cities
   const pic = barbPicture(s, p);
   const pot = myKnights.reduce((n, k) => n + k.level, 0);
-  const fair = Math.max(1, Math.ceil(pic.barb / s.players.length));
+  const fair = Math.max(1, Math.ceil(pic.barb / s.players.length)) + CKP.fairExtra;
   if (ck.barbarian >= CKP.recruitAt && pot < fair && nCities > 0 && !CKP.noKnights) {
     const pro = of('promoteKnight').sort((a, b) => lvlAt(ck, b.vertex) - lvlAt(ck, a.vertex));
     if (pro.length) return pro[0];
     const rec = of('recruitKnight');
     if (rec.length) return pickBy2(rec, a => recruitScore(s, p, a.vertex) + rnd() * 0.01);
+  }
+
+  // 1c. knights are wanted but a resource is missing (grain to activate, ore+wool to recruit): swap surplus cards for it
+  if (CKP.knightTrade && nCities > 0 && !CKP.noKnights && ck.barbarian >= CKP.recruitAt) {
+    const idle = myKnights.some(k => !k.active);
+    const need: Resource[] = [];
+    if (soon && idle && gr < 1) need.push('grain');
+    if (pot < fair && !of('recruitKnight').length && !of('promoteKnight').length) { if (me.hand.ore < 1) need.push('ore'); if (me.hand.wool < 1) need.push('wool'); }
+    const trades = of('bankTrade');
+    for (const r of need) {
+      const opts = trades.filter(x => x.get === r && (RESOURCES as string[]).includes(x.give) && !need.includes(x.give as Resource))
+        .map(x => ({ x, spare: me.hand[x.give as Resource] - ratioOf(s, p, x.give) }))
+        .filter(o => o.spare >= 0);
+      if (opts.length) return opts.reduce((b, o) => (o.spare > b.spare ? o : b)).x;
+    }
   }
 
   // 2. improvements: the planned track first, others only while cheap
