@@ -149,15 +149,43 @@ export function piratesAfterRoll(s: GameState, d1: number, d2: number): void {
 }
 
 // ---------- ships ----------
+/** Everything piratesShipAllowed derives from the position for one player: the ship line and (lazily) the BFS distance tables. */
+interface ShipCtx { line: ReturnType<typeof piratesLine>; D?: Dists }
+/** Snapshot of every input the context depends on; the cache is valid only while all of it is unchanged (the state is mutated in place by the reducer and by tests). */
+interface CtxEntry { vertices: unknown; edges: unknown; ships: (number | null)[]; roads: (number | null)[]; own: number[]; terr: string[]; reg: number[]; fort: number; bh: number; ctx: ShipCtx }
+const ctxCache = new WeakMap<object, Map<number, CtxEntry>>();
+function snapshotMatches(en: CtxEntry, s: GameState, fort: number, bh: number): boolean {
+  const b = s.board; if (en.vertices !== b.vertices || en.edges !== b.edges || en.fort !== fort || en.bh !== bh) return false;
+  const ships = s.sf.ships, roads = s.roads, bld = s.buildings, hexes = b.hexes;
+  if (en.ships.length !== ships.length || en.roads.length !== roads.length || en.own.length !== bld.length || en.terr.length !== hexes.length) return false;
+  for (let i = 0; i < ships.length; i++) if (en.ships[i] !== ships[i]) return false;
+  for (let i = 0; i < roads.length; i++) if (en.roads[i] !== roads[i]) return false;
+  for (let i = 0; i < bld.length; i++) if (en.own[i] !== (bld[i] ? bld[i]!.owner : -1)) return false;
+  for (let i = 0; i < hexes.length; i++) if (en.terr[i] !== hexes[i].terrain || en.reg[i] !== hexes[i].region) return false;
+  return true;
+}
+function shipCtx(s: GameState, p: number, fort: number, bh: number, cached: boolean): ShipCtx {
+  if (!cached) return { line: piratesLine(s, p) };
+  let m = ctxCache.get(s.sf); if (!m) ctxCache.set(s.sf, m = new Map());
+  const en = m.get(p);
+  if (en && snapshotMatches(en, s, fort, bh)) return en.ctx;
+  const ctx: ShipCtx = { line: piratesLine(s, p) };
+  m.set(p, { vertices: s.board.vertices, edges: s.board.edges, ships: s.sf.ships.slice(), roads: s.roads.slice(), own: s.buildings.map(x => (x ? x.owner : -1)), terr: s.board.hexes.map(h => h.terrain), reg: s.board.hexes.map(h => h.region), fort, bh, ctx });
+  return ctx;
+}
 /** Extra legality for a new/moved ship: wings are free; otherwise a single unbranched shortest-path line main coast -> beachhead -> fortress. */
-export function piratesShipAllowed(s: GameState, p: number, e: number): boolean {
+export function piratesShipAllowed(s: GameState, p: number, e: number): boolean { return shipAllowed(s, p, e, true); }
+/** Same rule computed from scratch every call (reference / differential-test oracle for the cached path). */
+export function piratesShipAllowedUncached(s: GameState, p: number, e: number): boolean { return shipAllowed(s, p, e, false); }
+function shipAllowed(s: GameState, p: number, e: number, cached: boolean): boolean {
   const P = s.sf.pirates; if (!P || isWing(s, e)) return true;
   const fort = P.fortresses.find(f => f.player === p); if (!fort) return true;
   if (fort.captured) return false;
   const b = s.board; const ed = b.edges[e];
-  const line = piratesLine(s, p); if (!line) return false;
+  const bhV = P.beachheads.find(x => x.player === p)?.vertex ?? -1;
+  const ctx = shipCtx(s, p, fort.vertex, bhV, cached);
+  const line = ctx.line; if (!line) return false;
   let u: number, w: number, phase: 1 | 2 = 1;
-  const bhV = P.beachheads.find(x => x.player === p)!.vertex;
   if (!line.edges.length) {
     const startOk = (v: number) => vertexRegion(b, v) === 0 && (s.buildings[v]?.owner === p
       || b.vertices[v].edges.some(x => s.sf.ships[x] === p));
@@ -171,7 +199,7 @@ export function piratesShipAllowed(s: GameState, p: number, e: number): boolean 
     if (line.verts.includes(w)) return false;
     if (line.verts.includes(bhV)) phase = 2;
   }
-  const D = dists(s, p)!;
+  const D = ctx.D ?? (ctx.D = dists(s, p)!);
   const phase2: 1 | 2 = phase === 2 || w === D.bh ? 2 : 1;
   const before = pot(D, u, phase), after = pot(D, w, phase2);
   return Number.isFinite(before) && after === before - 1;

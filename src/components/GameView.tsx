@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { COSTS, RESOURCES, SCENARIOS, goldDue, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, ClientState, GameState, Hand, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
-import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK } from './Board';
+import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, boardViewBox } from './Board';
 import PanZoom from './PanZoom';
-import { RulesSheet, SC_ICON } from './ScenarioPanels';
+import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
+import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
 type Victim = { hex: number; kind: 'robber' | 'pirate' };
@@ -29,6 +30,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [placeKind, setPlaceKind] = useState<'road' | 'ship'>('road');
   const [selShip, setSelShip] = useState<number | null>(null);
+  const [choose, setChoose] = useState<{ x: number; y: number; ids: number[] } | null>(null);
+  const [rotDismissed, setRotDismissed] = useState(false);
   const g = s as unknown as GameState; // engine helpers only read board/buildings/roads/sf/phase/bank/robber — all present in the client view
   const sc = s.scenario !== 'base';
   const setup = s.phase === 'setup';
@@ -45,7 +48,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const unread = unreadChat(room.chat, me, seen.current);
 
   // reset local mode whenever phase/turn changes
-  useEffect(() => { setMode(null); setSelShip(null); setPlaceKind('road'); }, [s.turn, s.phase, s.setup.index, s.setup.step]);
+  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); }, [s.turn, s.phase, s.setup.index, s.setup.step]);
+  useEffect(() => { setChoose(null); }, [mode, placeKind, selShip]);
 
   // roads vs ships: during setup / Road Building the player picks which piece to place (default road; ship if no road fits)
   const freePlacing = myTurn && ((setup && s.setup.step === 'road') || s.phase === 'roadBuilding');
@@ -113,6 +117,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     act({ type: 'placeShip', edge: e }); if (s.phase === 'main') setMode(null);
   };
   const onShipPick = (e: number) => setSelShip(selShip === e ? null : e);
+  const resolveChoice = (id: number) => { setChoose(null); if (shipSpots.has(id)) onShipSpot(id); else if (movableShips.has(id)) onShipPick(id); else onEdge(id); };
+  const vbox = useMemo(() => boardViewBox(s.board, s.scenario === 'base'), [s.board, s.scenario]);
+  const aspect = vbox.w / vbox.h;
+  const portraitPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px) and (orientation: portrait)').matches;
 
   const myColor = mine?.color ?? '#fff';
   const hand = mine?.hand;
@@ -138,15 +146,28 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     return myTurn ? 'Your turn' : `${nm(s.current)}'s turn`;
   })();
 
+  const hint = nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc });
+  const endWarn = endTurnWarning(s, me);
   const victimList = victim ? (victim.kind === 'pirate' ? pirateVictims(victim.hex) : robberVictims(victim.hex)) : [];
   const stealable = s.players.filter(p => p.id !== s.current && p.handCount > 0);
 
   return (
     <div className="gv" data-testid="game-view" data-scenario={s.scenario}>
       <div className="boardwrap">
-        <PanZoom><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
-          shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick} /></PanZoom>
+        <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
+          shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick}
+          choose={choose?.ids} onAmbiguous={(x, y, ids) => setChoose({ x, y, ids })} /></PanZoom>
+        {sc && portraitPhone && isWideMap(aspect) && !rotDismissed && (
+          <div className="rothint" data-testid="rotate-hint"><span>↻ Wide map — rotate your phone for a bigger view</span><button aria-label="Dismiss" onClick={() => setRotDismissed(true)}>✕</button></div>
+        )}
       </div>
+      {choose && (
+        <div className="chooser" data-testid="chooser" style={{ left: Math.max(8, Math.min(choose.x - 70, (typeof window !== 'undefined' ? window.innerWidth : 400) - 148)), top: Math.max(8, choose.y - 86) }}>
+          <span>Which one?</span>
+          {choose.ids.map((id, i) => <button key={id} data-testid={`choose-${'ABC'[i]}`} onClick={() => resolveChoice(id)}>{'ABC'[i]}</button>)}
+          <button className="x" aria-label="Cancel" onClick={() => setChoose(null)}>✕</button>
+        </div>
+      )}
 
       <div className="topbar">
         <div className="chip">Game <b>{room.code}</b></div>
@@ -156,23 +177,31 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         {!connected && <div className="chip warn">Reconnecting…</div>}
         <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread" data-testid="unread">{unread}</i> : null}</button>
       </div>
-      <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
+      <div className="promptbox">
+        <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
+        {s.phase !== 'over' && <div className="hintline" data-testid="next-hint">{hint}</div>}
+      </div>
       {error && <div className="toast" data-testid="toast">{error}</div>}
 
-      {/* contextual controls: road/ship toggle, move-ship, pirate-to-frame */}
-      {myTurn && sc && (freePlacing || s.phase === 'main' || s.phase === 'robber') && (
-        <div className="modebar" data-testid="modebar">
-          {freePlacing && roadOk && shipOk && <>
-            <button className={'tab' + (freeKind === 'road' ? ' on' : '')} data-testid="kind-road" onClick={() => setPlaceKind('road')}>🛤️ Road</button>
-            <button className={'tab' + (freeKind === 'ship' ? ' on' : '')} data-testid="kind-ship" onClick={() => setPlaceKind('ship')}>⛵ Ship</button>
-          </>}
-          {s.phase === 'main' && moveOpts.length > 0 && (
-            <button className={'tab' + (effMode === 'moveShip' ? ' on' : '')} data-testid="move-ship" onClick={() => { setSelShip(null); setMode(effMode === 'moveShip' ? null : 'moveShip'); }}>⛵ Move a ship</button>
-          )}
-          {s.phase === 'main' && sc && s.sf.shipMoved && <span className="chip">ship moved</span>}
-          {s.phase === 'robber' && s.sf.pirateInPlay && !robberFree && s.sf.pirate !== null && (
-            <button className="tab" data-testid="pirate-frame" onClick={() => act({ type: 'movePirate', hex: null })}>🏴‍☠️ Put pirate on the frame</button>
-          )}
+      {/* scenario state chips + contextual controls: road/ship toggle, move-ship, pirate-to-frame, wonders */}
+      {sc && (
+        <div className="sctop">
+          {endWarn && <div className="endwarn" data-testid="end-warning">⚠️ {endWarn}</div>}
+          <ScenarioHud s={s} me={me} onOpen={() => setRulesOpen(true)} />
+          <div className="modebar" data-testid="modebar">
+            {myTurn && freePlacing && roadOk && shipOk && <>
+              <button className={'tab' + (freeKind === 'road' ? ' on' : '')} data-testid="kind-road" onClick={() => setPlaceKind('road')}>🛤️ Road</button>
+              <button className={'tab' + (freeKind === 'ship' ? ' on' : '')} data-testid="kind-ship" onClick={() => setPlaceKind('ship')}>⛵ Ship</button>
+            </>}
+            {myTurn && s.phase === 'main' && moveOpts.length > 0 && (
+              <button className={'tab' + (effMode === 'moveShip' ? ' on' : '')} data-testid="move-ship" onClick={() => { setSelShip(null); setMode(effMode === 'moveShip' ? null : 'moveShip'); }}>⛵ Move a ship</button>
+            )}
+            {myTurn && s.phase === 'main' && s.sf.shipMoved && <span className="chip">ship moved</span>}
+            {myTurn && s.phase === 'robber' && s.sf.pirateInPlay && !robberFree && s.sf.pirate !== null && (
+              <button className="tab" data-testid="pirate-frame" onClick={() => act({ type: 'movePirate', hex: null })}>🏴‍☠️ Put pirate on the frame</button>
+            )}
+            {s.sf.wonders && <button className="tab" data-testid="open-wonders" onClick={() => setRulesOpen(true)}>🏛️ Wonders</button>}
+          </div>
         </div>
       )}
 
@@ -181,7 +210,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <TradeBanner s={s} me={me} act={act} onCounter={() => setPanel('counter')} />
 
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} onDevPick={setDevPick} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => setPanel('trade')} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => setPanel('trade')} warnEnd={!!endWarn} />}
       {s.dice && <Dice d={s.dice} />}
 
       {panel && mine && hand && <TradeComposer s={s} me={me!} hand={hand} counter={panel === 'counter'} act={act} onClose={() => setPanel(null)} />}
@@ -232,7 +261,7 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
       {s.players.map(p => {
         const bonus = s.sf.bonus[p.id] ?? 0; const cloth = s.sf.cloth?.held[p.id]; const w = wonderOf(p.id);
         const ships = s.sf.ships.filter(o => o === p.id).length;
-        const fort = s.sf.pirates?.fortresses.find(f => f.player === p.id);
+        const fort = s.sf.pirates?.fortresses.find(f => f.player === p.id); const line = lineStatus(s, p.id);
         return (
           <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color }} data-testid={`player-${p.id}`}>
             <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
@@ -247,8 +276,9 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
                 {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`}>⛵ {ships}</span>}
                 {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
                 {cloth !== undefined && <span title="Cloth tokens (2 = 1 VP)" data-testid={`cloth-${p.id}`}>🧵 {cloth}</span>}
-                {w && <span title={`Wonder: ${w.id}, level ${w.level}`} data-testid={`wonder-lvl-${p.id}`}>🏛️ L{w.level}</span>}
-                {fort && <span title="Pirate fortress" data-testid={`fort-${p.id}`}>🏴‍☠️ {fort.captured ? '✓' : fort.lairs}</span>}
+                {w && <span title={`Wonder: ${w.id}, level ${w.level}/4`} data-testid={`wonder-lvl-${p.id}`}>🏛️ {'▰'.repeat(w.level)}{'▱'.repeat(4 - w.level)}</span>}
+                {fort && <span title={`Pirate fortress: ${fort.captured ? 'captured' : fort.lairs + ' lairs left'}`} data-testid={`fort-${p.id}`}>🏴‍☠️ {fort.captured ? '✓' : fort.lairs}</span>}
+                {line?.hasFort && <span title={line.text} data-testid={`warships-${p.id}`}>⚔ {line.warships}{line.reached ? '!' : ''}</span>}
               </div>
             </div>
             <div className="vp" title="Victory points">{p.vp}</div>
@@ -365,8 +395,8 @@ function useHandDiff(hand: Hand) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void;
+function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade, warnEnd }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean;
 }) {
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const B = ({ k, label, icon, c }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
@@ -377,7 +407,7 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade 
     <div className="actions">
       {s.phase === 'roll' || s.phase === 'setup'
         ? <button className={'primary' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
-        : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>End turn ▶</button>}
+        : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>{warnEnd ? 'End turn ⚔' : 'End turn ▶'}</button>}
       <B k="road" label="Road" icon="🛤️" c={COSTS.road} />
       {s.scenario !== 'base' && <B k="ship" label="Ship" icon="⛵" c={COSTS.ship} />}
       <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />

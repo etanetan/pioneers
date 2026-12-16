@@ -1,12 +1,14 @@
 import { Action, GameState, Hand, RESOURCES, Resource } from '../engine/types';
-import { COSTS, count, legalRoad, legalSettlement, longestRoadLength, publicVP, roadCount, setupPlayer, totalVP, tradeRatio } from '../engine/game';
+import { COSTS, count, legalRoad, legalSettlement, longestRoadLength, publicVP, roadCount, totalVP, tradeRatio } from '../engine/game';
 import { autoMove } from '../engine/auto';
 import { apply } from '../engine/game';
-import { defaultDiscard, devPlays, legalActions, robberVictims, tradeResponses } from './legal';
+import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
+import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
+import { sfDecide } from './sf';
 
 export type BotLevel = 'random' | 'greedy' | 'smart';
 export const BOT_LEVELS: BotLevel[] = ['random', 'greedy', 'smart'];
-export type Rnd = () => number;
+export type { Rnd };
 export { legalActions, pendingActors, tradeResponses } from './legal';
 
 /** Seeded PRNG for bot decisions (kept separate from the game RNG so bots stay deterministic yet hidden-info-free). */
@@ -15,31 +17,7 @@ export function botRng(seed: number): Rnd {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// ---------- shared geometry helpers ----------
-const pipOf = (n: number | null) => (n ? 6 - Math.abs(7 - n) : 0);
-const RES_W: Record<Resource, number> = { brick: 1.0, lumber: 1.0, wool: 0.8, grain: 1.05, ore: 1.0 };
-const emptyRes = (): Record<Resource, number> => ({ brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 });
-const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
-
-function vertexPips(s: GameState, v: number): Record<Resource, number> {
-  const out = emptyRes();
-  for (const h of s.board.vertices[v].hexes) {
-    const hex = s.board.hexes[h];
-    if ((RESOURCES as string[]).includes(hex.terrain)) out[hex.terrain as Resource] += pipOf(hex.number);
-  }
-  return out;
-}
-function production(s: GameState, p: number): Record<Resource, number> {
-  const out = emptyRes();
-  s.buildings.forEach((b, v) => {
-    if (!b || b.owner !== p) return;
-    const vp = vertexPips(s, v); const m = b.kind === 'city' ? 2 : 1;
-    for (const r of RESOURCES) out[r] += vp[r] * m;
-  });
-  return out;
-}
-function portsAt(s: GameState, v: number) { return s.board.harbors.filter(h => { const e = s.board.edges[h.edge]; return e.a === v || e.b === v; }); }
-const sumP = (o: Record<Resource, number>) => RESOURCES.reduce((a, r) => a + o[r], 0);
+// ---------- shared geometry helpers (see common.ts) ----------
 
 /** Heuristic spot quality. `smart` adds diversity + port synergy. */
 export function spotValue(s: GameState, p: number, v: number, smart: boolean): number {
@@ -87,7 +65,6 @@ function roadScore(s: GameState, p: number, e: number, smart: boolean): number {
 
 // ---------- target planning ----------
 type Goal = 'city' | 'settlement' | 'dev' | 'road';
-const missing = (hand: Hand, cost: Partial<Hand>) => RESOURCES.reduce((a, r) => a + Math.max(0, (cost[r] ?? 0) - hand[r]), 0);
 function pickGoal(s: GameState, p: number): { goal: Goal; cost: Partial<Hand> } | null {
   const hand = s.players[p].hand;
   const cands: { goal: Goal; cost: Partial<Hand>; bias: number }[] = [];
@@ -186,12 +163,6 @@ function chooseSetup(s: GameState, p: number, level: BotLevel, rnd: Rnd): Action
 }
 
 // ---------- main phase ----------
-function pickBy<T extends Action>(list: T[], score: (a: T) => number): T {
-  let best = list[0], bs = -Infinity;
-  for (const a of list) { const sc = score(a); if (sc > bs) { bs = sc; best = a; } }
-  return best;
-}
-
 function smartMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action {
   const me = s.players[p]; const hand = me.hand;
   const of = <K extends Action['type']>(t: K) => legal.filter((a): a is Extract<Action, { type: K }> => a.type === t);
@@ -318,10 +289,12 @@ function roadBuildingPick(s: GameState, p: number, legal: Action[], level: BotLe
 
 /** Decide an action for player `p`, or null if p has nothing to do. Always returns something from the legal set. */
 export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math.random): Action | null {
-  const legal = legalActions(s, p);
+  const sea = s.scenario !== 'base';
+  const legal = legalActions(s, p, !sea); // Seafarers: ship moves are enumerated lazily by the planner (expensive)
   if (!legal.length) return null;
   const smart = level === 'smart';
   const pick = (): Action => {
+    if (sea && s.phase !== 'discard') { const a = sfDecide(s, p, level, rnd, legal); if (a) return a; }
     switch (s.phase) {
       case 'setup': return chooseSetup(s, p, level, rnd);
       case 'discard': return chooseDiscard(s, p, smart, rnd);
@@ -364,11 +337,11 @@ export function decideTrade(s: GameState, p: number, level: BotLevel, rnd: Rnd =
   return reject;
 }
 
-export interface BotStep { player: number; action: Action; fallback?: boolean }
+export interface BotStep { player: number; action: Action; fallback?: boolean; auto?: boolean }
 /** Next move for any bot in `levels` (player -> level). Validates with the real engine; falls back to random legal, then autoMove. */
 export function nextBotStep(s: GameState, levels: Record<number, BotLevel>, rnd: Rnd = Math.random): BotStep | null {
   if (s.phase === 'over') return null;
-  for (const p of pendingActors2(s)) {
+  for (const p of pendingActors(s)) {
     const level = levels[p]; if (!level) continue;
     const a = decide(s, p, level, rnd);
     if (!a) continue;
@@ -376,7 +349,7 @@ export function nextBotStep(s: GameState, levels: Record<number, BotLevel>, rnd:
     const legal = legalActions(s, p).filter(x => apply(s, x).ok);
     if (legal.length) return { player: p, action: legal[Math.floor(rnd() * legal.length)], fallback: true };
     const am = autoMove(s, rnd);
-    if (am && apply(s, am).ok) return { player: p, action: am, fallback: true };
+    if (am && apply(s, am).ok) return { player: p, action: am, fallback: true, auto: true };
   }
   // trade responses to open offers
   if (s.trade && s.phase === 'main') {
@@ -387,10 +360,5 @@ export function nextBotStep(s: GameState, levels: Record<number, BotLevel>, rnd:
     }
   }
   return null;
-}
-function pendingActors2(s: GameState): number[] {
-  if (s.phase === 'discard') return Object.keys(s.discards).map(Number);
-  if (s.phase === 'setup') return [setupPlayer(s)];
-  return [s.current];
 }
 export { defaultDiscard };

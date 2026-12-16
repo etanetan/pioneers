@@ -58,6 +58,10 @@ const server = http.createServer(async (req, res) => {
       if (b.patch.bank) Object.assign(st.bank, b.patch.bank);
       if (b.patch.sf) for (const k of ['pirate', 'gold', 'afterGold', 'shipMoved', 'shipsNew', 'bonus']) if (k in b.patch.sf) st.sf[k] = b.patch.sf[k];
       if (b.patch.hexes) for (const [hid, h] of Object.entries(b.patch.hexes)) Object.assign(st.board.hexes[Number(hid)], h); // e.g. {"5":{"terrain":"gold","number":8}}
+      // generic QA setter: {"set":[["sf.pirates.pos",3],["buildings.12",{"owner":0,"kind":"city"}],["sf.ships.7",0]]}
+      for (const [path, val] of (b.patch.set ?? []) as [string, unknown][]) {
+        const parts = path.split('.'); let o: any = st; for (const k of parts.slice(0, -1)) o = o[k]; o[parts[parts.length - 1]] = val;
+      }
       for (const [pid, h] of Object.entries(b.patch.hand ?? {})) Object.assign(st.players[Number(pid)].hand, h);
       for (const [pid, d] of Object.entries(b.patch.dev ?? {})) Object.assign(st.players[Number(pid)].dev, d);
       for (const [pid, d] of Object.entries(b.patch.newDev ?? {})) Object.assign(st.players[Number(pid)].newDev, d);

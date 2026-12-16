@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClientState } from '@/engine';
+import { pickTap } from '@/lib/sfui';
 
 const S = 60;
 export const TERRAIN_COLOR: Record<string, string> = {
@@ -24,6 +25,17 @@ interface Props {
   shipSpots?: Set<number>; onShipSpot?: (e: number) => void;
   /** Seafarers: own ships that can be selected to move, and the one currently selected */
   movableShips?: Set<number>; selectedShip?: number | null; onShipPick?: (e: number) => void;
+  /** edges the player must choose between after an ambiguous tap (drawn with A/B/C labels) + callback when a tap is ambiguous */
+  choose?: number[]; onAmbiguous?: (x: number, y: number, ids: number[]) => void;
+}
+
+/** SVG viewBox for a board: the base board keeps its fixed frame; scenario maps fit their vertex extents. */
+export function boardViewBox(b: ClientState['board'], base: boolean) {
+  if (base) return { x: -340, y: -312, w: 680, h: 624 };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const v of b.vertices) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+  const pad = 80;
+  return { x: x0 * S - pad, y: y0 * S - pad, w: (x1 - x0) * S + 2 * pad, h: (y1 - y0) * S + 2 * pad };
 }
 const px = (x: number) => x * S;
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -59,20 +71,14 @@ function PiratePiece({ x, y, fleet }: { x: number; y: number; fleet?: boolean })
   );
 }
 
-export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick }: Props) {
+export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous }: Props) {
   const b = s.board;
   const base = s.scenario === 'base';
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
   const sf = s.sf;
 
   // viewBox: the base board keeps its fixed frame; scenario maps fit their hex extents
-  const vb = useMemo(() => {
-    if (base) return { x: -340, y: -312, w: 680, h: 624 };
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const v of b.vertices) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
-    const pad = 80;
-    return { x: px(x0) - pad, y: px(y0) - pad, w: px(x1 - x0) + 2 * pad, h: px(y1 - y0) + 2 * pad };
-  }, [base, b.vertices]);
+  const vb = useMemo(() => boardViewBox(b, base), [base, b]);
 
   // rendered px per viewBox unit, to keep tap targets >= ~44 CSS px
   const ref = useRef<SVGSVGElement>(null); const [scale, setScale] = useState(1);
@@ -81,7 +87,30 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
     const upd = () => { const r = el.getBoundingClientRect(); if (r.width > 0) setScale(Math.min(r.width / vb.w, r.height / vb.h)); };
     upd(); const ro = new ResizeObserver(upd); ro.observe(el); return () => ro.disconnect();
   }, [vb.w, vb.h]);
-  const edgeHit = clamp(44 / scale, 34, 84), vHit = clamp(24 / scale, 34, 62);
+  const vHit = clamp(24 / scale, 34, 62);
+
+  // Edge taps (road / ship ghosts / own ships to move) are resolved at the svg level: the NEAREST spot to the tap wins,
+  // and a tap that lands between two spots opens a small A/B chooser instead of guessing (fixes mis-taps on phones).
+  const onSvgClick = (ev: React.MouseEvent) => {
+    const svg = ref.current; const ctm = svg?.getScreenCTM(); if (!svg || !ctm) return;
+    const kinds = new Map<number, 'ship' | 'pick' | 'road'>();
+    edgeSpots.forEach(e => kinds.set(e, 'road')); movableShips?.forEach(e => kinds.set(e, 'pick')); shipSpots?.forEach(e => kinds.set(e, 'ship'));
+    if (!kinds.size) return;
+    const act = (id: number) => { const k = kinds.get(id); if (k === 'ship') onShipSpot?.(id); else if (k === 'pick') onShipPick?.(id); else onEdge(id); };
+    // synthetic clicks (keyboard / el.click(), no coordinates): trust the element that was hit
+    const hit = (ev.target as Element).closest?.('[data-testid^="edge-"]');
+    if (ev.detail === 0 && hit) { const id = Number(hit.getAttribute('data-testid')!.slice(5)); if (kinds.has(id)) act(id); return; }
+    const cands = [...kinds.keys()].map(id => {
+      const e = b.edges[id]; const A = b.vertices[e.a], B = b.vertices[e.b];
+      const p = new DOMPoint(px((A.x + B.x) / 2), px((A.y + B.y) / 2)).matrixTransform(ctm);
+      return { id, x: p.x, y: p.y };
+    });
+    const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+    const r = pickTap(ev.clientX, ev.clientY, cands, coarse ? 44 : 36, coarse ? 16 : 10);
+    if (r.kind === 'none') return;
+    if (r.kind === 'choose') { onAmbiguous?.(ev.clientX, ev.clientY, r.ids); return; }
+    act(r.id);
+  };
 
   const center = (hid: number) => { const h = b.hexes[hid]; return { x: px(Math.sqrt(3) * (h.q + h.r / 2)), y: px(1.5 * h.r) }; };
   const warships = new Set(sf.pirates?.warships ?? []);
@@ -91,7 +120,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
   const wonderOwner = (id: string) => { const o = sf.wonders?.tiles.find(t => t.id === id)?.owner; return o == null ? null : s.players[o]?.color ?? null; };
 
   return (
-    <svg ref={ref} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} aria-label="board" className="board" data-scenario={s.scenario}>
+    <svg ref={ref} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} aria-label="board" className="board" data-scenario={s.scenario} onClick={onSvgClick}>
       <defs>
         <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" /></filter>
         <filter id="drop"><feDropShadow dx="0" dy="2" stdDeviation="1.5" floodOpacity=".45" /></filter>
@@ -153,7 +182,8 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         return (
           <g key={'tr' + i} pointerEvents="none">
             <polygon points={hexPts(h)} fill={cur ? '#ff3b30' : 'none'} fillOpacity={0.22} stroke="#ff6b61" strokeWidth={cur ? 4 : 2} strokeDasharray={cur ? undefined : '6 5'} strokeOpacity={cur ? 1 : 0.7} />
-            <text x={x + 30} y={y - 34} fontSize={11} fontWeight={800} fill="#fff" stroke="#000" strokeWidth={2.5} paintOrder="stroke">{i + 1}</text>
+            <circle cx={x} cy={y - 40} r={9} fill={cur ? '#b3261e' : '#000a'} stroke="#fff" strokeWidth={1} />
+            <text x={x} y={y - 36} textAnchor="middle" fontSize={11} fontWeight={800} fill="#fff">{i + 1}</text>
           </g>
         );
       })}
@@ -185,8 +215,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         if (ship !== null) {
           const sel = selectedShip === e.id;
           return (
-            <g key={e.id} data-testid={`edge-${e.id}`} data-ship={ship} onClick={() => pick && onShipPick?.(e.id)} style={{ cursor: pick ? 'pointer' : 'default' }}>
-              {pick && <line {...l} stroke="transparent" strokeWidth={edgeHit} strokeLinecap="round" />}
+            <g key={e.id} data-testid={`edge-${e.id}`} data-ship={ship} style={{ cursor: pick ? 'pointer' : 'default' }}>
               {pick && !sel && <ellipse cx={(l.x1 + l.x2) / 2} cy={(l.y1 + l.y2) / 2} rx={28} ry={19} fill="#ffffff22" stroke="#ffd75e" strokeWidth={2.5} className="pulse" />}
               <g filter="url(#drop)"><ShipPiece {...l} color={s.players[ship].color} warship={warships.has(e.id)} selected={sel} /></g>
             </g>
@@ -201,16 +230,15 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         }
         if (canShip) {
           return (
-            <g key={e.id} data-testid={`edge-${e.id}`} data-kind="ship" onClick={() => onShipSpot?.(e.id)} style={{ cursor: 'pointer' }}>
-              <line {...l} stroke="transparent" strokeWidth={edgeHit} strokeLinecap="round" />
+            <g key={e.id} data-testid={`edge-${e.id}`} data-kind="ship" style={{ cursor: 'pointer' }}>
               <line {...l} stroke="#fff" strokeOpacity={0.2} strokeWidth={14} strokeLinecap="round" strokeDasharray="3 8" />
               <ShipPiece {...l} color={myColor} ghost />
             </g>
           );
         }
         return (
-          <g key={e.id} data-testid={`edge-${e.id}`} data-kind="road" onClick={() => onEdge(e.id)} style={{ cursor: 'pointer' }}>
-            <line {...l} stroke="transparent" strokeWidth={edgeHit} strokeLinecap="round" /><line {...l} stroke="#fff" strokeOpacity={0.22} strokeWidth={16} strokeLinecap="round" /><line {...l} stroke={myColor} strokeOpacity={0.75} strokeWidth={7} strokeLinecap="round" className="pulse" />
+          <g key={e.id} data-testid={`edge-${e.id}`} data-kind="road" style={{ cursor: 'pointer' }}>
+            <line {...l} stroke="#fff" strokeOpacity={0.22} strokeWidth={16} strokeLinecap="round" /><line {...l} stroke={myColor} strokeOpacity={0.75} strokeWidth={7} strokeLinecap="round" className="pulse" />
           </g>
         );
       })}
@@ -250,8 +278,9 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         return (
           <g key={'fort' + f.vertex} pointerEvents="none" data-testid={`fortress-${f.player}`} filter="url(#drop)">
             <path d={`M${x - 15} ${y + 11} V${y - 8} h6 v5 h6 v-5 h6 v5 h6 v-5 h6 V${y + 11} Z`} fill={f.captured ? '#9aa' : '#3a3a3f'} stroke={col} strokeWidth={3} strokeLinejoin="round" />
-            <text x={x} y={y + 5} textAnchor="middle" fontSize={10} fontWeight={900} fill="#fff">{f.captured ? '✓' : f.lairs}</text>
+            <text x={x} y={y + 5} textAnchor="middle" fontSize={10} fontWeight={900} fill="#fff">{f.captured ? '✓' : ''}</text>
             <text x={x} y={y - 14} textAnchor="middle" fontSize={11}>🏴‍☠️</text>
+            {!f.captured && <g><circle cx={x + 17} cy={y - 12} r={10} fill="#b3261e" stroke="#fff" strokeWidth={1.8} /><text x={x + 17} y={y - 8} textAnchor="middle" fontSize={12} fontWeight={900} fill="#fff" data-testid={`lairs-${f.player}`}>{f.lairs}</text></g>}
           </g>
         );
       })}
@@ -269,6 +298,12 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           </g>
         );
       }))}
+      {/* ambiguous tap: label the candidate edges A/B/C (the chooser buttons live in GameView) */}
+      {choose?.map((id, i) => {
+        const e = b.edges[id]; if (!e) return null; const A = b.vertices[e.a], B = b.vertices[e.b];
+        const x = px((A.x + B.x) / 2), y = px((A.y + B.y) / 2); const r = clamp(13 / scale, 14, 40);
+        return <g key={'ch' + id} pointerEvents="none" data-testid={`choice-${id}`}><circle cx={x} cy={y} r={r + 3} fill="none" stroke="#ffd75e" strokeWidth={3} /><circle cx={x} cy={y} r={r} fill="#f06a00" stroke="#fff" strokeWidth={2} /><text x={x} y={y + r * 0.36} textAnchor="middle" fontSize={r * 1.1} fontWeight={900} fill="#fff">{'ABC'[i]}</text></g>;
+      })}
     </svg>
   );
 }

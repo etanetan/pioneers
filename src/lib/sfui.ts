@@ -1,0 +1,136 @@
+/** Pure UI-logic helpers for the Seafarers scenario UI (unit-tested in tests/ui-logic.test.ts). */
+import { RESOURCES } from '@/engine';
+import type { ClientState, GameState, Hand, WonderId } from '@/engine';
+import { WONDER_COST, WONDER_LEVELS, wonderOf, wonderRequirement } from '@/engine/sf/wonders';
+import { piratesLine, piratesWarshipCount } from '@/engine/sf/pirates';
+
+// ---------- tap disambiguation ----------
+export interface TapCand { id: number; x: number; y: number }
+export type TapResult = { kind: 'none' } | { kind: 'one'; id: number } | { kind: 'choose'; ids: number[] };
+
+/**
+ * Resolve a tap at client point (px,py) against candidate spots (their on-screen centres, CSS px).
+ * Nearest candidate within `reach` wins; when the runner-up is within `margin` px of the nearest (a genuine
+ * "between two ghosts" tap) the caller must ask which one (max 3 choices, nearest first).
+ */
+export function pickTap(px: number, py: number, cands: TapCand[], reach = 40, margin = 12): TapResult {
+  const near = cands.map(c => ({ id: c.id, d: Math.hypot(c.x - px, c.y - py) })).filter(c => c.d <= reach).sort((a, b) => a.d - b.d);
+  if (!near.length) return { kind: 'none' };
+  const close = near.filter(c => c.d - near[0].d <= margin);
+  if (close.length === 1) return { kind: 'one', id: close[0].id };
+  return { kind: 'choose', ids: close.slice(0, 3).map(c => c.id) };
+}
+
+// ---------- wide-map fit ----------
+/** Initial pan/zoom for a board whose viewBox aspect is `aspect` (w/h) inside a w x h container. */
+export function fitTransform(aspect: number, w: number, h: number): { x: number; y: number; k: number } {
+  if (!(w > 0) || !(h > 0) || !(aspect > 0)) return { x: 0, y: 0, k: 1 };
+  const boardH = Math.min(h, w / aspect); // 'meet' fit: rendered height of the board at k=1
+  // portrait box + wide map: zoom so the map fills more of the height, capped so it stays readable as a map
+  const k = w < h && aspect > 1.15 ? Math.min(1.8, Math.max(1, h / boardH * 0.85)) : 1;
+  return { x: (w - w * k) / 2, y: (h - h * k) / 2, k };
+}
+export const isWideMap = (aspect: number) => aspect > 1.15;
+
+// ---------- wonders ----------
+export const WONDER_NAME: Record<string, string> = { bridge: 'Great Bridge', wall: 'Great Wall', theater: 'Grand Theater', castle: 'Grand Castle', monument: 'Grand Monument' };
+export const WONDER_ICON: Record<string, string> = { bridge: '🌉', wall: '🧱', theater: '🎭', castle: '🏰', monument: '🗿' };
+export const WONDER_REQ: Record<string, string> = {
+  bridge: 'A settlement or city on a Great Bridge marker (B)',
+  wall: 'A settlement or city on a Great Wall marker (W)',
+  theater: '2 cities',
+  castle: '1 city and 6+ victory points',
+  monument: 'A city at a harbour and a trade route of 5+ roads/ships',
+};
+const afford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
+
+export interface WonderRow {
+  id: WonderId; owner: number | null; level: number; levels: number;
+  cost: Partial<Hand>; req: string; reqMet: boolean; reqWhy: string | null; mine: boolean;
+  canClaim: boolean; canBuild: boolean; why: string | null;
+}
+/** One row per wonder tile with everything the panel needs (button enablement included). */
+export function wonderRows(s: ClientState, me: number | null): WonderRow[] {
+  const g = s as unknown as GameState; const tiles = s.sf.wonders?.tiles ?? [];
+  const myTurn = me !== null && s.current === me && s.phase === 'main';
+  const hand = me !== null ? s.players[me].hand : undefined;
+  const have = me !== null ? wonderOf(g, me) : null;
+  return tiles.map(t => {
+    const reqWhy = me !== null ? wonderRequirement(g, me, t.id) : 'Spectating';
+    const reqMet = reqWhy === null; const mine = t.owner !== null && t.owner === me;
+    let why: string | null = null; let canClaim = false, canBuild = false;
+    if (t.owner === null) {
+      if (!myTurn) why = 'Only on your turn'; else if (have) why = 'You already claimed a wonder'; else if (!reqMet) why = reqWhy; else canClaim = true;
+    } else if (mine) {
+      if (!myTurn) why = 'Only on your turn'; else if (t.level >= WONDER_LEVELS) why = 'Complete'; else if (!hand || !afford(hand, WONDER_COST[t.id])) why = 'Not enough cards for the next level'; else canBuild = true;
+    }
+    return { id: t.id, owner: t.owner, level: t.level, levels: WONDER_LEVELS, cost: WONDER_COST[t.id], req: WONDER_REQ[t.id], reqMet, reqWhy, mine, canClaim, canBuild, why };
+  });
+}
+
+// ---------- pirates ----------
+export interface LineStatus { ships: number; warships: number; reached: boolean; captured: boolean; lairs: number; hasFort: boolean; broken: boolean; text: string }
+/** Per-player status of the ship line to the pirate fortress (Pirate Islands). */
+export function lineStatus(s: ClientState, p: number): LineStatus | null {
+  const P = s.sf.pirates; if (!P) return null;
+  const g = s as unknown as GameState; const fort = P.fortresses.find(f => f.player === p);
+  if (!fort) return { ships: 0, warships: 0, reached: false, captured: false, lairs: 0, hasFort: false, broken: false, text: 'no fortress' };
+  const line = piratesLine(g, p); const w = piratesWarshipCount(g, p);
+  const ships = line ? line.edges.length : 0;
+  const reached = !!line && ships > 0 && line.verts[line.verts.length - 1] === fort.vertex && !fort.captured;
+  const text = fort.captured ? 'fortress captured ✓' : reached ? `line reaches the fortress · ${w} warship${w === 1 ? '' : 's'}` : `line ${ships} ship${ships === 1 ? '' : 's'} · ${w} warship${w === 1 ? '' : 's'}`;
+  return { ships, warships: w, reached, captured: fort.captured, lairs: fort.lairs, hasFort: true, broken: line === null, text };
+}
+/** The compulsory-attack warning shown before ending the turn (null = nothing to warn about). */
+export function endTurnWarning(s: ClientState, me: number | null): string | null {
+  if (me === null || s.current !== me || s.phase !== 'main') return null;
+  const st = lineStatus(s, me); if (!st?.reached) return null;
+  return `Ending your turn attacks the fortress: you have ${st.warships} warship${st.warships === 1 ? '' : 's'}`;
+}
+export function attackText(s: ClientState): string | null {
+  const a = s.sf.pirates?.lastAttack; if (!a) return null;
+  const nm = s.players[a.player]?.name ?? '?';
+  return `${nm} ${a.warships} ⚔ vs 🎲${a.die}: ${a.result === 'win' ? 'lair destroyed' : a.result === 'lose2' ? '2 ships lost' : '1 ship lost'}`;
+}
+
+// ---------- cloth / tribe / fog ----------
+export function clothStatus(s: ClientState): { empty: number; total: number; supply: number } | null {
+  const c = s.sf.cloth; if (!c) return null;
+  return { empty: c.villages.filter(v => v.cloth === 0).length, total: c.villages.length, supply: c.supply };
+}
+export function tokenCounts(s: ClientState): { vp: number; dev: number; port: number; total: number } | null {
+  if (s.scenario !== 'tribe') return null;
+  const t = Object.values(s.sf.tokens); const n = (k: string) => t.filter(x => x.kind === k).length;
+  return { vp: n('vp'), dev: n('dev'), port: n('port'), total: t.length };
+}
+
+// ---------- "what to do next" ----------
+export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean; iOweGold: boolean; iOweDiscard: boolean; mode: string | null; selShip: number | null; sc: boolean }): string {
+  const sc = s.scenario;
+  if (s.phase === 'over') return 'Game over';
+  if (s.phase === 'setup') {
+    if (!o.myTurn) return 'Wait for your turn to place';
+    if (s.setup.step === 'settlement') return sc === 'pirates' ? 'Tap a glowing spot on the main island' : sc === 'cloth' ? 'Tap a glowing spot (not on the village islands)' : 'Tap a glowing spot';
+    return o.sc ? 'Tap a glowing road/ship spot — use the Road/Ship toggle to choose a ship' : 'Tap a glowing road spot';
+  }
+  if (s.phase === 'gold') return o.iOweGold ? 'Choose any resources from the bank' : 'Waiting for others to choose';
+  if (s.phase === 'discard') return o.iOweDiscard ? 'Pick cards to discard, then confirm' : 'Waiting for discards';
+  if (s.phase === 'robber') return o.myTurn ? (sc === 'pirates' ? 'Choose who to steal from' : s.sf.pirateInPlay ? 'Tap a land hex (robber) or a sea hex (pirate)' : 'Tap a glowing hex') : 'Waiting for the robber';
+  if (s.phase === 'roadBuilding') return o.myTurn ? 'Tap glowing spots for your free pieces' : 'Waiting';
+  if (s.phase === 'roll') return o.myTurn ? (sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : 'Roll the dice (you may also play a Knight first)') : 'Waiting for the roll';
+  if (!o.myTurn) return 'Watch the log — trade offers appear here';
+  if (o.mode === 'moveShip') return o.selShip === null ? 'Tap one of your glowing ships' : 'Tap a destination for the ship';
+  if (o.mode === 'ship') return 'Tap a ghost ship — near two ghosts? a chooser will appear';
+  if (o.mode === 'road' || o.mode === 'settlement' || o.mode === 'city') return 'Tap a glowing spot (tap the button again to cancel)';
+  const tips: Record<string, string> = {
+    wonders: 'Claim a wonder you qualify for, then build its levels (🏛️ Wonders)',
+    pirates: 'Extend your ship line toward your fortress; Knights turn ships into warships',
+    cloth: 'Connect roads/ships to a village to take cloth',
+    tribe: 'Sail ships onto tokens (★ VP, 🃏 card, ⚓ port)',
+    fogIslands: 'Build next to fog (?) to reveal hexes',
+    newShores: 'Sail to a small island for bonus VP',
+    fourIslands: 'Settle a new island for bonus VP',
+    desert: 'Build, trade, or end your turn',
+  };
+  return tips[sc] ?? 'Build, trade, or end your turn';
+}

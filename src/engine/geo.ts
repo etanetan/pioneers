@@ -20,10 +20,13 @@ export function vertexCoastal(b: Board, v: number): boolean {
 }
 /** Island (region) of a vertex: region of its adjacent land hexes (deserts are ignored when other land touches the vertex). */
 export function vertexRegion(b: Board, v: number): number {
-  const hs = b.vertices[v].hexes.map(h => b.hexes[h]).filter(h => isLandTerrain(h.terrain));
-  if (!hs.length) return -1;
-  const nonDesert = hs.filter(h => h.terrain !== 'desert');
-  return Math.min(...(nonDesert.length ? nonDesert : hs).map(h => h.region));
+  let any = Infinity, nonDesert = Infinity, land = false;
+  for (const id of b.vertices[v].hexes) {
+    const h = b.hexes[id]; if (!isLandTerrain(h.terrain)) continue;
+    land = true; if (h.region < any) any = h.region;
+    if (h.terrain !== 'desert' && h.region < nonDesert) nonDesert = h.region;
+  }
+  return land ? (nonDesert !== Infinity ? nonDesert : any) : -1;
 }
 /** Hexes that share at least two corners with `h`. */
 export function hexNeighbors(b: Board, h: number): number[] {

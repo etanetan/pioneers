@@ -229,7 +229,8 @@ export function shipMoveOptions(s: GameState, p: number): { from: number; to: nu
   for (let e = 0; e < s.sf.ships.length; e++) {
     if (s.sf.ships[e] !== p) continue;
     if (!canMoveShip(s, p, e)) continue;
-    const t = s.board.edges.filter(x => x.id !== e).map(x => x.id).filter(x => shipDestOk(s, p, e, x));
+    const t: number[] = [];
+    for (let x = 0; x < s.board.edges.length; x++) if (x !== e && shipDestOk(s, p, e, x)) t.push(x);
     if (t.length) out.push({ from: e, to: t });
   }
   return out;
@@ -277,24 +278,51 @@ export function tradeRatio(s: Geo, p: number, r: Resource): number {
 }
 
 export function longestRoadLength(s: GameState, p: number): number {
-  const used = new Set<number>();
-  let best = 0;
-  const kind = (e: number) => (s.roads[e] === p ? 1 : s.sf.ships[e] === p ? 2 : 0);
+  const { vertices, edges } = s.board; const roads = s.roads, ships = s.sf.ships, bld = s.buildings;
+  const ne = edges.length;
+  // kind per edge: 1 = p's road, 2 = p's ship (roads win, as before), 0 = not p's
+  const kind = new Uint8Array(ne); let owned = 0;
+  for (let e = 0; e < ne; e++) { const k = roads[e] === p ? 1 : ships[e] === p ? 2 : 0; if (k) { kind[e] = k; owned++; } }
+  if (!owned) return 0;
+  // Prune 1: only vertices touching one of p's pieces can start a longer route (others give 0).
+  // Prune 2: a route never exceeds the number of p's pieces in its connected cluster; stop searching once that bound is reached.
+  const comp = new Int32Array(vertices.length).fill(-1); const compEdges: number[] = [];
+  for (let e = 0; e < ne; e++) {
+    if (!kind[e] || comp[edges[e].a] >= 0) continue;
+    const id = compEdges.length; compEdges.push(0); const stack = [edges[e].a]; comp[edges[e].a] = id;
+    while (stack.length) for (const x of vertices[stack.pop()!].edges) {
+      if (!kind[x]) continue;
+      const ed = edges[x]; const w = ed.a; const w2 = ed.b;
+      if (comp[w] < 0) { comp[w] = id; stack.push(w); }
+      if (comp[w2] < 0) { comp[w2] = id; stack.push(w2); }
+    }
+  }
+  for (let e = 0; e < ne; e++) if (kind[e]) compEdges[comp[edges[e].a]]++;
+  const used = new Uint8Array(ne);
+  let best = 0, bound = 0;
   const dfs = (v: number, len: number, last: number) => {
-    best = Math.max(best, len);
-    for (const e of s.board.vertices[v].edges) {
-      const k = kind(e);
-      if (!k || used.has(e)) continue;
-      if (last && k !== last && s.buildings[v]?.owner !== p) continue; // roads and ships join only at your buildings
-      const ed = s.board.edges[e]; const w = ed.a === v ? ed.b : ed.a;
-      used.add(e);
-      const b = s.buildings[w];
-      if (b && b.owner !== p) best = Math.max(best, len + 1);
+    if (len > best) best = len;
+    if (best >= bound) return;
+    const mine = bld[v]?.owner === p;
+    for (const e of vertices[v].edges) {
+      const k = kind[e];
+      if (!k || used[e]) continue;
+      if (last && k !== last && !mine) continue; // roads and ships join only at your buildings
+      const ed = edges[e]; const w = ed.a === v ? ed.b : ed.a;
+      used[e] = 1;
+      const b = bld[w];
+      if (b && b.owner !== p) { if (len + 1 > best) best = len + 1; }
       else dfs(w, len + 1, k);
-      used.delete(e);
+      used[e] = 0;
+      if (best >= bound) return;
     }
   };
-  for (const v of s.board.vertices) dfs(v.id, 0, 0);
+  for (let v = 0; v < vertices.length; v++) {
+    if (comp[v] < 0) continue;
+    bound = compEdges[comp[v]];
+    if (best >= bound) continue;
+    dfs(vertices[v].id, 0, 0);
+  }
   return best;
 }
 
@@ -356,8 +384,39 @@ export function oweGold(s: GameState, p: number, n: number) {
 export function goldDue(s: GameState, p: number): number { return Math.min(s.sf.gold[p] ?? 0, total(s.bank)); }
 
 // ---------- reducer ----------
+/** Plain-data deep copy (objects / arrays / primitives); anything exotic (Map, Set, Date...) falls back to structuredClone. */
+function deepCopy<T>(x: T): T {
+  if (x === null || typeof x !== 'object') return x;
+  if (Array.isArray(x)) {
+    const n = x.length; const out = new Array(n);
+    for (let i = 0; i < n; i++) { const v = x[i]; out[i] = v === null || typeof v !== 'object' ? v : deepCopy(v); }
+    return out as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(x);
+  if (proto !== Object.prototype && proto !== null) return structuredClone(x);
+  const out: Record<string, unknown> = {};
+  for (const k in x) { const v = (x as Record<string, unknown>)[k]; out[k] = v === null || typeof v !== 'object' ? v : deepCopy(v); }
+  return out as T;
+}
+
+/**
+ * Deep copy of a game state for the reducer. Equivalent to structuredClone(state) except that the static board topology
+ * (vertices, edges, harbors, each hex's corner list) is SHARED between the copies, and only the per-hex mutable fields
+ * (terrain/number/region: fog discovery) are copied. Nothing in the engine mutates the topology after generation.
+ * The log is a flat string array, so slice() is enough. Roughly 30x cheaper than structuredClone of the whole state.
+ */
+export function cloneState(state: GameState): GameState {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(state)) { // keep the original key order (JSON output stays byte-identical)
+    const v = (state as unknown as Record<string, unknown>)[k];
+    if (k === 'board') { const board = state.board; out[k] = board && { ...board, hexes: board.hexes.map(h => ({ ...h })) }; }
+    else out[k] = k === 'log' ? state.log.slice() : deepCopy(v);
+  }
+  return out as unknown as GameState;
+}
+
 export function apply(state: GameState, action: Action): Result {
-  const s: GameState = structuredClone(state);
+  const s: GameState = cloneState(state);
   try {
     const err = step(s, action);
     if (err) return { ok: false, error: err };

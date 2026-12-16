@@ -1,14 +1,23 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { fitTransform } from '@/lib/sfui';
 
 interface T { x: number; y: number; k: number }
 const MIN = 0.7, MAX = 4;
 
 /** Drag to pan, pinch / wheel to zoom. Taps still reach children (clicks right after a drag are swallowed). */
-export default function PanZoom({ children }: { children: React.ReactNode }) {
+export default function PanZoom({ children, aspect }: { children: React.ReactNode; aspect?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [t, setT] = useState<T>({ x: 0, y: 0, k: 1 });
   const tRef = useRef(t); tRef.current = t;
+  // "home" view: wide scenario maps are zoomed to fill a portrait phone; reset by the fit button
+  const [home, setHome] = useState<T>({ x: 0, y: 0, k: 1 });
+  const touched = useRef(false);
+  useEffect(() => {
+    const el = box.current; if (!el || !aspect) return;
+    const upd = () => { const h = fitTransform(aspect, el.clientWidth, el.clientHeight); setHome(h); if (!touched.current) setT(h); };
+    upd(); const ro = new ResizeObserver(upd); ro.observe(el); return () => ro.disconnect();
+  }, [aspect]);
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
   const g = useRef({ moved: false, d0: 0, k0: 1, t0: { x: 0, y: 0, k: 1 }, m0: { x: 0, y: 0 }, p0: { x: 0, y: 0 } });
 
@@ -28,12 +37,13 @@ export default function PanZoom({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const el = box.current!;
-    const onWheel = (e: WheelEvent) => { e.preventDefault(); const p = rel(e); setT(zoomAt(p, tRef.current.k * Math.exp(-e.deltaY * 0.0015), tRef.current)); };
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); touched.current = true; const p = rel(e); setT(zoomAt(p, tRef.current.k * Math.exp(-e.deltaY * 0.0015), tRef.current)); };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, [zoomAt]);
 
   const down = (e: React.PointerEvent) => {
+    touched.current = true;
     ptrs.current.set(e.pointerId, rel(e));
     const gs = g.current; gs.t0 = tRef.current;
     if (ptrs.current.size === 1) { gs.moved = false; gs.p0 = rel(e); }
@@ -63,15 +73,15 @@ export default function PanZoom({ children }: { children: React.ReactNode }) {
     if (ptrs.current.size === 1) { const [p] = [...ptrs.current.values()]; gs.p0 = p; }
   };
   const swallow = (e: React.MouseEvent) => { if (g.current.moved) { e.stopPropagation(); e.preventDefault(); g.current.moved = false; } };
-  const zoomed = Math.abs(t.k - 1) > 0.01 || Math.abs(t.x) > 1 || Math.abs(t.y) > 1;
+  const zoomed = Math.abs(t.k - home.k) > 0.01 || Math.abs(t.x - home.x) > 1 || Math.abs(t.y - home.y) > 1;
 
   return (
     <div ref={box} className="panzoom" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={swallow}>
       <div className="pzin" style={{ transform: `translate(${t.x}px, ${t.y}px) scale(${t.k})` }}>{children}</div>
       <div className="zoomctl">
-        <button aria-label="Zoom in" onClick={() => setT(zoomAt({ x: box.current!.clientWidth / 2, y: box.current!.clientHeight / 2 }, t.k * 1.3, t))}>＋</button>
-        <button aria-label="Zoom out" onClick={() => setT(zoomAt({ x: box.current!.clientWidth / 2, y: box.current!.clientHeight / 2 }, t.k / 1.3, t))}>－</button>
-        {zoomed && <button aria-label="Fit board" data-testid="fit" onClick={() => setT({ x: 0, y: 0, k: 1 })}>⤢</button>}
+        <button aria-label="Zoom in" onClick={() => { touched.current = true; setT(zoomAt({ x: box.current!.clientWidth / 2, y: box.current!.clientHeight / 2 }, t.k * 1.3, t)); }}>＋</button>
+        <button aria-label="Zoom out" onClick={() => { touched.current = true; setT(zoomAt({ x: box.current!.clientWidth / 2, y: box.current!.clientHeight / 2 }, t.k / 1.3, t)); }}>－</button>
+        {zoomed && <button aria-label="Fit board" data-testid="fit" onClick={() => { touched.current = false; setT(home); }}>⤢</button>}
       </div>
     </div>
   );
