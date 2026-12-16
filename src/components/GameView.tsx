@@ -199,6 +199,17 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const myColor = mine?.color ?? '#fff';
   const hand = mine?.hand;
   const canBuild = myTurn && bp && !!hand;
+  // which build buttons have anywhere to build (disable the rest — no dead-end tap)
+  const spotOk = useMemo(() => {
+    const none = { road: false, ship: false, settlement: false, city: false };
+    if (!myTurn || !bp) return none;
+    return {
+      road: s.board.edges.some(e => legalRoad(s, sp, e.id)),
+      ship: !!sc && s.board.edges.some(e => legalShip(g, sp, e.id)),
+      settlement: s.board.vertices.some(v => legalSettlement(s, sp, v.id, true)),
+      city: s.buildings.some(b => b && b.owner === sp && b.kind === 'settlement'),
+    };
+  }, [s, myTurn, bp, sp, sc]);
   const iOweDiscard = me !== null && s.phase === 'discard' && !!s.discards[me];
   const iOweGold = me !== null && s.phase === 'gold' && (s.sf.gold[me] ?? 0) > 0 && goldDue(g, me) > 0;
   const goldWaiting = Object.keys(s.sf.gold).map(Number).filter(p => goldDue(g, p) > 0);
@@ -306,7 +317,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
 
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
@@ -526,15 +537,15 @@ function useHandDiff(hand: Cards) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade, warnEnd, onCk }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
+function Actions({ s, hand, me, myTurn, canBuild, spotOk, mode, setMode, act, openTrade, warnEnd, onCk }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
 }) {
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const Cost = ({ c }: { c: Partial<Hand> }) => (
     <span className="cost" aria-hidden="true">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
   );
   const B = ({ k, label, icon, c }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
-    <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c)} title={`${label}: ${cost(c)}`} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => setMode(mode === k ? null : k)}>
+    <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c) || !spotOk[k]} title={spotOk[k] ? `${label}: ${cost(c)}` : `${label}: nowhere to build`} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => setMode(mode === k ? null : k)}>
       <span className="ai">{icon}</span><span className="al">{label}</span><Cost c={c} /></button>
   );
   return (
@@ -589,13 +600,14 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   const r = t.responses[me]; const hand = allCards(s.players[me]);
   const need = kindsOf(s).filter(k => hand[k] < (t.get[k] ?? 0));
   const can = need.length === 0;
+  const hasCards = Object.values(hand).some(n => n > 0); // nothing to counter with → no Counter button
   return (
     <div className="tradeban incoming" data-testid="trade-incoming">
       <div className="tb-title"><span className="dot" style={{ background: from.color }} />{from.name} offers a trade</div>
       <div className="tb-terms">You get <CardRow h={t.give} small /> <span className="tb-arrow">⇄</span> You give <CardRow h={t.get} small /></div>
       {r ? (r.kind === 'reject' && r.auto ? (<>
         <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
-        <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>
+        {hasCards && <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>}
       </>) : (
         <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div>
       )) : (<>
@@ -603,7 +615,7 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
         <div className="tb-actions">
           <button className="cta sm" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>Accept</button>
           <button className="sm tb-no" data-testid="trade-decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>Decline</button>
-          <button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button>
+          {hasCards && <button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button>}
         </div>
       </>)}
     </div>
