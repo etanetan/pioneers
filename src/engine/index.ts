@@ -13,3 +13,4 @@ export * from './p56';
 export * from './replay';
 export * from './stats';
 
+export { SCENARIOS56, SCENARIOS56_IDS, hasScenario56, scenarioDef } from './scenarios56';

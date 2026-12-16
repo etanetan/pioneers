@@ -1,8 +1,8 @@
 import { Action, GameState, RESOURCES, SF_SCENARIOS, apply, autoMove, newGame, ScenarioId, actorFor } from '../src/engine';
 
 /** Generic random-candidate fuzzer: tries lots of syntactically valid actions, applies the ones the engine accepts. */
-export function fuzzGame(scn: ScenarioId, seed: number, maxSteps = 4000) {
-  let s = newGame(seed, ['a', 'b', 'c', 'd'], { scenario: scn });
+export function fuzzGame(scn: ScenarioId, seed: number, maxSteps = 4000, players = 4) {
+  let s = newGame(seed, ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, players), { scenario: scn });
   let rs = seed * 31 + 7; const rnd = () => { rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0; return rs / 4294967296; };
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
   let steps = 0, applied = 0;

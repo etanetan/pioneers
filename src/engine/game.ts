@@ -8,6 +8,7 @@ import { ckEventDraws, ckInitDecks, ckPlayProgress, ckRespond, ckSettle } from '
 import { generateBoard } from './board';
 import { advanceSbp, generateBoard56, isP56, pairedP2, P56_BANK, P56_COMMODITIES, P56_DEV, SBP_ACTIONS, startSbp, usesPaired, usesSbp } from './p56';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
+import { hasScenario56, scenarioDef } from './scenarios56';
 import { randInt, shuffle } from './rng';
 import { edgeCoastal, edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
 import { initCloth, clothAfterBuild, clothProduce, clothShipClosed, clothEndTurn, clothVP, clothPirateAllowed } from './sf/cloth';
@@ -72,7 +73,8 @@ export const discardLimit = (s: Pick<GameState, 'players'>): number => (isTwoPla
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2-6 players');
   const sc = opts.scenario ?? 'base';
-  if (names.length > 4 && sc !== 'base') throw new Error('5-6 players: base game and Cities & Knights only');
+  if (names.length > 4 && sc !== 'base' && !hasScenario56(sc)) throw new Error('5-6 players: base game, Cities & Knights and the implemented Seafarers 5-6 scenarios only');
+  if (names.length > 4 && sc !== 'base' && opts.ck) throw new Error('5-6 players: Cities & Knights with Seafarers is not supported');
   if (names.length === 2 && (sc !== 'base' || opts.ck)) throw new Error('2-player is base game only');
   const ck = !!opts.ck;
   if (ck && sc !== 'base' && !CK_SF_SCENARIOS.includes(sc)) throw new Error('Cities & Knights supports the base board and the Seafarers scenarios Heading for New Shores, Through the Desert and The Four Islands');
@@ -89,7 +91,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     s.board = names.length > 4 ? generateBoard56(s, { beginner: opts.beginnerBoard, randomHarbors: opts.randomHarbors }) : generateBoard(s);
     s.robber = s.board.hexes.find(h => h.terrain === 'desert')!.id;
   } else {
-    const def = SCENARIOS[sc];
+    const def = scenarioDef(sc, names.length);
     const b = buildScenarioBoard(def, s);
     b0 = { robber: b.robber };
     s.board = b.board; s.robber = b.robber ?? -1; pirate = b.pirate; fogHexes = b.fogHexes; fogNumbers = b.fogNumbers;

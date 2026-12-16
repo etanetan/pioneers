@@ -21,6 +21,19 @@ export interface ScenarioDef {
   /** 2:1 / 3:1 harbour counts (0,0 = none on the board) */
   ports: [number, number];
   rules: string[];
+  /** 5-6 players (official fixed maps, maps56.ts): pools for the variable '0' hexes, fixed harbour spots / types, start pieces */
+  p56?: Def56;
+}
+export interface Def56 {
+  /** terrain / number pools for the variable '0' cells (exact, shuffled); other fixed cells carry their own */
+  pool?: { terrains: Terrain[]; numbers: number[] };
+  /** fixed harbour edges [row, col, edge]; types come from `portTypes` (fixed) or `portPool` (shuffled) */
+  ports: [number, number, number][]; portTypes?: Harbor['type'][]; portPool?: Harbor['type'][];
+  pirate: [number, number] | null;
+  /** robber start: first hex with this terrain / number (else a desert, else a 12) */
+  robber?: { terrain: Terrain; number?: number };
+  /** fog stacks (face-down terrain hexes and number discs) */
+  fog?: { terrains: Terrain[]; numbers: number[] };
 }
 
 export const SCENARIOS: Record<Exclude<ScenarioId, 'base'>, ScenarioDef> = {
@@ -220,29 +233,38 @@ export interface Built { board: Board; robber: number | null; pirate: number | n
 const isLandT = (t: Terrain) => t !== 'sea' && t !== 'fog';
 const hexNeighbors = (h: Hex, hexes: Hex[]) => hexes.filter(o => o.id !== h.id && o.vertices.filter(v => h.vertices.includes(v)).length >= 2);
 
+const FIXED_T: Record<string, Terrain> = { B: 'brick', L: 'lumber', W: 'wool', G: 'grain', O: 'ore', A: 'gold', D: 'desert' };
+const FIXED_RE = /^=([BLWGOAD])(\d*)(?::(\d+))?$/;
+
 export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Built {
   // New World: the island layout itself is random (decided by the seed); ports are placed in turn during play.
   const map = def.id === 'newWorld' ? newWorldMap(rng) : def.map;
   const cells = parseMap(map);
   const { hexes, vertices, edges } = geometry(cells.map(c => [c.q, c.r] as [number, number]));
-  const fixedDesert: Hex[] = [], free: Hex[] = [], numberless = new Set<number>(), villages: Hex[] = [], fog: Hex[] = [];
+  const fixedNum: Hex[] = [], fixedDesert: Hex[] = [], free: Hex[] = [], numberless = new Set<number>(), villages: Hex[] = [], fog: Hex[] = [];
   cells.forEach((c, i) => {
     const h = hexes[i];
     if (c.ch === '~') { h.terrain = 'sea'; h.region = -1; }
     else if (c.ch === '?') { h.terrain = 'fog'; h.region = -1; fog.push(h); }
     else if (c.ch === 'D') { h.terrain = 'desert'; h.region = 0; fixedDesert.push(h); }
+    else if (c.ch[0] === '=') { // official 5-6 map: fixed terrain / number / region
+      const m = FIXED_RE.exec(c.ch); if (!m) throw new Error(`bad map token ${c.ch}`);
+      h.terrain = FIXED_T[m[1]]; h.number = m[2] ? Number(m[2]) : null; h.region = m[3] ? Number(m[3]) : 0; fixedNum.push(h);
+    }
     else if (/[0-9]/.test(c.ch)) { h.region = Number(c.ch); free.push(h); }
     else if (/[a-i]/.test(c.ch)) { h.region = c.ch.charCodeAt(0) - 96; free.push(h); numberless.add(h.id); }
     else if (/[W-Z]/.test(c.ch)) { h.region = c.ch.charCodeAt(0) - 85; h.village = true; villages.push(h); free.push(h); }
   });
   // fog spaces become real hexes only when discovered; regions are assigned at discovery (nearest land region)
   // terrain
-  const terr = shuffle(rng, pool(free.length, def.weights));
+  const terr = shuffle(rng, def.p56?.pool ? def.p56.pool.terrains : pool(free.length, def.weights));
+  if (terr.length !== free.length) throw new Error(`${def.id}: ${free.length} variable hexes but ${terr.length} terrains in the pool`);
   free.forEach((h, i) => (h.terrain = terr[i]));
   // numbers
-  const numbered = free.filter(h => !numberless.has(h.id) && !h.village);
+  const numbered = free.filter(h => !numberless.has(h.id) && !h.village && h.terrain !== 'desert');
   const vn = shuffle(rng, VILLAGE_NUMBERS); villages.forEach((h, i) => (h.number = vn[i % vn.length]));
-  const base = def.id === 'newWorld' ? NEW_WORLD_DISCS.slice(0, numbered.length) : discs(numbered.length);
+  const base = def.p56?.pool ? def.p56.pool.numbers : def.id === 'newWorld' ? NEW_WORLD_DISCS.slice(0, numbered.length) : discs(numbered.length);
+  if (base.length !== numbered.length) throw new Error(`${def.id}: ${numbered.length} numbered hexes but ${base.length} discs`);
   const lowBad = def.id === 'fourIslands';
   // restrictions of "Variable Setup": no 6/8 next to each other, no red number on gold, (Four Islands) no 2/3/11/12 on forest/pasture
   const violations = () => {
@@ -271,23 +293,42 @@ export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Buil
   }
   // fog stacks (facedown pool from the booklet's Fog Islands component list)
   let fogHexes: { terrain: Terrain }[] = [], fogNumbers: number[] = [];
-  if (fog.length) {
+  if (fog.length && def.p56?.fog) { // official 5-6 stacks: exact terrain / disc multisets
+    const f = def.p56.fog;
+    if (f.terrains.length !== fog.length) throw new Error(`${def.id}: ${fog.length} fog spaces but ${f.terrains.length} stacked hexes`);
+    fogHexes = shuffle(rng, f.terrains).map(terrain => ({ terrain })); fogNumbers = shuffle(rng, f.numbers);
+  } else if (fog.length) {
     const t: Terrain[] = ['sea', 'sea', 'gold', 'gold', 'brick', 'brick', 'lumber', 'wool', 'grain', 'grain', 'ore', 'ore'];
     while (t.length < fog.length) t.push(t[t.length % 12]);
     fogHexes = shuffle(rng, t.slice(0, fog.length)).map(terrain => ({ terrain }));
     fogNumbers = shuffle(rng, FOG_NUMBERS.slice(0, Math.max(1, fogHexes.filter(h => isLandT(h.terrain)).length)).concat(FOG_NUMBERS).slice(0, fogHexes.filter(h => isLandT(h.terrain)).length));
   }
   // harbours (New World places its ports during the 'ports' phase instead)
-  const harbors = def.id === 'newWorld' ? [] : placeHarbors(hexes, vertices, edges, def.ports, rng);
+  const at = (r: number, c: number) => hexes.find(h => h.r === r && h.q === c - (r - (r & 1)) / 2)!;
+  let harbors: Harbor[];
+  if (def.p56 && def.id !== 'newWorld') { // official fixed harbour spots; types fixed or drawn face down
+    const types = def.p56.portTypes ?? shuffle(rng, def.p56.portPool!);
+    harbors = def.p56.ports.map(([r, c, k], i) => {
+      const h = at(r, c); const a = h.vertices[k], b = h.vertices[(k + 1) % 6];
+      const e = edges.find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))!;
+      return { type: types[i], edge: e.id };
+    });
+  } else harbors = def.id === 'newWorld' ? [] : placeHarbors(hexes, vertices, edges, def.ports, rng);
   // robber / pirate
   const desert = hexes.find(h => h.terrain === 'desert');
   const twelve = hexes.find(h => h.number === 12 && isLandT(h.terrain));
   let robber: number | null = (desert ?? twelve ?? hexes.find(h => isLandT(h.terrain)))!.id;
   const seaHexes = hexes.filter(h => h.terrain === 'sea');
   const cx = hexes.reduce((a, h) => a + h.q + h.r / 2, 0) / hexes.length, cy = hexes.reduce((a, h) => a + h.r, 0) / hexes.length;
+  let pirate0: number | null = null;
   const pirate = seaHexes.length ? seaHexes.slice().sort((a, b) => (Math.hypot(a.q + a.r / 2 - cx, a.r - cy) - Math.hypot(b.q + b.r / 2 - cx, b.r - cy)))[0].id : null;
+  if (def.p56?.robber) {
+    const rr = def.p56.robber; const hh = hexes.find(h => h.terrain === rr.terrain && (rr.number === undefined || h.number === rr.number));
+    if (!hh) throw new Error(`${def.id}: robber start hex not found`); robber = hh.id;
+  }
+  if (def.p56?.pirate) { const pp = at(def.p56.pirate[0], def.p56.pirate[1]); pirate0 = pp.id; }
   if (def.id === 'pirates') robber = null;
-  return { board: { hexes, vertices, edges, harbors }, robber, pirate: def.id === 'wonders' ? null : pirate, fogHexes, fogNumbers };
+  return { board: { hexes, vertices, edges, harbors }, robber, pirate: def.id === 'wonders' ? null : (pirate0 ?? pirate), fogHexes, fogNumbers };
 }
 
 /** Place harbours on coastal edges (land | sea), spread over the coastline, never two harbours sharing a corner. */
