@@ -11,7 +11,7 @@ import {
 import { playGame } from '../src/bots/sim';
 import { BotLevel, botRng, legalActions, nextBotStep, pendingActors } from '../src/bots';
 import { Store } from '../server/db';
-import { Hub, cleanSettings, minPlayers } from '../server/hub';
+import { FAST_PACE, Hub, cleanSettings, minPlayers } from '../server/hub';
 import { MemoryBackend } from '../server/memory-backend';
 import { createRoomOp, roomOp } from '../server/room-service';
 
@@ -368,7 +368,7 @@ describe('2p hub + room service', () => {
     expect(cleanSettings({ maxPlayers: 3, vpTarget: 8, bots: 2 })).toMatchObject({ maxPlayers: 3, vpTarget: 8, bots: 2 });
   });
   it('2P-HUB-02 room needs 2 seats to start; 1 human + 1 bot starts; 3rd human is rejected', () => {
-    const store = new Store(':memory:'); const hub = new Hub(store);
+    const store = new Store(':memory:'); const hub = new Hub(store, Date.now, FAST_PACE);
     const host = store.createGuest('Hugh'); const g = store.createGuest('Gina');
     const room = hub.create(host, { maxPlayers: 2 });
     expect(room.settings).toMatchObject({ maxPlayers: 2, scenario: 'base', vpTarget: 15, bots: 0 });
@@ -385,7 +385,7 @@ describe('2p hub + room service', () => {
     expect(room2.state!.players.length).toBe(2);
   });
   it('2P-HUB-03 human + smart bot 2p game plays to completion (0 stalls, 0 illegal)', () => {
-    const store = new Store(':memory:'); const hub = new Hub(store);
+    const store = new Store(':memory:'); const hub = new Hub(store, Date.now, FAST_PACE);
     const host = store.createGuest('Hugh');
     const room = hub.create(host, { maxPlayers: 2, bots: 1, botLevel: 'smart' });
     expect(hub.start(room, host, 42)).toBeNull();
