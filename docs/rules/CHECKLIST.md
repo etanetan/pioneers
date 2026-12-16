@@ -15,7 +15,7 @@ Rulebooks: CN3081 base (2025), CN3083 Seafarers, CN3087 Cities & Knights. Engine
 | B-SETUP-05 | [x] | setup road must touch the settlement just placed; cannot place two settlements in a row | CN3081 p.4-5 | `B-SETUP-05 setup road must touch the settlement just placed; cannot place two settlements in a row` (tests/rules.test.ts) |
 | B-SETUP-06 | [x] | setup settlements obey the distance rule against every player | CN3081 p.4-5 | `B-SETUP-06 setup settlements obey the distance rule against every player` (tests/rules.test.ts) |
 | B-SETUP-07 | [x] | cannot roll or buy during setup | CN3081 p.4-5 | `B-SETUP-07 cannot roll or buy during setup` (tests/rules.test.ts) |
-| B-SETUP-08 | [x] | 3 or 4 players only | CN3081 p.4-5 | `B-SETUP-08 3 or 4 players only` (tests/rules.test.ts) |
+| B-SETUP-08 | [x] | 2 to 4 players only; 2-player is a documented base-game variant | CN3081 p.4-5 | `B-SETUP-08 2 to 4 players only; 2-player is a documented base-game variant` (tests/rules.test.ts) |
 | B-SETUP-09 | [x] | initial supply: 19 of each resource; robber starts on the desert | CN3081 p.4-5 | `B-SETUP-09 initial supply: 19 of each resource; robber starts on the desert` (tests/rules.test.ts) |
 | B-TURN-01 | [x] | cannot build/trade/end turn before rolling | CN3081 p.6 | `B-TURN-01 cannot build/trade/end turn before rolling` (tests/rules.test.ts) |
 | B-TURN-02 | [x] | cannot roll twice in a turn | CN3081 p.6 | `B-TURN-02 cannot roll twice in a turn` (tests/rules.test.ts) |
@@ -408,3 +408,31 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 |---|---|---|---|---|
 | CK-051 | [ ] | Ship rules mirror road rules; pirate enters play after the first barbarian attack | CN3087 p.12 | TBD |
 | CK-052 | [ ] | Barbarians attack all islands at once; gold fields give resources only; knights move along road/ship routes | CN3087 p.12 | TBD |
+
+## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rules/2p.md)
+
+| ID | Done | Rule | Citation | Test (title, file) |
+|---|---|---|---|---|
+| 2P-SETUP-01 | [x] | 2-player game defaults to 15 VP, has 2 seats and 2-player constants | docs/rules/2p.md | `2P-SETUP-01 2-player game defaults to 15 VP, has 2 seats and 2-player constants` (tests/two-player.test.ts) |
+| 2P-SETUP-02 | [x] | snake order for 2: A, B, B, A; each places 2 settlements + 2 roads; second settlement pays out | docs/rules/2p.md | `2P-SETUP-02 snake order for 2: A, B, B, A; each places 2 settlements + 2 roads; second settlement pays out` (tests/two-player.test.ts) |
+| 2P-SETUP-03 | [x] | 2-player + Seafarers scenario is rejected; 1 or 5 players rejected | docs/rules/2p.md | `2P-SETUP-03 2-player + Seafarers scenario is rejected; 1 or 5 players rejected` (tests/two-player.test.ts) |
+| 2P-TRADE-01 | [x] | bank 4:1, 3:1 harbor and 2:1 harbor trades work with 2 players | docs/rules/2p.md | `2P-TRADE-01 bank 4:1, 3:1 harbor and 2:1 harbor trades work with 2 players` (tests/two-player.test.ts) |
+| 2P-TRADE-02 | [x] | player trade between the two: propose -> accept -> confirm; counter flow | docs/rules/2p.md | `2P-TRADE-02 player trade between the two: propose -> accept -> confirm; counter flow` (tests/two-player.test.ts) |
+| 2P-TRADE-03 | [x] | cannot trade with yourself or a nonexistent seat; atomic playerTrade between the two works | docs/rules/2p.md | `2P-TRADE-03 cannot trade with yourself or a nonexistent seat; atomic playerTrade between the two works` (tests/two-player.test.ts) |
+| 2P-ROB-01 | [x] | protected opponent (<=2 public VP): their hex cannot host the robber and they cannot be robbed | docs/rules/2p.md | `2P-ROB-01 protected opponent (<=2 public VP): their hex cannot host the robber and they cannot be robbed` (tests/two-player.test.ts) |
+| 2P-ROB-02 | [x] | once the opponent openly shows 3+ VP they can be blocked and robbed | docs/rules/2p.md | `2P-ROB-02 once the opponent openly shows 3+ VP they can be blocked and robbed` (tests/two-player.test.ts) |
+| 2P-ROB-03 | [x] | protected players are not blocked by the robber; unprotected players are | docs/rules/2p.md | `2P-ROB-03 protected players are not blocked by the robber; unprotected players are` (tests/two-player.test.ts) |
+| 2P-ROB-04 | [x] | own buildings are not protected on the robber hex (self-blocking allowed); 3-4p has no Friendly Robber | docs/rules/2p.md | `2P-ROB-04 own buildings are not protected on the robber hex (self-blocking allowed); 3-4p has no Friendly Robber` (tests/two-player.test.ts) |
+| 2P-SEVEN-01 | [x] | 9-card limit: 9 cards no discard, 10 cards discard 5; 3-4p still discards above 7 | docs/rules/2p.md | `2P-SEVEN-01 9-card limit: 9 cards no discard, 10 cards discard 5; 3-4p still discards above 7` (tests/two-player.test.ts) |
+| 2P-PLAY-01 | [x] | roads/robber/steal flow and a Knight taking Largest Army at 3 works in 2p | docs/rules/2p.md | `2P-PLAY-01 roads/robber/steal flow and a Knight taking Largest Army at 3 works in 2p` (tests/two-player.test.ts) |
+| 2P-PLAY-02 | [x] | dev card bought this turn cannot be played until next turn; then playable | docs/rules/2p.md | `2P-PLAY-02 dev card bought this turn cannot be played until next turn; then playable` (tests/two-player.test.ts) |
+| 2P-WIN-01 | [x] | 15 VP on your own turn wins; a 2p game with a custom lower target wins at that target | docs/rules/2p.md | `2P-WIN-01 15 VP on your own turn wins; a 2p game with a custom lower target wins at that target` (tests/two-player.test.ts) |
+| 2P-BOT-01 | [x] | every generated legal action is accepted by the engine (sampled 2p games) | docs/rules/2p.md | `2P-BOT-01 every generated legal action is accepted by the engine (sampled 2p games)` (tests/two-player.test.ts) |
+| 2P-BOT-02 | [x] | random: 20 seeded 2-player games finish with 0 illegal moves and 0 fallbacks ; greedy: 20 seeded 2-player games finish with 0 illegal moves and 0 fallbacks ; smart: 20 seeded 2-player games finish with 0 illegal moves and 0 fallbacks | docs/rules/2p.md | `2P-BOT-02 random: 20 seeded 2-player games finish with 0 illegal moves and 0 fallbacks` (tests/two-player.test.ts) |
+| 2P-BOT-03 | [x] | smart vs smart 2p: finishes at >= VP target with conserved cards and Friendly Robber respected | docs/rules/2p.md | `2P-BOT-03 smart vs smart 2p: finishes at >= VP target with conserved cards and Friendly Robber respected` (tests/two-player.test.ts) |
+| 2P-BOT-04 | [x] | smart bot picks a Friendly-Robber-legal hex even before the opponent has 3 VP | docs/rules/2p.md | `2P-BOT-04 smart bot picks a Friendly-Robber-legal hex even before the opponent has 3 VP` (tests/two-player.test.ts) |
+| 2P-BOT-05 | [x] | bot answers a human trade offer in 2p (only one other player) | docs/rules/2p.md | `2P-BOT-05 bot answers a human trade offer in 2p (only one other player)` (tests/two-player.test.ts) |
+| 2P-HUB-01 | [x] | cleanSettings: 2 seats accepted, bots clamp to 1, scenario forced base, default VP 15 | docs/rules/2p.md | `2P-HUB-01 cleanSettings: 2 seats accepted, bots clamp to 1, scenario forced base, default VP 15` (tests/two-player.test.ts) |
+| 2P-HUB-02 | [x] | room needs 2 seats to start; 1 human + 1 bot starts; 3rd human is rejected | docs/rules/2p.md | `2P-HUB-02 room needs 2 seats to start; 1 human + 1 bot starts; 3rd human is rejected` (tests/two-player.test.ts) |
+| 2P-HUB-03 | [x] | human + smart bot 2p game plays to completion (0 stalls, 0 illegal) | docs/rules/2p.md | `2P-HUB-03 human + smart bot 2p game plays to completion (0 stalls, 0 illegal)` (tests/two-player.test.ts) |
+| 2P-API-01 | [x] | create 2p room via room-service: needs 2 seats if no bot, 1 human + 1 bot starts, hidden hands, bot advances | docs/rules/2p.md | `2P-API-01 create 2p room via room-service: needs 2 seats if no bot, 1 human + 1 bot starts, hidden hands, bot advances` (tests/two-player.test.ts) |

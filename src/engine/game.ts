@@ -47,16 +47,28 @@ const SF_CFG: Record<Exclude<ScenarioId, 'base'>, Partial<SfState>> = {
 /** CN3083 p.20: 5x 2:1 ports (one per resource) + 5x 3:1 ports, drawn face down and placed in turn. */
 const NEW_WORLD_PORTS: Harbor['type'][] = ['brick', 'lumber', 'wool', 'grain', 'ore', 'any', 'any', 'any', 'any', 'any'];
 
+/**
+ * 2-player variant (docs/rules/2p.md, modelled on colonist.io ranked 1v1): base game only, 2 seats,
+ * 15 VP to win by default, 9-card discard limit, Friendly Robber (players with <=2 public VP are protected).
+ */
+export const isTwoPlayer = (s: Pick<GameState, 'players'>): boolean => s.players.length === 2;
+/** Friendly Robber (2p only): a player is protected while they openly show at most 2 VP (VP dev cards don't count). */
+export const robberProtected = (s: Pick<GameState, 'players'> & Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy' | 'sf'>, p: number): boolean =>
+  isTwoPlayer(s) && publicVP(s as GameState, p) <= 2;
+/** Cards a player may hold after a 7 before discarding: 9 in 2-player, 7 otherwise. */
+export const discardLimit = (s: Pick<GameState, 'players'>): number => (isTwoPlayer(s) ? 9 : 7);
+
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
-  if (names.length < 3 || names.length > 4) throw new Error('3-4 players');
+  if (names.length < 2 || names.length > 4) throw new Error('2-4 players');
   const sc = opts.scenario ?? 'base';
+  if (names.length === 2 && sc !== 'base') throw new Error('2-player is base game only');
   const s: GameState = {
     seed, rng: seed >>> 0, scenario: sc, board: null as never, players: [], buildings: [], roads: [], robber: 0,
     bank: { brick: 19, lumber: 19, wool: 19, grain: 19, ore: 19 }, devDeck: [],
     phase: 'setup', current: 0, turn: 0, first: 0, setup: { index: 0, step: 'settlement', lastVertex: null },
     dice: null, discards: {}, afterRobber: 'main', freeRoads: 0, devPlayedThisTurn: false,
     longestRoad: { holder: null, length: 0 }, largestArmy: { holder: null, size: 0 },
-    winner: null, vpTarget: opts.vpTarget ?? 10, trade: null, tradeSeq: 0, log: [], sf: null as never,
+    winner: null, vpTarget: opts.vpTarget ?? (names.length === 2 ? 15 : 10), trade: null, tradeSeq: 0, log: [], sf: null as never,
   };
   let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null;
   if (sc === 'base') {
@@ -493,7 +505,10 @@ function islandBonus(s: GameState, p: number, v: number, setup: boolean) {
 
 export function robberHexes(s: GameState): number[] {
   return s.board.hexes.filter(h => h.id !== s.robber && isLandTerrain(h.terrain)
-    && !s.sf.noRobberRegions.includes(h.region) && (!s.sf.numberedOnly || h.number !== null)).map(h => h.id);
+    && !s.sf.noRobberRegions.includes(h.region) && (!s.sf.numberedOnly || h.number !== null)
+    // Friendly Robber (2p): may not block an opponent who openly has <= 2 VP (own hexes are fine)
+    && !h.vertices.some(v => { const b = s.buildings[v]; return !!b && b.owner !== s.current && robberProtected(s, b.owner); }))
+    .map(h => h.id);
 }
 export function pirateHexes(s: GameState): (number | null)[] {
   if (!s.sf.pirateInPlay) return [];
@@ -501,7 +516,10 @@ export function pirateHexes(s: GameState): (number | null)[] {
 }
 export function robberVictimsAt(s: GameState, hex: number, p: number): number[] {
   const v = new Set<number>();
-  for (const x of s.board.hexes[hex].vertices) { const b = s.buildings[x]; if (b && b.owner !== p && total(s.players[b.owner].hand) > 0) v.add(b.owner); }
+  for (const x of s.board.hexes[hex].vertices) {
+    const b = s.buildings[x];
+    if (b && b.owner !== p && !robberProtected(s, b.owner) && total(s.players[b.owner].hand) > 0) v.add(b.owner);
+  }
   return [...v];
 }
 /** Players with a ship on an edge of `hex` that have something to steal (a card, or cloth when `cloth`). */
@@ -689,7 +707,8 @@ function step(s: GameState, a: Action): string | null {
       if (s.scenario === 'pirates') { piratesAfterRoll(s, d1, d2); if ((s.phase as string) === 'over') return null; }
       if (sum === 7) {
         s.discards = {};
-        for (const p of s.players) { const n = total(p.hand); if (n > 7) s.discards[p.id] = Math.floor(n / 2); }
+        const limit = discardLimit(s);
+        for (const p of s.players) { const n = total(p.hand); if (n > limit) s.discards[p.id] = Math.floor(n / 2); }
         s.afterRobber = 'main';
         s.phase = Object.keys(s.discards).length ? 'discard' : 'robber';
         for (const k of Object.keys(s.sf.gold)) if (goldDue(s, Number(k)) === 0) delete s.sf.gold[Number(k)];
@@ -890,10 +909,11 @@ function step(s: GameState, a: Action): string | null {
 function produce(s: GameState, sum: number) {
   const owed: Record<Resource, number[]> = { brick: [], lumber: [], wool: [], grain: [], ore: [] };
   for (const h of s.board.hexes) {
-    if (h.number !== sum || h.id === s.robber || h.terrain === 'desert' || h.terrain === 'sea' || h.terrain === 'fog') continue;
+    if (h.number !== sum || h.terrain === 'desert' || h.terrain === 'sea' || h.terrain === 'fog') continue;
     for (const v of h.vertices) {
       const b = s.buildings[v];
       if (!b) continue;
+      if (h.id === s.robber && !robberProtected(s, b.owner)) continue; // Friendly Robber (2p): protected players are not blocked
       const n = b.kind === 'city' ? 2 : 1;
       if (h.terrain === 'gold') s.sf.gold[b.owner] = (s.sf.gold[b.owner] ?? 0) + n;
       else for (let i = 0; i < n; i++) owed[h.terrain as Resource].push(b.owner);

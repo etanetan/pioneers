@@ -1,6 +1,6 @@
 # Pioneers
 
-Original multiplayer island-settling game (working name). Base-game rules + all Seafarers scenarios, 3-4 players, real-time via short polling, invite links, guest or account play, bots. No third-party game assets.
+Original multiplayer island-settling game (working name). Base-game rules + all Seafarers scenarios, 2-4 players (the 2-player option is a documented variant, `docs/rules/2p.md`), real-time via short polling, invite links, guest or account play, bots. No third-party game assets.
 
 **Play now: https://pioneers-deploy.vercel.app**
 
@@ -8,7 +8,7 @@ Original multiplayer island-settling game (working name). Base-game rules + all 
     export PATH=/usr/local/bin:$PATH   # node for vitest/better-sqlite3 tests (v21 locally; Vercel uses node 26.x)
     npm install
     npm run dev        # everything on http://localhost:3000 (Next route handlers + Redis from .env.local)
-    npm test           # engine + hub + API tests (vitest, 369 tests)
+    npm test           # engine + hub + API tests (vitest, 394 tests)
     npm run typecheck
     npm run build
 
@@ -35,7 +35,14 @@ Phone: open the site, Share, Add to Home Screen (PWA manifest included).
 - Guest identity = cookie. Lose the cookie, lose the seat (accounts don't have this problem).
 
 ## Bots & benchmark
-Lobby/Home: pick 0-3 bots and a level (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator. On Vercel bots move during API requests (`hub.advance`), so they progress as clients poll. Bot turns are human-paced: room state stores a `botDue` due time + `botKey` decision point (`hub.ts` `BOT_PACE`): think 1.0-1.5s -> roll (dice shown ~700ms before anything else) -> production/robber -> build/dev actions 0.8-1.5s apart -> end turn (~1s). A poll before `botDue` changes nothing (`{unchanged:true}`); a poll at `botDue` applies exactly one bot action (fast mode with all delays 0 loops until a human must decide). `RoomView.botSeat`/`botDue` drive the "⏳ Ada is thinking…" indicator in `GameView`. Tests use `FAST_PACE` / `roomOp(..., { fast: true })`; pacing tests are in `tests/botpacing.test.ts`. Production is logged for everyone ("Production: … gets N …").
+Lobby/Home: pick 0-3 bots and a level (2-player rooms: 0-1 bot) (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator. On Vercel bots move during API requests (`hub.advance`), so they progress as clients poll. Bot turns are human-paced: room state stores a `botDue` due time + `botKey` decision point (`hub.ts` `BOT_PACE`): think 1.0-1.5s -> roll (dice shown ~700ms before anything else) -> production/robber -> build/dev actions 0.8-1.5s apart -> end turn (~1s). A poll before `botDue` changes nothing (`{unchanged:true}`); a poll at `botDue` applies exactly one bot action (fast mode with all delays 0 loops until a human must decide). `RoomView.botSeat`/`botDue` drive the "⏳ Ada is thinking…" indicator in `GameView`. Tests use `FAST_PACE` / `roomOp(..., { fast: true })`; pacing tests are in `tests/botpacing.test.ts`. Production is logged for everyone ("Production: … gets N …"). Lobby/Home: pick 0-3 bots and a level (2-player rooms: 0-1 bot) (random / greedy / smart); 2-player rooms allow 0-1 bot. Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator. On Vercel bots move during API requests (`hub.advance`), so they progress as clients poll.
     npm run bench                  # 4 matchups x 500 seeded games, writes a table (see docs/bench-results.txt)
     npm run bench -- --games 50    # quick
-Rules docs: `docs/rules/base.md`, `docs/rules/CHECKLIST.md` (regenerate ticks with `node docs/rules/gen-checklist.mjs`).
+Rules docs: `docs/rules/base.md`, `docs/rules/2p.md`, `docs/rules/CHECKLIST.md` (regenerate ticks with `node docs/rules/gen-checklist.mjs`).
+
+## 2-player variant
+Create a room with **Players 2** (2 humans, or 1 human + 1 bot). It is a documented deviation from CN3081's 3-4 player base
+game, modelled on colonist.io ranked 1v1: base board only, snake setup (A, B, B, A), **15 VP** to win by default (lobby offers
+10/12/15), **9-card hand limit** before discarding on a 7, and **Friendly Robber** (a player openly showing at most 2 VP cannot
+be blocked or robbed; VP dev cards don't count). Trading, robber, dev cards, Longest Road and Largest Army work as in the
+3-4 player game. Details, citations and decisions: `docs/rules/2p.md`. 3-4 player behaviour is unchanged.

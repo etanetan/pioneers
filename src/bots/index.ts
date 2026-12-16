@@ -1,5 +1,5 @@
 import { Action, GameState, Hand, RESOURCES, Resource } from '../engine/types';
-import { COSTS, count, legalRoad, legalSettlement, longestRoadLength, publicVP, roadCount, totalVP, tradeRatio } from '../engine/game';
+import { COSTS, count, legalRoad, legalSettlement, longestRoadLength, publicVP, roadCount, robberProtected, totalVP, tradeRatio } from '../engine/game';
 import { autoMove } from '../engine/auto';
 import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
@@ -100,6 +100,8 @@ function chooseRobber(s: GameState, p: number, smart: boolean, rnd: Rnd): Action
   const leader = Math.max(...s.players.filter(x => x.id !== p).map(x => publicVP(s, x.id)));
   for (const h of s.board.hexes) {
     if (h.id === s.robber) continue;
+    // Friendly Robber (2p): can't block an opponent who openly shows <= 2 VP
+    if (h.vertices.some(v => { const b = s.buildings[v]; return !!b && b.owner !== p && robberProtected(s, b.owner); })) continue;
     const pips = pipOf(h.number);
     let score = smart ? 0 : rnd();
     const victims = new Map<number, number>();

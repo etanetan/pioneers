@@ -11,6 +11,12 @@ export default function Home() {
   const router = useRouter();
   const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(0); const [botLevel, setBotLevel] = useState('smart'); const [scenario, setScenario] = useState<ScenarioId>('base');
   const [mine, setMine] = useState<any[]>([]); const [pubs, setPubs] = useState<any[]>([]); const [code, setCode] = useState('');
+  const vpOpts = maxPlayers === 2 ? [10, 12, 15] : [8, 10, 12];
+  const choosePlayers = (n: number) => {
+    setMax(n); setBots(b => Math.min(b, n - 1));
+    if (n === 2) { setScenario('base'); if (![10, 12, 15].includes(vp)) setVp(15); else if (maxPlayers !== 2 && vp === 10) setVp(15); }
+    else if (vp === 15) setVp(10);
+  };
   useEffect(() => {
     const load = async () => { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
     load(); const t = setInterval(load, 4000); return () => clearInterval(t);
@@ -30,10 +36,11 @@ export default function Home() {
           <div className="panel">
             <h2>New game</h2>
             <div className="sl">Game</div>
-            <ScenarioPicker value={scenario} onChange={setScenario} />
-            <label>Players <span className="seg">{[3, 4].map(n => <button key={n} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => setMax(n)}>{n}</button>)}</span></label>
+            <ScenarioPicker value={scenario} onChange={setScenario} disabled={maxPlayers === 2} />
+            <label>Players <span className="seg">{[2, 3, 4].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
+            {maxPlayers === 2 && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
             {scenario === 'base'
-              ? <label>Victory points <span className="seg">{[8, 10, 12].map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
+              ? <label>Victory points <span className="seg">{vpOpts.map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
               : <label>Victory points <b data-testid="scenario-vp">{scenarioVp(scenario)} (set by scenario)</b></label>}
             <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} className={timer === n ? 'tab on' : 'tab'} onClick={() => setTimer(n as number)}>{l}</button>)}</span></label>
             <label>Bots <span className="seg">{[0, 1, 2, 3].map(n => <button key={n} data-testid={`bots-${n}`} disabled={n > maxPlayers - 1} className={bots === n ? 'tab on' : 'tab'} onClick={() => setBots(n)}>{n}</button>)}</span></label>
