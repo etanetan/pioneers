@@ -1,6 +1,6 @@
 # TODO (next 3)
 1. Play a real multi-human game on the live site (phones) and collect feedback; fix what breaks.
-2. Rules gaps flagged by the audit (docs/rules/p56.md): 5-6p: pre-placed beginner starting positions + 5-player inactive colour (Paired Players, lettered spiral and fixed harbors are done), Seafarers 5-6p (needs official rulebook text in docs/rules/src).
+2. Rules gaps flagged by the audit (docs/rules/p56.md): 5-6p: pre-placed beginner starting positions + 5-player inactive colour (Paired Players, lettered spiral and fixed harbors are done), Seafarers 5-6p: DONE for New Shores, Six Islands, Fog Islands, Through the Desert, Forgotten Tribe, New World (docs/rules/p56.md); still open: Cloth for Catan (two villages per hex), The Pirate Islands (fleet track / 6 fortresses), The Wonders of Catan (new wonders' costs/markers), C&K+Seafarers 5-6.
 3. Hardening leftovers: owner-token on the Redis room lock, expiry for guest/user records.
 
 ## Later
