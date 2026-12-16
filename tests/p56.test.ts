@@ -332,18 +332,18 @@ describe('5-6 player server settings [docs/rules/p56.md]', () => {
     expect(cleanSettings({ maxPlayers: 6, bots: 5 })).toMatchObject({ maxPlayers: 6, bots: 5 });
     expect(cleanSettings({ maxPlayers: 5, bots: 5 }).bots).toBe(4);
     expect(cleanSettings({ maxPlayers: 7 }).maxPlayers).toBe(4);
-    expect(cleanSettings({ maxPlayers: 6, scenario: 'newShores' }).scenario).toBe('base');
+    expect(cleanSettings({ maxPlayers: 6, scenario: 'wonders' }).scenario).toBe('base');
     expect(cleanSettings({ maxPlayers: 5, ck: true }).ck).toBe(true);
     expect(cleanSettings({ maxPlayers: 5, ck: true }).vpTarget).toBe(13);
     expect(cleanSettings({ maxPlayers: 2, ck: true }).ck).toBe(false);
     expect(minPlayers(5)).toBe(5); expect(minPlayers(6)).toBe(5); expect(minPlayers(4)).toBe(3); expect(minPlayers(2)).toBe(2);
   });
-  it('P56-HUB-02 a 6-player room needs 5 seats+bots to start; a Seafarers scenario can not be set on it', () => {
+  it('P56-HUB-02 a 6-player room needs 5 seats+bots to start; a Seafarers scenario without an official 5-6 map can not be set on it', () => {
     const store = new Store(':memory:'); const hub = new Hub(store, Date.now, FAST_PACE);
     const host = store.createGuest('Hugh');
     const room = hub.create(host, { maxPlayers: 6, bots: 3 });
     expect(hub.start(room, host, 3)).toMatch(/at least 5/);
-    expect(hub.setSettings(room, host, { maxPlayers: 6, bots: 5, scenario: 'fogIslands' })).toBeNull();
+    expect(hub.setSettings(room, host, { maxPlayers: 6, bots: 5, scenario: 'wonders' })).toBeNull();
     expect(room.settings.scenario).toBe('base');
     expect(hub.start(room, host, 3)).toBeNull();
     expect(room.state!.players.length).toBe(6); expect(room.state!.board.hexes.length).toBe(30);
