@@ -1,26 +1,33 @@
 # Pioneers
 
-Original multiplayer island-settling game (working name). Base-game rules, 3-4 players, real-time, invite links, guest or account play. No third-party game assets.
+Original multiplayer island-settling game (working name). Base-game rules + all Seafarers scenarios, 3-4 players, real-time via short polling, invite links, guest or account play, bots. No third-party game assets.
+
+**Play now: https://pioneers-deploy.vercel.app**
 
 ## Run (local)
-    export PATH=/usr/local/bin:$PATH   # node 21: better-sqlite3 is built for it (or: npm rebuild better-sqlite3)
+    export PATH=/usr/local/bin:$PATH   # node for vitest/better-sqlite3 tests (v21 locally; Vercel uses node 26.x)
     npm install
-    npm run dev:all    # web http://localhost:3000 + game server :4000 (ws + /api, /api proxied by Next)
-    npm test           # engine + server tests (vitest)
+    npm run dev        # everything on http://localhost:3000 (Next route handlers + Redis from .env.local)
+    npm test           # engine + hub + API tests (vitest, 369 tests)
     npm run typecheck
+    npm run build
 
-Data (SQLite) lives in `data/pioneers.db` (gitignored). Override with `DB_PATH`; server port with `PORT_SERVER`.
+Rooms/auth persist in Upstash Redis when `KV_REST_API_URL` + `KV_REST_API_TOKEN` are set (`.env.local` has them; Vercel production env has them from the `pioneers-kv` integration). Without them the API falls back to an in-process memory store (single process only — not multiplayer). `npm run dev:all` is an alias of `npm run dev`. The legacy Node ws + SQLite server (`npm run server`, port 4000, `data/pioneers.db`, `DB_PATH`) is still in `server/index.ts` but the Next UI no longer proxies to it.
 
-### Play with friends on LAN / Tailscale
-Open `http://<your-LAN-or-tailnet-IP>:3000` on the other devices (Next dev already allows 192.168.*, 10.*, 100.*, *.ts.net origins). The browser opens its websocket to `<same host>:4000`, so both ports must be reachable. Behind HTTPS (e.g. `tailscale serve`) set `NEXT_PUBLIC_WS_URL=wss://host:port` and expose port 4000 too.
+## Deploy (Vercel)
+    vercel deploy --yes --prod
+`vercel.json` skips native install scripts (`better-sqlite3` isn't needed on Vercel — route handlers never import it). `package.json` pins `engines.node` to 26.x. Do NOT push to GitHub without Ethan's approval.
+
 Phone: open the site, Share, Add to Home Screen (PWA manifest included).
 
 ## Layout
-- `src/engine/` pure, seeded, deterministic engine. `apply(state, action) -> {ok,state} | {ok:false,error}`. `actorFor` (who may send an action), `viewFor` (per-player redaction), `autoMove` (timer/fuzz/bots later).
-- `server/` Node http + ws + SQLite: `db.ts` (users/sessions/rooms), `hub.ts` (rooms, authorization, timer, chat; unit-tested without sockets), `index.ts` (transport).
+- `src/engine/` pure, seeded, deterministic engine. `apply(state, action) -> {ok,state} | {ok:false,error}`. `actorFor` (who may send an action), `viewFor` (per-player redaction), `autoMove` (timer/fuzz/bots).
+- `src/app/api/` Next route handlers (HTTP polling transport): `/api/me`, `/api/guest|register|login|logout`, `/api/rooms` (POST create), `/api/rooms/public`, `/api/rooms/mine`, `/api/room/[code]` (GET latest view `?v=&p=`, POST `{t:'action'|'chat'|'start'|'settings'|'join'|'leave'}`).
+- `server/`: `hub.ts` (rooms/authorization/timer/chat/bots, sync, unit-tested), `store.ts` (shared sync store interfaces), `room-service.ts` (serverless transaction: lock → apply → auto-advance → save → view), `backend.ts` + `redis-backend.ts` + `memory-backend.ts` (async auth/room store), `http.ts` (cookie/json helpers), `db.ts` + `index.ts` (legacy SQLite + ws server, local only).
+- `src/lib/api.ts` `useRoom` polls `GET /api/room/[code]` every 700 ms (paused when the tab is hidden) and POSTs messages.
 - `src/components/` Home, Lobby, GameView, Board (SVG), PanZoom (touch pan/pinch).
-- `scripts/autopilot.js` browser-console bot for manual QA.
-- `tests/` vitest. `docs/screenshots/` QA screenshots.
+- `scripts/autopilot.js` browser-console bot for manual QA; `scripts/wsbot.ts` is legacy (ws server).
+- `tests/` vitest. `docs/screenshots/` QA screenshots. `tests/api.test.ts` covers the serverless room-service layer against the in-memory backend.
 
 ## Rules notes
 - Player trades: propose, then each target accepts / declines / counters, then proposer confirms (`proposeTrade`, `respondTrade`, `confirmTrade`, `cancelTrade`). The atomic `playerTrade` is hot-seat only and blocked on the server.
@@ -28,8 +35,7 @@ Phone: open the site, Share, Add to Home Screen (PWA manifest included).
 - Guest identity = cookie. Lose the cookie, lose the seat (accounts don't have this problem).
 
 ## Bots & benchmark
-Lobby/Home: pick 0-3 bots and a level (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator.
+Lobby/Home: pick 0-3 bots and a level (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator. On Vercel bots move during API requests (`hub.advance`), so they progress as clients poll.
     npm run bench                  # 4 matchups x 500 seeded games, writes a table (see docs/bench-results.txt)
     npm run bench -- --games 50    # quick
-QA backdoor for browser testing (edits a live game's hands/phase): start the server with `PIONEERS_DEBUG=1`. Never set it in production.
 Rules docs: `docs/rules/base.md`, `docs/rules/CHECKLIST.md` (regenerate ticks with `node docs/rules/gen-checklist.mjs`).

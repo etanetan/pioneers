@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
-import { Store, User } from './db';
+import type { AuthStore, User } from './store';
 import { BotLevel, BOT_LEVELS, nextBotStep } from '../src/bots';
 
 export interface Settings {
@@ -11,6 +11,8 @@ export interface ChatMsg { name: string; seat: number; text: string; at: number;
 export interface Room {
   code: string; host: number; settings: Settings; status: 'lobby' | 'playing' | 'over';
   seats: Seat[]; chat: ChatMsg[]; state: GameState | null; deadline: number | null; timerKey: string; recorded: boolean; created: number;
+  v?: number; // bumps on every save; polling clients use it to skip unchanged payloads
+  stalls?: number; // consecutive bot no-move count (persisted so serverless requests share it)
 }
 export interface RoomView {
   code: string; settings: Settings; status: Room['status']; hostSeat: number; mySeat: number | null;
@@ -40,11 +42,11 @@ export class Hub {
   rooms = new Map<string, Room>();
   online = new Map<string, Map<number, number>>(); // code -> userId -> connection count
   onChange: (code: string) => void = () => {};
-  constructor(public store: Store, public now: () => number = Date.now) {
+  constructor(public store: AuthStore, public now: () => number = Date.now) {
     for (const j of store.allRooms()) { const r: Room = JSON.parse(j); r.settings.scenario ??= 'base'; this.rooms.set(r.code, r); }
   }
 
-  private save(r: Room) { this.store.saveRoom(r.code, JSON.stringify(r)); this.onChange(r.code); }
+  private save(r: Room) { r.v = (r.v ?? 0) + 1; this.store.saveRoom(r.code, JSON.stringify(r)); this.onChange(r.code); }
   seatOf(r: Room, u: User | null): number | null {
     if (!u) return null; const i = r.seats.findIndex(s => s.userId === u.id); return i < 0 ? null : i;
   }
@@ -128,7 +130,6 @@ export class Hub {
   }
 
   /** One bot action per room (called on a short interval). Bots use the same apply() path as humans; any failure falls back to autoMove. */
-  botStalls = new Map<string, number>();
   botStep(r: Room): boolean {
     if (r.status !== 'playing' || !r.state) return false;
     const levels: Record<number, BotLevel> = {}; r.seats.forEach((s, i) => { if (s.bot) levels[i] = s.bot; });
@@ -137,14 +138,38 @@ export class Hub {
     let step: { player: number; action: Action } | null = null;
     try { step = nextBotStep(st, levels); } catch { step = null; }
     if (step) {
-      if (!this.applyAction(r, step.action)) { this.botStalls.delete(r.code); return true; }
+      if (!this.applyAction(r, step.action)) { r.stalls = 0; return true; }
     }
     // no move / rejected: if a bot is the one we're waiting on, count a stall and eventually force an auto move
     const waiting = st.phase === 'discard' ? Object.keys(st.discards).map(Number) : st.phase === 'setup' || st.phase === 'ports' ? [actorFor(st, { type: 'roll' })] : [st.current];
     if (!waiting.some(p => levels[p] !== undefined)) return false;
-    const n = (this.botStalls.get(r.code) ?? 0) + 1; this.botStalls.set(r.code, n);
-    if (n >= 3) { const a = autoMove(st); if (a && !this.applyAction(r, a)) { this.botStalls.delete(r.code); return true; } }
+    r.stalls = (r.stalls ?? 0) + 1;
+    if (r.stalls >= 3) { const a = autoMove(st); if (a && !this.applyAction(r, a)) { r.stalls = 0; return true; } }
     return false;
+  }
+
+  /**
+   * Serverless auto-advance: expire turn timers and let bots act until the next human decision
+   * or a step/time budget runs out. Called on every API read/write for a room (no setInterval on Vercel).
+   */
+  advance(r: Room, opts: { budgetMs?: number; maxSteps?: number } = {}): number {
+    const budget = opts.budgetMs ?? 1200, maxSteps = opts.maxSteps ?? 80;
+    const t0 = Date.now(); let n = 0;
+    while (n < maxSteps) {
+      if (r.status !== 'playing' || !r.state) break;
+      if (Date.now() - t0 > budget) break;
+      if (r.deadline && this.now() >= r.deadline) {
+        const a = autoMove(r.state);
+        if (!a) break;
+        if (this.applyAction(r, a)) { r.deadline = this.now() + 5000; this.save(r); }
+        n++; continue;
+      }
+      let moved = false;
+      try { moved = this.botStep(r); } catch (e) { console.error('[bots]', e); }
+      if (moved) { n++; continue; }
+      break;
+    }
+    return n;
   }
   tickBots() { for (const r of this.rooms.values()) { try { this.botStep(r); } catch (e) { console.error('[bots]', e); } } }
 

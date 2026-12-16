@@ -1,0 +1,151 @@
+import { Hub, Room } from './hub';
+import type { AuthStore, User } from './store';
+import type { Backend } from './backend';
+
+/** Sync store for one request: Hub mutates rooms in memory; the route persists them back to the Backend afterwards. */
+export class MemStore implements AuthStore {
+  rooms = new Map<string, string>();
+  dirty = false;
+  deleted = false;
+  results: { userId: number; won: boolean }[] = [];
+  constructor(jsons: string[] = []) {
+    for (const j of jsons) { try { const r = JSON.parse(j); if (r?.code) this.rooms.set(r.code, j); } catch { /* skip */ } }
+  }
+  allRooms(): string[] { return [...this.rooms.values()]; }
+  saveRoom(code: string, json: string): void { this.rooms.set(code, json); this.dirty = true; }
+  deleteRoom(code: string): void { this.rooms.delete(code); this.deleted = true; }
+  recordResult(userId: number, won: boolean): void { if (userId > 0) this.results.push({ userId, won }); }
+  createGuest(): User { throw new Error('MemStore: auth not supported'); }
+  register(): User | string { throw new Error('MemStore: auth not supported'); }
+  login(): User | null { throw new Error('MemStore: auth not supported'); }
+  user(): User | null { throw new Error('MemStore: auth not supported'); }
+  newSession(): string { throw new Error('MemStore: auth not supported'); }
+  sessionUser(): User | null { throw new Error('MemStore: auth not supported'); }
+  endSession(): void { throw new Error('MemStore: auth not supported'); }
+}
+
+export const ONLINE_MS = 15000; // a seat counts as online if it polled within this window
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+export interface RoomOpResult { status: number; body: any }
+export type RoomMsg =
+  | { t: 'action'; action: any }
+  | { t: 'chat'; text: string }
+  | { t: 'start' }
+  | { t: 'settings'; settings: any }
+  | { t: 'join' }
+  | { t: 'leave' };
+
+const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name first', chat: 'Join the game to chat', start: 'Sign in or pick a name first', settings: 'Sign in or pick a name first', join: 'Sign in or pick a name first' };
+
+/**
+ * One room request transaction: lock -> load -> apply message -> auto-advance (timers + bots) -> save -> view.
+ * Serverless-safe: no timers, no module state; everything needed to advance the game lives in the room JSON.
+ */
+export async function roomOp(
+  backend: Backend, codeRaw: string, user: User | null, msg: RoomMsg | null,
+  opts: { clientV?: number; clientP?: string; now?: number; budgetMs?: number; maxSteps?: number } = {},
+): Promise<RoomOpResult> {
+  const code = String(codeRaw ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return { status: 400, body: { error: 'Bad game code' } };
+  const now = opts.now ?? Date.now();
+
+  let locked = false;
+  for (let i = 0; i < 40 && !locked; i++) {
+    locked = await backend.acquireLock(code, 5000);
+    if (!locked) await sleep(40);
+  }
+  if (!locked) return { status: 503, body: { error: 'Server busy, try again' } };
+
+  try {
+    const { json, seen } = await backend.getRoomWithSeen(code);
+    if (!json) return { status: 404, body: { error: 'No such game', gone: true } };
+    const mem = new MemStore([json]);
+    const hub = new Hub(mem, () => now);
+    const room: Room | undefined = hub.rooms.get(code);
+    if (!room) return { status: 404, body: { error: 'No such game', gone: true } };
+
+    // Presence: derive online seats from recent poll timestamps, and mark the caller as seen now.
+    const prevSeen = { ...seen };
+    const on = new Map<number, number>();
+    for (const s of room.seats) {
+      if (s.userId <= 0) continue;
+      const t = Math.max(prevSeen[s.userId] ?? 0, user && user.id === s.userId ? now : 0);
+      if (now - t < ONLINE_MS) on.set(s.userId, 1);
+    }
+    hub.online.set(code, on);
+
+    let err: string | null = null;
+    if (msg) {
+      const key: string = msg.t;
+      if (!user && NEEDS_USER[key]) err = NEEDS_USER[key];
+      else {
+        switch (msg.t) {
+          case 'action': err = hub.act(room, user!, msg.action); break;
+          case 'chat': err = hub.chat(room, user!, msg.text); break;
+          case 'start': err = hub.start(room, user!); break;
+          case 'settings': err = hub.setSettings(room, user!, msg.settings); break;
+          case 'join': { const r = hub.join(code, user!); err = typeof r === 'string' ? r : null; break; }
+          case 'leave': hub.leave(room, user!); err = null; break;
+          default: err = 'Unknown message';
+        }
+      }
+    }
+
+    // Auto-advance: bots act and expired turn timers auto-play while clients poll. Budget keeps requests fast.
+    if (!mem.deleted && room.status === 'playing' && room.state) {
+      const hasBots = room.seats.some(s => s.bot);
+      const timerDue = !!room.deadline && now >= room.deadline;
+      if (hasBots || timerDue) hub.advance(room, { budgetMs: opts.budgetMs ?? 1500, maxSteps: opts.maxSteps ?? 80 });
+    }
+
+    if (mem.deleted) {
+      await backend.deleteRoom(code);
+      return { status: 200, body: { gone: true } };
+    }
+    if (mem.dirty) {
+      await backend.saveRoom(code, JSON.stringify(room));
+      for (const r of mem.results) await backend.recordResult(r.userId, r.won);
+    }
+    if (user && (now - (prevSeen[user.id] ?? 0)) >= 4000) await backend.touchSeen(code, user.id, now);
+
+    const pres = room.seats.map(s => (s.bot || on.has(s.userId)) ? '1' : '0').join('');
+    const v = room.v ?? 0;
+    if (!msg && !mem.dirty && opts.clientV === v && opts.clientP === pres) {
+      return { status: 200, body: { v, p: pres, unchanged: true } };
+    }
+    const body: any = { v, p: pres, room: hub.view(room, user) };
+    if (err) body.error = err;
+    return { status: 200, body };
+  } finally {
+    await backend.releaseLock(code).catch(() => {});
+  }
+}
+
+/** Create a room for the user (code is random; retried on the astronomically unlikely collision). */
+export async function createRoomOp(backend: Backend, user: User, input: any): Promise<RoomOpResult> {
+  for (let i = 0; i < 5; i++) {
+    const mem = new MemStore();
+    const hub = new Hub(mem);
+    const room = hub.create(user, input);
+    const existing = await backend.getRoomWithSeen(room.code);
+    if (existing.json) continue;
+    await backend.saveRoom(room.code, JSON.stringify(room));
+    return { status: 200, body: { code: room.code } };
+  }
+  return { status: 500, body: { error: 'Could not allocate a game code' } };
+}
+
+export async function publicRoomsOp(backend: Backend): Promise<RoomOpResult> {
+  const codes = await backend.publicCodes();
+  const jsons = await backend.getRooms(codes);
+  const hub = new Hub(new MemStore(jsons));
+  return { status: 200, body: { rooms: hub.publicList() } };
+}
+
+export async function myRoomsOp(backend: Backend, user: User): Promise<RoomOpResult> {
+  const codes = await backend.mineCodes(user.id);
+  const jsons = await backend.getRooms(codes);
+  const hub = new Hub(new MemStore(jsons));
+  return { status: 200, body: { rooms: hub.mine(user) } };
+}

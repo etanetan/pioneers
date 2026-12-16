@@ -1,23 +1,31 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { api, useMe } from '@/lib/api';
+import { api, useMe, type RoomView } from '@/lib/api';
 import AuthForm from '@/components/Auth';
 
 export default function JoinPage() {
   const { code } = useParams<{ code: string }>();
   const { me, loaded, refresh } = useMe();
   const router = useRouter();
-  const [info, setInfo] = useState<any>(null); const [err, setErr] = useState('');
-  useEffect(() => { api(`/api/rooms/${code}`).then(setInfo); }, [code]);
+  const [room, setRoom] = useState<RoomView | null>(null); const [infoErr, setInfoErr] = useState(''); const [err, setErr] = useState('');
+  useEffect(() => {
+    api<{ room?: RoomView | null; error?: string }>(`/api/room/${code}`).then(r => {
+      if (r.room) setRoom(r.room); else setInfoErr(r.error ?? 'No such game');
+    });
+  }, [code]);
   const join = async () => {
-    const r = await api(`/api/rooms/${code}/join`, {});
+    const r = await api(`/api/room/${code}`, { t: 'join' });
     if (r.error) setErr(r.error); else router.push(`/room/${code}`);
   };
+  const info = room ? {
+    code: room.code, status: room.status, host: room.seats[room.hostSeat]?.name ?? 'Someone',
+    players: room.seats.map(s => s.name), maxPlayers: room.settings.maxPlayers,
+  } : null;
   return (
     <div className="home">
       <div className="hero"><div className="logo">PIONEERS</div></div>
-      {!info ? null : info.error ? <div className="panel"><h2>{info.error}</h2><a href="/">Home</a></div> : (
+      {infoErr ? <div className="panel"><h2>{infoErr}</h2><a href="/">Home</a></div> : !info ? null : (
         <div className="panel">
           <h2>{info.host} invited you</h2>
           <p className="hint">Game {info.code} · {info.players.length}/{info.maxPlayers} players · {info.status}</p>

@@ -1,0 +1,184 @@
+import { describe, it, expect } from 'vitest';
+import { MemoryBackend } from '../server/memory-backend';
+import { createRoomOp, roomOp, publicRoomsOp, myRoomsOp } from '../server/room-service';
+import { autoMove, actorFor, type GameState } from '../src/engine';
+
+// These tests exercise the Vercel API layer (room-service + an async Backend) without Next.js or Redis.
+// The MemoryBackend uses an in-process global store; every test uses its own room code.
+
+async function newUser(backend: MemoryBackend, name: string) {
+  const u = await backend.createGuest(name);
+  const token = await backend.newSession(u);
+  return { u, token };
+}
+async function stateOf(backend: MemoryBackend, code: string): Promise<{ room: any; state: GameState }> {
+  const { json } = await backend.getRoomWithSeen(code);
+  const room = JSON.parse(json!);
+  return { room, state: room.state };
+}
+
+describe('api auth (MemoryBackend)', () => {
+  it('guest, register, login, session, logout, stats', async () => {
+    const b = new MemoryBackend();
+    const g = await b.createGuest('Gus');
+    expect(g.isGuest).toBe(true);
+    const t = await b.newSession(g);
+    expect((await b.sessionUser(t))?.id).toBe(g.id);
+    await b.endSession(t);
+    expect(await b.sessionUser(t)).toBeNull();
+
+    expect(typeof await b.register('al', 'secret1')).toBe('string');
+    expect(typeof await b.register('api_alice', '123')).toBe('string');
+    const u = await b.register('api_alice', 'secret1');
+    expect(typeof u).toBe('object');
+    expect(typeof await b.register('API_ALICE', 'secret1')).toBe('string'); // case-insensitive
+    expect(await b.login('api_alice', 'nope')).toBeNull();
+    expect((await b.login('api_alice', 'secret1'))?.name).toBe('api_alice');
+    expect(await b.login('Gus', 'x')).toBeNull(); // guests cannot log in
+
+    await b.recordResult((u as any).id, true);
+    await b.recordResult(g.id, true); // guest stats are not recorded
+    const fresh = await b.user((u as any).id);
+    expect(fresh).toMatchObject({ games: 1, wins: 1 });
+    expect((await b.user(g.id))?.games).toBe(0);
+  });
+});
+
+describe('api rooms (serverless roomOp)', () => {
+  it('create -> invite join -> lobby listing -> start -> action + hidden hands', async () => {
+    const b = new MemoryBackend();
+    const host = await newUser(b, 'HostA'); const g1 = await newUser(b, 'GuestOne'); const g2 = await newUser(b, 'GuestTwo');
+    const created = await createRoomOp(b, host.u, { maxPlayers: 3, vpTarget: 8, isPublic: true });
+    const code = created.body.code as string;
+    expect(code).toMatch(/^[A-Z0-9]{6}$/);
+    expect((await publicRoomsOp(b)).body.rooms.some((r: any) => r.code === code)).toBe(true);
+
+    // a non-member sees the lobby but no seat
+    const peek = await roomOp(b, code, g1.u, null);
+    expect(peek.body.room.mySeat).toBeNull();
+    expect(peek.body.room.seats.length).toBe(1);
+
+    // a message from a signed-out client is rejected (the route maps this to 401; roomOp reports it in body.error)
+    expect((await roomOp(b, code, null, { t: 'join' } as any)).body.error).toMatch(/Sign in/);
+    expect((await roomOp(b, code, g1.u, { t: 'join' })).body.room.mySeat).toBe(1);
+    expect((await roomOp(b, code, g1.u, { t: 'join' })).body.room.mySeat).toBe(1); // idempotent reconnect
+    expect((await roomOp(b, code, g2.u, { t: 'join' })).body.room.mySeat).toBe(2);
+    expect((await myRoomsOp(b, g1.u)).body.rooms.some((r: any) => r.code === code)).toBe(true);
+    // now full and no longer listed publicly
+    expect((await publicRoomsOp(b)).body.rooms.some((r: any) => r.code === code)).toBe(false);
+
+    // only host may start
+    expect((await roomOp(b, code, g1.u, { t: 'start' })).body.error).toMatch(/host/);
+    const started = await roomOp(b, code, host.u, { t: 'start' });
+    expect(started.body.error).toBeUndefined();
+    expect(started.body.room.status).toBe('playing');
+    expect(started.body.room.game).toBeTruthy();
+
+    // first player is decided by a dice roll; find who acts first and send their setup move
+    const { state } = await stateOf(b, code);
+    const action = autoMove(state)!;
+    const need = actorFor(state, action);
+    const users = [host.u, g1.u, g2.u];
+    const wrong = users.find((_, i) => i !== need)!;
+    expect((await roomOp(b, code, wrong, { t: 'action', action })).body.error).toBe('Not your turn');
+    const ok = await roomOp(b, code, users[need], { t: 'action', action });
+    expect(ok.body.error).toBeUndefined();
+
+    // hidden info: g1's view never contains another player's hand or the rng
+    const view = JSON.stringify(ok.body.room);
+    expect(view).not.toContain('devDeck"'); expect(view).not.toContain('"rng"');
+    const pIdx = ok.body.room.mySeat;
+    expect(ok.body.room.game.players[pIdx].hand).toBeTruthy();
+    for (const p of ok.body.room.game.players) if (p.id !== pIdx) expect(p.hand).toBeUndefined();
+  });
+
+  it('polling: unchanged payloads are skipped, chat bumps version, presence shows online seats', async () => {
+    const b = new MemoryBackend();
+    const host = await newUser(b, 'HostP'); const g1 = await newUser(b, 'GuestP');
+    const code = (await createRoomOp(b, host.u, { maxPlayers: 3 })).body.code;
+    await roomOp(b, code, g1.u, { t: 'join' }); // touches g1's last-seen at the real current time
+    const base = Date.now() + 20_000; // 20s later: g1's last-seen is stale -> offline
+    const first = await roomOp(b, code, host.u, null, { now: base });
+    expect(first.body.room).toBeTruthy();
+    expect(first.body.room.seats[0].online).toBe(true);
+    expect(first.body.room.seats[1].online).toBe(false);
+
+    // same version + same presence -> {unchanged:true} with no room payload
+    const again = await roomOp(b, code, host.u, null, { now: base + 1000, clientV: first.body.v, clientP: first.body.p });
+    expect(again.body).toEqual({ v: first.body.v, p: first.body.p, unchanged: true });
+
+    // g1 polls within the online window -> presence changes, so a full view is returned even though v is unchanged
+    const g1poll = await roomOp(b, code, g1.u, null, { now: base + 5000 });
+    expect(g1poll.body.p).toBe('11');
+    expect(g1poll.body.room.seats[1].online).toBe(true);
+    const stale = await roomOp(b, code, host.u, null, { now: base + 6000, clientV: first.body.v, clientP: first.body.p });
+    expect(stale.body.unchanged).toBeUndefined();
+    expect(stale.body.p).toBe('11');
+
+    // chat is a write: version bumps, message visible
+    const chat = await roomOp(b, code, host.u, { t: 'chat', text: ' hi there ' }, { now: base + 7000 });
+    expect(chat.body.v).toBeGreaterThan(first.body.v);
+    expect(chat.body.room.chat.at(-1).text).toBe('hi there');
+  });
+
+  it('bots advance on polls without any timers; turn timer auto-plays when expired', async () => {
+    const b = new MemoryBackend();
+    const host = await newUser(b, 'HostB');
+    const code = (await createRoomOp(b, host.u, { maxPlayers: 4, bots: 3, botLevel: 'smart' })).body.code;
+    const started = await roomOp(b, code, host.u, { t: 'start' });
+    expect(started.body.room.settings.bots).toBe(3);
+    // Seat 0 is the human; seats 1-3 are bots. Between human moves, bots must play on polls alone
+    // (or in the same request as the human's action) — no setInterval anywhere.
+    let guard = 0, botProgress = false;
+    while (guard++ < 60 && !botProgress) {
+      const { state } = await stateOf(b, code);
+      if (state.phase === 'over') break;
+      const action = autoMove(state)!;
+      const need = actorFor(state, action);
+      const before = state.log.length;
+      if (need === 0) {
+        const r = await roomOp(b, code, host.u, { t: 'action', action });
+        expect(r.body.error).toBeUndefined();
+        const after = (await stateOf(b, code)).state;
+        if (after.log.length > before + 1) botProgress = true; // bots acted after the human move
+      } else {
+        // bot's turn: polling alone must advance the game
+        const r = await roomOp(b, code, host.u, null);
+        expect(r.body.error).toBeUndefined();
+        const after = (await stateOf(b, code)).state;
+        if (after.log.length > before) botProgress = true;
+      }
+    }
+    expect(botProgress).toBe(true);
+
+    // Turn timer expiry (no bots): an expired deadline auto-plays one move via autoMove.
+    const h2 = await newUser(b, 'HostT'); const g1 = await newUser(b, 'GuestT'); const g2 = await newUser(b, 'GuestT2');
+    const code2 = (await createRoomOp(b, h2.u, { maxPlayers: 3, turnTimer: 60 })).body.code;
+    await roomOp(b, code2, g1.u, { t: 'join' }); await roomOp(b, code2, g2.u, { t: 'join' });
+    const t0 = 1_000_000;
+    await roomOp(b, code2, h2.u, { t: 'start' }, { now: t0 });
+    const before = await stateOf(b, code2);
+    expect(before.room.deadline).toBe(t0 + 60_000);
+    // before expiry: nothing happens
+    await roomOp(b, code2, h2.u, null, { now: t0 + 59_000 });
+    expect(JSON.stringify((await stateOf(b, code2)).state.buildings)).toBe(JSON.stringify(before.state.buildings));
+    // after expiry: autoMove is applied and the timer is rescheduled
+    await roomOp(b, code2, h2.u, null, { now: t0 + 61_000 });
+    const after = await stateOf(b, code2);
+    expect(JSON.stringify(after.state.buildings)).not.toBe(JSON.stringify(before.state.buildings));
+    expect(after.room.deadline).toBe(t0 + 61_000 + 60_000);
+  });
+
+  it('leave deletes an empty room; missing room is 404/gone; bad codes are rejected', async () => {
+    const b = new MemoryBackend();
+    const host = await newUser(b, 'HostL');
+    const code = (await createRoomOp(b, host.u, {})).body.code;
+    const left = await roomOp(b, code, host.u, { t: 'leave' });
+    expect(left.body.gone).toBe(true);
+    expect((await roomOp(b, code, host.u, null)).status).toBe(404);
+    expect((await roomOp(b, 'nope', host.u, null)).status).toBe(400);
+    expect((await roomOp(b, code, null, { t: 'chat', text: 'x' })).status).toBe(404);
+    const live = (await createRoomOp(b, host.u, {})).body.code;
+    expect((await roomOp(b, live, null, { t: 'chat', text: 'x' })).body.error).toMatch(/Join/);
+  });
+});

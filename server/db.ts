@@ -1,9 +1,11 @@
 import Database from 'better-sqlite3';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { AuthStore, User } from './store';
 
-export interface User { id: number; name: string; isGuest: boolean; games: number; wins: number }
+export type { User };
 
-export class Store {
+/** Local (SQLite) store. Only imported by the optional local ws server and tests — never by Vercel route handlers. */
+export class Store implements AuthStore {
   db: Database.Database;
   constructor(path: string) {
     this.db = new Database(path);
