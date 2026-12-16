@@ -153,3 +153,16 @@ export async function myRoomsOp(backend: Backend, user: User): Promise<RoomOpRes
   const hub = new Hub(new MemStore(jsons));
   return { status: 200, body: { rooms: hub.mine(user) } };
 }
+
+/** Post-game replay log. Only available once the game is over (before that the log would reveal hidden hands / hidden fog tiles). */
+export async function replayOp(backend: Backend, codeRaw: string): Promise<RoomOpResult> {
+  const code = String(codeRaw ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return { status: 400, body: { error: 'Bad game code' } };
+  const { json } = await backend.getRoomWithSeen(code);
+  if (!json) return { status: 404, body: { error: 'No such game', gone: true } };
+  let room: Room;
+  try { room = JSON.parse(json); } catch { return { status: 404, body: { error: 'No such game', gone: true } }; }
+  if (room.status !== 'over') return { status: 403, body: { error: 'The replay is available once the game is over' } };
+  if (!room.replay) return { status: 404, body: { error: 'No replay was recorded for this game' } };
+  return { status: 200, body: { replay: room.replay, seats: room.seats.map(s => ({ name: s.name, bot: s.bot })), winner: room.state?.winner ?? null } };
+}

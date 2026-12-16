@@ -1,4 +1,5 @@
 import './globals.css';
+import './extras.css';
 import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 export const metadata: Metadata = {

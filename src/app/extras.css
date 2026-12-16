@@ -1,0 +1,11 @@
+/* Replay viewer + animation/sound extras (kept out of globals.css so the UI-polish work doesn't conflict). */
+.replaywrap .modal.win { display: none; }
+.rpbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 60; width: min(560px, calc(100vw - 16px));
+  background: #fdf6e3; border: 2px solid #d9c9a0; border-radius: 14px; padding: 8px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.35); color: #3a2a12; }
+.rpscrub { width: 100%; margin: 0 0 6px; accent-color: #d9732a; height: 24px; }
+.rpbtns { display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.rpb { min-width: 44px; height: 44px; border-radius: 10px; border: 2px solid #d9c9a0; background: #fff; color: #3a2a12; font-size: 16px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; padding: 0 8px; cursor: pointer; }
+.rpplay { background: #d9732a; color: #fff; border-color: #b45a16; }
+.rpcount { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 64px; text-align: center; }
+.rpend { text-align: center; font-weight: 700; margin-top: 6px; }
+@media (max-width: 480px) { .rpb { min-width: 36px; height: 44px; padding: 0 4px; font-size: 15px; } .rpbtns { gap: 3px; flex-wrap: nowrap; } .rpcount { min-width: 46px; font-size: 12px; } .rpbar { padding: 6px 6px; } }

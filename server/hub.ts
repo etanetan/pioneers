@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, CK_LOBBY_SCENARIOS, ckVpTarget, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
+import { Action, GameState, ReplayLog, MAX_REPLAY_ACTIONS, newReplay, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, CK_LOBBY_SCENARIOS, ckVpTarget, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import type { AuthStore, User } from './store';
 import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
 
@@ -16,6 +16,7 @@ export interface Room {
   v?: number; // bumps on every save; polling clients use it to skip unchanged payloads
   stalls?: number; // consecutive bot no-move count (persisted so serverless requests share it)
   botDue?: number | null; // when the next bot action may run (ms epoch, hub clock); null = no bot pending
+  replay?: ReplayLog | null; // seeded action log for the post-game replay viewer (never sent in RoomView; served only when status === 'over')
   botKey?: string; // pending signature of the state the due time was computed for (a new key = a fresh "thinking" pause)
 }
 export interface RoomView {
@@ -162,7 +163,10 @@ export class Hub {
     const BOT_NAMES = ['Ada', 'Bram', 'Cleo', 'Dax', 'Edda'];
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
-    r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true });
+    const names = r.seats.map(s => s.name);
+    const opts = { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true };
+    r.state = newGame(seed, names, opts);
+    r.replay = newReplay(seed, names, opts);
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
   }
 
@@ -175,7 +179,7 @@ export class Hub {
     if (r.status !== 'over') return 'Game is not over yet';
     const humans = r.seats.filter(s => !s.bot);
     if (humans.length > 1) humans.push(humans.shift()!);
-    r.seats = humans; r.state = null; r.status = 'lobby'; r.chat = [];
+    r.seats = humans; r.state = null; r.replay = null; r.status = 'lobby'; r.chat = [];
     r.deadline = null; r.timerKey = ''; r.recorded = false; r.stalls = 0; r.botDue = null; delete r.botKey;
     this.save(r); return null;
   }
@@ -193,6 +197,7 @@ export class Hub {
     const res = apply(r.state!, action);
     if (!res.ok) return res.error;
     r.state = res.state;
+    if (r.replay) { if (r.replay.actions.length < MAX_REPLAY_ACTIONS) r.replay.actions.push(action); else r.replay = null; } // too long: no replay rather than an oversized room
     if (r.state.phase === 'over') this.finish(r);
     this.touchTimer(r); if (!deferSave) this.save(r); return null;
   }

@@ -10,3 +10,4 @@ export * from './view';
 export * from './auto';
 export { CK_BARBARIAN_TRACK, CK_START_COMMODITIES, CK_MAX_WALLS, CK_KNIGHT_LIMITS, CK_CITY_PRODUCTION, CK_DECK_LISTS, CK_CARD_DECK, CK_VP_CARDS, CK_PROGRESS_LIMIT, CK_PROGRESS_NAMES, ckHandLimit, ckBarbarianStrength, ckDefenderStrength, ckTotalDefenderStrength, ckBarbarianAttack, ckPillageOneCity, cardTotal } from './ck';
 export * from './p56';
+export * from './replay';
