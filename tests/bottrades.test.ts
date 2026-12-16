@@ -332,3 +332,31 @@ describe('bots propose player trades: full simulations', () => {
     expect(offers).toBeGreaterThan(0);
   });
 });
+
+describe('bots accept fair offers and never wait on a target that cannot pay', () => {
+  it('BOT-TRADE-EVAL-05 smart bot accepts a fair offer (worth >= 0 for its next build) and still declines one that sets it back', () => {
+    // bot seat 1 can already afford a settlement and has a spare wool: giving that wool for ore is fair (+0.2)
+    let s = blank(2, 5);
+    setHand(s, 0, { ore: 1 }); setHand(s, 1, { brick: 1, lumber: 1, wool: 2, grain: 1 });
+    s = must(s, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 }, to: [1] });
+    expect(tradeWorth(s, 1, { ore: 1 }, { wool: 1 }, COSTS.settlement)).toBeGreaterThanOrEqual(0);
+    expect(decideTrade(s, 1, 'smart', () => 0)).toMatchObject({ type: 'respondTrade', response: 'accept' });
+    // ...but a straight swap that takes the only ore it holds while its settlement still needs every other card is declined
+    const bad = blank(2, 5);
+    setHand(bad, 0, { wool: 1 }); setHand(bad, 1, { brick: 1, lumber: 1, wool: 1, grain: 1, ore: 1 });
+    let sb = must(bad, { type: 'proposeTrade', give: { wool: 1 }, get: { ore: 1 }, to: [1] });
+    expect(tradeWorth(sb, 1, { wool: 1 }, { ore: 1 }, COSTS.settlement)).toBeLessThan(0);
+    expect(decideTrade(sb, 1, 'smart', () => 0)).toMatchObject({ type: 'respondTrade', response: 'reject' });
+  });
+  it('BOT-TRADE-AUTO-01 a bot offer to a human who cannot pay is auto-declined at propose: the bot never waits, it cancels and plays on', () => {
+    let s = botTurnVsHuman();
+    setHand(s, 0, { brick: 1 }); // human has no ore to hand over
+    const lv: Record<number, BotLevel> = { 1: 'smart' };
+    const prop = nextBotStep(s, lv, () => 0)!;
+    expect(prop.action).toMatchObject({ type: 'proposeTrade', give: { brick: 1 }, get: { ore: 1 }, to: [0] });
+    s = must(s, prop.action);
+    expect(s.trade!.responses[0]).toEqual({ kind: 'reject', auto: true });
+    expect(botTradeSeat(s, lv)).toBe(1); // the proposer, not "waiting on a human"
+    expect(nextBotStep(s, lv, () => 0)).toMatchObject({ player: 1, action: { type: 'cancelTrade' } });
+  });
+});

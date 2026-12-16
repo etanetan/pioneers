@@ -361,9 +361,11 @@ export function decideTrade(s: GameState, p: number, level: BotLevel, rnd: Rnd =
   if (!accept) return reject;
   if (level === 'random') return rnd() < 0.5 ? accept : reject;
   if (level === 'greedy') return tradeWorth(s, p, t.give, t.get, null) >= 0 ? accept : reject;
-  if (publicVP(s, t.from) >= s.vpTarget - 2) return reject;
+  if (publicVP(s, t.from) >= s.vpTarget - 2) return reject; // never feed a player about to win
   const g = pickGoal(s, p);
-  return tradeWorth(s, p, t.give, t.get, g?.cost ?? null) >= ACCEPT_WORTH ? accept : reject;
+  // A fair deal (worth >= 0 for the bot's next build — it does not lose ground) is accepted; smart bots
+  // decline only deals that set their own build back (or that feed a near-winner, above).
+  return tradeWorth(s, p, t.give, t.get, g?.cost ?? null) >= 0 ? accept : reject;
 }
 
 /**

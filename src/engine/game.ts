@@ -944,6 +944,13 @@ function step(s: GameState, a: Action): string | null {
       if (!to.length) return 'Pick someone to trade with';
       s.trade = { id: ++s.tradeSeq, from: s.current, to: [...new Set(to)], give: a.give, get: a.get, responses: {} };
       s.log.push(`${name} offers a trade.`);
+      // Auto-decline on the target's behalf when they do not hold the cards the offer asks for: they could
+      // never accept, so the offer should not wait on them (they may still counter with a different swap).
+      for (const i of s.trade.to) {
+        if (hasCards(s, i, a.get)) continue;
+        s.trade.responses[i] = { kind: 'reject', auto: true };
+        s.log.push(`${s.players[i].name} can't afford it and declines.`);
+      }
       return null;
     }
     case 'respondTrade': {
@@ -951,10 +958,18 @@ function step(s: GameState, a: Action): string | null {
       if (!t.to.includes(a.player)) return 'Not offered to you';
       const rp = s.players[a.player];
       if (a.response === 'accept') {
-        if (!hasCards(s, a.player, t.get)) return 'You lack those cards';
+        if (!hasCards(s, a.player, t.get)) {
+          // Stale accept (e.g. the hand changed after the offer): auto-decline instead of erroring.
+          if (!t.responses[a.player]?.auto) {
+            t.responses[a.player] = { kind: 'reject', auto: true };
+            s.log.push(`${rp.name} can't afford it and declines.`);
+          }
+          return null;
+        }
         t.responses[a.player] = { kind: 'accept' };
         s.log.push(`${rp.name} accepts the offer.`);
       } else if (a.response === 'reject') {
+        if (t.responses[a.player]?.auto) return null; // already auto-declined — don't log it twice
         t.responses[a.player] = { kind: 'reject' };
         s.log.push(`${rp.name} declines the offer.`);
       } else {

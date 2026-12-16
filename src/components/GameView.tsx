@@ -469,7 +469,7 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
             return (
               <div key={p} className="resp"><b><span className="dot" style={{ background: s.players[p].color }} />{s.players[p].name}</b>
                 {!r && <span className="hint">thinking…</span>}
-                {r?.kind === 'reject' && <span className="no">declined</span>}
+                {r?.kind === 'reject' && <span className="no">{r.auto ? "declined — can't afford" : 'declined'}</span>}
                 {r?.kind === 'accept' && <><span className="yes">accepted</span><button className="cta sm" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
                 {r?.kind === 'counter' && <><span className="yes">counters — you give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept counter</button></>}
               </div>
@@ -488,7 +488,12 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
     <div className="tradeban incoming" data-testid="trade-incoming">
       <div className="tb-title"><span className="dot" style={{ background: from.color }} />{from.name} offers a trade</div>
       <div className="tb-terms">You get <CardRow h={t.give} small /> <span className="tb-arrow">⇄</span> You give <CardRow h={t.get} small /></div>
-      {r ? <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div> : (<>
+      {r ? (r.kind === 'reject' && r.auto ? (<>
+        <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
+        <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>
+      </>) : (
+        <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div>
+      )) : (<>
         {!can && <div className="tb-need" data-testid="trade-incoming-reason">You need {need.map(k => `${(t.get[k] ?? 0) - hand[k]} more ${RES_NAME[k]}`).join(', ')} to accept.</div>}
         <div className="tb-actions">
           <button className="cta sm" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>Accept</button>

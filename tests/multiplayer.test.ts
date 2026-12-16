@@ -27,11 +27,13 @@ describe('trade flow', () => {
     expect(s.players[1].hand).toMatchObject({ brick: 2, ore: 1 });
     expect(s.trade).toBeNull();
   });
-  it('reject and unaffordable accept are refused; cannot confirm non-accepter', () => {
+  it('targets that cannot pay are auto-declined on propose; cannot confirm non-accepter', () => {
     let s = mainPhase();
     s = must(s, { type: 'proposeTrade', give: { brick: 1 }, get: { ore: 1 } });
-    expect(apply(s, { type: 'respondTrade', player: 2, response: 'accept' }).ok).toBe(false); // C has no ore
-    s = must(s, { type: 'respondTrade', player: 2, response: 'reject' });
+    expect(s.trade!.responses[2]).toEqual({ kind: 'reject', auto: true }); // C has no ore
+    expect(s.trade!.responses[1]).toBeUndefined(); // B has 2 ore: must still answer
+    expect(apply(s, { type: 'respondTrade', player: 2, response: 'accept' }).ok).toBe(true); // stale accept -> auto-decline, no error
+    s = must(s, { type: 'respondTrade', player: 2, response: 'reject' }); // already declined: no-op
     expect(apply(s, { type: 'confirmTrade', with: 2 }).ok).toBe(false);
     expect(apply(s, { type: 'confirmTrade', with: 1 }).ok).toBe(false);
   });

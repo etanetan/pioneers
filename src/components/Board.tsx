@@ -318,8 +318,11 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           );
         }
         if (owner !== null) {
+          // No SVG filter here: a filter on a <g> whose bbox is a straight vertical (or horizontal) line has a
+          // zero-width (zero-height) filter region and vanishes in browsers. Draw the drop shadow as an offset line.
           return (
-            <g key={e.id} data-testid={`edge-${e.id}`} filter="url(#drop)">
+            <g key={e.id} data-testid={`edge-${e.id}`}>
+              <line x1={l.x1} y1={l.y1 + 2.4} x2={l.x2} y2={l.y2 + 2.4} stroke="#0006" strokeWidth={12} strokeLinecap="round" />
               <line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" /><line {...l} stroke={s.players[owner].color} strokeWidth={7.5} strokeLinecap="round" />
             </g>
           );

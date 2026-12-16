@@ -300,3 +300,49 @@ describe('Seafarers: New World turn-order ports and Forgotten Tribe captured por
     for (const r of RESOURCES) expect(tradeRatio(s, 0, r)).toBe(4);
   });
 });
+
+describe('player offers: auto-decline when a target lacks the cards asked for', () => {
+  it('AUTO-DECLINE-01 targets who do not hold the requested cards are declined on propose; targets who can pay are not', () => {
+    const s0 = blank(4); give(s0, 0, { ore: 1 }); give(s0, 1, { wool: 1 }); give(s0, 2, { wool: 1 });
+    const s = must(s0, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } });
+    expect(s.trade!.to).toEqual([1, 2, 3]);
+    expect(s.trade!.responses[1]).toBeUndefined();
+    expect(s.trade!.responses[2]).toBeUndefined();
+    expect(s.trade!.responses[3]).toEqual({ kind: 'reject', auto: true }); // D has no wool
+    expect(s.log.filter(l => l === "D can't afford it and declines.")).toHaveLength(1);
+    expect(must(s, { type: 'respondTrade', player: 1, response: 'accept' }).trade!.responses[1]).toEqual({ kind: 'accept' });
+    // a bot target that cannot pay is auto-declined too
+    const s0b = blank(4); give(s0b, 0, { ore: 1 });
+    const all = must(s0b, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } });
+    expect(all.trade!.responses[1]).toEqual({ kind: 'reject', auto: true });
+  });
+  it('AUTO-DECLINE-02 a target that holds only part of the requested cards is auto-declined too', () => {
+    const s0 = blank(4); give(s0, 0, { ore: 1 }); give(s0, 1, { wool: 1 }); give(s0, 2, { wool: 1 });
+    const s = must(s0, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 2 } });
+    for (const p of [1, 2, 3]) expect(s.trade!.responses[p]).toEqual({ kind: 'reject', auto: true });
+    expect(err(s, { type: 'confirmTrade', with: 1 })).not.toBeNull();
+  });
+  it('AUTO-DECLINE-03 an accept from a player who cannot pay becomes an auto-decline, not an error; rejecting again does not double-log', () => {
+    const s0 = blank(4); give(s0, 0, { ore: 1 }); give(s0, 1, { wool: 1 });
+    let s = must(s0, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 }, to: [2] });
+    expect(s.trade!.responses[2]).toEqual({ kind: 'reject', auto: true });
+    const before = s.log.length;
+    s = must(s, { type: 'respondTrade', player: 2, response: 'accept' }); // stale click: no cards -> auto-decline
+    expect(s.trade!.responses[2]).toEqual({ kind: 'reject', auto: true });
+    expect(s.log.length).toBe(before);
+    s = must(s, { type: 'respondTrade', player: 2, response: 'reject' });
+    expect(s.log.length).toBe(before);
+    expect(err(s, { type: 'confirmTrade', with: 2 })).not.toBeNull();
+  });
+  it('AUTO-DECLINE-04 a player auto-declined can still COUNTER with a different swap; the proposer may confirm it', () => {
+    const s0 = blank(4); give(s0, 0, { ore: 1 }); give(s0, 1, { wool: 1 }); give(s0, 2, { grain: 1 });
+    let s = must(s0, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 }, to: [2] });
+    expect(s.trade!.responses[2]).toEqual({ kind: 'reject', auto: true }); // C has no wool...
+    s = must(s, { type: 'respondTrade', player: 2, response: 'counter', give: { ore: 1 }, get: { grain: 1 } }); // ...but counters: proposer gives ore, gets grain
+    expect(s.trade!.responses[2]!.kind).toBe('counter');
+    s = must(s, { type: 'confirmTrade', with: 2 });
+    expect(s.players[0].hand).toMatchObject({ ore: 0, grain: 1 });
+    expect(s.players[2].hand).toMatchObject({ ore: 1, grain: 0 });
+    expect(s.trade).toBeNull();
+  });
+});

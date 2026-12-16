@@ -60,7 +60,8 @@ export interface CkState {
   /** players owed one progress card of choice (tied top defenders, CN3087 p.11) — cards arrive with the progress-card slice */
   pendingDraws: number[];
 }
-export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; give?: Partial<Cards>; get?: Partial<Cards> }
+/** `auto` = the engine declined for this player because they do not hold the cards the offer asks for. */
+export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; auto?: boolean; give?: Partial<Cards>; get?: Partial<Cards> }
 /** give/get are from the proposer's perspective (proposer gives `give`, receives `get`). */
 export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Cards>; get: Partial<Cards>; responses: Record<number, TradeResponse> }
 export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'over';
