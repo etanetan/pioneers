@@ -4,7 +4,7 @@ import type { AuthStore, User } from './store';
 import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
 
 export interface Settings {
-  ruleset: 'base'; scenario: ScenarioId; maxPlayers: 2 | 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
+  ruleset: 'base'; scenario: ScenarioId; maxPlayers: 2 | 3 | 4 | 5 | 6; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
   /** Cities & Knights (CN3087): base board, 3-4 players, 13 VP. Never combined with 2 players or a Seafarers scenario. */
   ck?: boolean;
 }
@@ -42,26 +42,26 @@ function botTurnKey(s: GameState): string {
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const DEFAULTS: Settings = { ruleset: 'base', scenario: 'base', maxPlayers: 4, vpTarget: 10, bots: 0, botLevel: 'smart', isPublic: false, turnTimer: 0 };
 /** Minimum seats + bots needed to start: 2 for a 2-player room (variant), 3 for 3-4 player rooms. */
-export const minPlayers = (maxPlayers: number): number => (maxPlayers === 2 ? 2 : 3);
+export const minPlayers = (maxPlayers: number): number => (maxPlayers === 2 ? 2 : maxPlayers >= 5 ? 5 : 3);
 
 export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
   const s = { ...base };
   if (input && typeof input === 'object') {
     if (input.scenario === 'base' || (typeof input.scenario === 'string' && (SF_SCENARIOS as string[]).includes(input.scenario))) s.scenario = input.scenario;
-    if (input.maxPlayers === 2 || input.maxPlayers === 3 || input.maxPlayers === 4) s.maxPlayers = input.maxPlayers;
+    if ([2, 3, 4, 5, 6].includes(input.maxPlayers)) s.maxPlayers = input.maxPlayers;
     if (Number.isInteger(input.vpTarget) && input.vpTarget >= 5 && input.vpTarget <= 20) s.vpTarget = input.vpTarget;
     else if (input.maxPlayers === 2 && base.maxPlayers !== 2) s.vpTarget = 15; // 2-player variant default (docs/rules/2p.md)
-    else if ((input.maxPlayers === 3 || input.maxPlayers === 4) && base.maxPlayers === 2 && s.vpTarget === 15) s.vpTarget = 10;
+    else if (input.maxPlayers >= 3 && base.maxPlayers === 2 && s.vpTarget === 15) s.vpTarget = 10;
     if (typeof input.isPublic === 'boolean') s.isPublic = input.isPublic;
     if (Number.isInteger(input.turnTimer) && input.turnTimer >= 0 && input.turnTimer <= 600) s.turnTimer = input.turnTimer;
-    if (Number.isInteger(input.bots) && input.bots >= 0 && input.bots <= 3) s.bots = input.bots;
+    if (Number.isInteger(input.bots) && input.bots >= 0 && input.bots <= 5) s.bots = input.bots;
     if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
     if (typeof input.ck === 'boolean') s.ck = input.ck;
   }
   if (s.maxPlayers === 2 || s.scenario !== 'base') s.ck = false; // C&K: 3-4 players, base board only (docs/rules/ck.md)
   if (s.ck) s.vpTarget = 13; // C&K is played to 13 VP (CN3087 p.10)
   else if (base.ck && s.vpTarget === 13 && !(input && Number.isInteger(input.vpTarget))) s.vpTarget = 10;
-  if (s.maxPlayers === 2) s.scenario = 'base'; // 2-player variant is base game only
+  if (s.maxPlayers === 2 || s.maxPlayers >= 5) s.scenario = 'base'; // 2-player variant and the 5-6 player extension are base-board only (base + Cities & Knights)
   if (s.bots > s.maxPlayers - 1) s.bots = s.maxPlayers - 1;
   return s;
 }
@@ -158,8 +158,8 @@ export class Hub {
   start(r: Room, u: User, seed = randomInt(1, 2 ** 31)): string | null {
     if (r.host !== u.id) return 'Only the host can start';
     if (r.status !== 'lobby') return 'Already started';
-    if (r.seats.length + r.settings.bots < minPlayers(r.settings.maxPlayers)) return r.settings.maxPlayers === 2 ? 'Need 2 players (add a bot?)' : 'Need at least 3 players (add bots?)';
-    const BOT_NAMES = ['Ada', 'Bram', 'Cleo'];
+    if (r.seats.length + r.settings.bots < minPlayers(r.settings.maxPlayers)) return r.settings.maxPlayers === 2 ? 'Need 2 players (add a bot?)' : r.settings.maxPlayers >= 5 ? 'Need at least 5 players for a 5-6 player game (add bots?)' : 'Need at least 3 players (add bots?)';
+    const BOT_NAMES = ['Ada', 'Bram', 'Cleo', 'Dax', 'Edda'];
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
     r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true });

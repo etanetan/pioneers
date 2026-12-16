@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { CK_BARBARIAN_TRACK, CK_COSTS, CK_KNIGHT_LIMITS, CK_MAX_WALLS, CK_PROGRESS_LIMIT, CK_TRACK_COMMODITY, COMMODITIES, RESOURCES, ckBarbarianStrength, ckDefenderStrength, ckFreeCities, ckHandLimit, ckKnightCount, ckMetropolisAt, ckTotalDefenderStrength, knightAt, publicVP } from '@/engine';
+import { SBP_ACTIONS, CK_BARBARIAN_TRACK, CK_COSTS, CK_KNIGHT_LIMITS, CK_MAX_WALLS, CK_PROGRESS_LIMIT, CK_TRACK_COMMODITY, COMMODITIES, RESOURCES, ckBarbarianStrength, ckDefenderStrength, ckFreeCities, ckHandLimit, ckKnightCount, ckMetropolisAt, ckTotalDefenderStrength, knightAt, publicVP } from '@/engine';
 import type { Action, Card as CardKind, ClientState, Commodity, GameState, Improvement, ProgressCard, Resource } from '@/engine';
 import { ckMainActions } from '@/bots/legal';
 import { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TRACK_COLOR, TerrainArt } from './Board';
@@ -85,8 +85,8 @@ export function CkSheet({ s, me, myTurn, act, tab, setTab, onPick, onPlay, sel, 
   s: ClientState; me: number; myTurn: boolean; act: (a: Action) => void; tab: Tab; setTab: (t: Tab) => void; onPick: (p: CkPick) => void; onPlay: (c: ProgressCard) => void; sel: number | null; onClose: () => void;
 }) {
   const ck = s.ck!; const g = s as unknown as GameState; const mine = s.players[me];
-  const live = myTurn && s.phase === 'main';
-  const legal = useMemo(() => (live ? ckMainActions(g, me) : []), [s, live, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = myTurn && (s.phase === 'main' || s.phase === 'sbp');
+  const legal = useMemo(() => (live ? ckMainActions(g, me).filter(a => s.phase !== 'sbp' || SBP_ACTIONS.has(a.type)) : []), [s, live, me]); // eslint-disable-line react-hooks/exhaustive-deps
   const has = (pred: (a: Action) => boolean) => legal.some(pred);
   const hand = mine.hand!, comm = mine.comm!;
   const myK = ck.knights.filter(k => k.owner === me);

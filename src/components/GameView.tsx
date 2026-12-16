@@ -53,6 +53,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const g = s as unknown as GameState; // engine helpers only read board/buildings/roads/sf/phase/bank/robber — all present in the client view
   const sc = s.scenario !== 'base';
   const setup = s.phase === 'setup';
+  const bp = s.phase === 'main' || s.phase === 'sbp'; // phases in which builds are placed (5-6 players: Special Building Phase)
   const portsPhase = s.phase === 'ports';
   const setupP = s.players.length ? setupPlayer(g) : 0;
   const portsP = portsPhase ? portsPlayer(g) : 0;
@@ -76,7 +77,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const roadOk = useMemo(() => !freePlacing ? false : s.board.edges.some(e => setup ? legalSetupRoad(g, e.id) : legalRoad(s, sp, e.id)), [s, freePlacing, setup, sp]);
   const shipOk = useMemo(() => !freePlacing || !sc ? false : s.board.edges.some(e => setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)), [s, freePlacing, setup, sp, sc]);
   const freeKind: 'road' | 'ship' = placeKind === 'ship' && shipOk ? 'ship' : !roadOk && shipOk ? 'ship' : 'road';
-  const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : freeKind) : s.phase === 'roadBuilding' ? freeKind : s.phase === 'main' ? mode : null;
+  const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : freeKind) : s.phase === 'roadBuilding' ? freeKind : bp ? mode : null;
 
   const moveOpts = useMemo(() => myTurn && s.phase === 'main' && sc ? shipMoveOptions(g, sp) : [], [s, myTurn, sp, sc]);
   const movableShips = useMemo(() => new Set(effMode === 'moveShip' ? moveOpts.map(o => o.from) : []), [moveOpts, effMode]);
@@ -85,15 +86,15 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     const out = new Set<number>();
     if (!myTurn) return out;
     if (effMode === 'settlement' && setup) s.board.vertices.forEach(v => legalSetupSettlement(g, sp, v.id) && out.add(v.id));
-    else if (effMode === 'settlement' && s.phase === 'main') s.board.vertices.forEach(v => legalSettlement(s, sp, v.id, true) && out.add(v.id));
-    if (effMode === 'city' && s.phase === 'main') s.board.vertices.forEach(v => s.buildings[v.id]?.owner === sp && s.buildings[v.id]!.kind === 'settlement' && out.add(v.id));
+    else if (effMode === 'settlement' && bp) s.board.vertices.forEach(v => legalSettlement(s, sp, v.id, true) && out.add(v.id));
+    if (effMode === 'city' && bp) s.board.vertices.forEach(v => s.buildings[v.id]?.owner === sp && s.buildings[v.id]!.kind === 'settlement' && out.add(v.id));
     return out;
   }, [s, effMode, setup, sp, myTurn]);
   const edgeSpots = useMemo(() => {
     const out = new Set<number>();
     if (!myTurn || effMode !== 'road') return out;
     if (setup) s.board.edges.forEach(e => legalSetupRoad(g, e.id) && out.add(e.id));
-    else if (s.phase === 'main' || s.phase === 'roadBuilding') s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
+    else if (bp || s.phase === 'roadBuilding') s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
     return out;
   }, [s, effMode, setup, sp, myTurn]);
   const shipSpots = useMemo(() => {
@@ -122,7 +123,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const q0 = ck?.queue[0];
   const iDisplace = !!ck && me !== null && s.phase === 'displace' && ck.displaced?.player === me;
   const iRespondBoard = !!ck && me !== null && s.phase === 'respond' && q0?.player === me && (q0.kind === 'treason' || q0.kind === 'treasonPlace');
-  const ckS = useMemo(() => (ck && myTurn && s.phase === 'main' && ckPick ? ckSpots(g, me!, ckPick) : null), [s, ckPick, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ckS = useMemo(() => (ck && myTurn && bp && ckPick ? ckSpots(g, me!, ckPick) : null), [s, ckPick, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
   const ckForced = useMemo(() => {
     const v = new Set<number>(); let ghost = false;
     if (!ck || me === null) return { v, ghost };
@@ -170,7 +171,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   };
   const onEdge = (e: number) => {
     if (ckPick && ckS?.edge.has(e)) { const r = ckTap(g, me!, ckPick, { e }); if (r.act) act(r.act); setCkPick(r.pick ?? null); return; }
-    act({ type: 'placeRoad', edge: e }); if (s.phase === 'main') setMode(null);
+    act({ type: 'placeRoad', edge: e }); if (bp) setMode(null);
   };
   const onKnight = (v: number) => {
     const k = ck?.knights.find(x => x.vertex === v);
@@ -185,7 +186,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   };
   const onShipSpot = (e: number) => {
     if (effMode === 'moveShip' && selShip !== null) { act({ type: 'moveShip', from: selShip, to: e }); setSelShip(null); setMode(null); return; }
-    act({ type: 'placeShip', edge: e }); if (s.phase === 'main') setMode(null);
+    act({ type: 'placeShip', edge: e }); if (bp) setMode(null);
   };
   const onShipPick = (e: number) => setSelShip(selShip === e ? null : e);
   const onPortSpot = (e: number) => act({ type: 'placePort', edge: e });
@@ -196,7 +197,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
   const myColor = mine?.color ?? '#fff';
   const hand = mine?.hand;
-  const canBuild = myTurn && s.phase === 'main' && !!hand;
+  const canBuild = myTurn && bp && !!hand;
   const iOweDiscard = me !== null && s.phase === 'discard' && !!s.discards[me];
   const iOweGold = me !== null && s.phase === 'gold' && (s.sf.gold[me] ?? 0) > 0 && goldDue(g, me) > 0;
   const goldWaiting = Object.keys(s.sf.gold).map(Number).filter(p => goldDue(g, p) > 0);
@@ -217,6 +218,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (setup) return myTurn
       ? (s.setup.step === 'settlement' ? 'Place your settlement' : sc ? 'Place a road or a ship next to it' : 'Place your road')
       : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? 'settlement' : sc ? 'road or ship' : 'road'}…`;
+    if (s.phase === 'sbp') return myTurn ? 'Special Building Phase — build or skip' : `${nm(s.current)} may build (Special Building Phase)`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
     if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
     if (s.phase === 'gold') return iOweGold ? `🪙 Gold! Pick ${goldDue(g, me!)} resource${goldDue(g, me!) > 1 ? 's' : ''}` : `Waiting for gold picks (${goldWaiting.map(nm).join(', ') || '…'})`;
@@ -237,7 +239,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const stealable = s.players.filter(p => p.id !== s.current && p.handCount > 0);
 
   return (
-    <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined}>
+    <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined}>
       <div className="boardwrap">
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
           onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight}
@@ -259,6 +261,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <div className="topbar">
         <div className="chip">Game <b>{room.code}</b></div>
         <div className="chip">🏆 {s.vpTarget} VP</div>
+        {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
         {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
@@ -361,7 +364,7 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
         const ships = s.sf.ships.filter(o => o === p.id).length;
         const fort = s.sf.pirates?.fortresses.find(f => f.player === p.id); const line = lineStatus(s, p.id);
         return (
-          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color }} data-testid={`player-${p.id}`}>
+          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color, ['--pc' as string]: p.color }} data-testid={`player-${p.id}`}>
             <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
             <div className="pi">
               <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}</div>
@@ -537,7 +540,9 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade,
     <div className="actions">
       {s.phase === 'roll' || s.phase === 'setup'
         ? <button className={'primary' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
-        : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>{warnEnd ? 'End turn ⚔' : 'End turn ▶'}</button>}
+        : s.phase === 'sbp'
+          ? <button className={'primary' + (myTurn ? ' go' : '')} data-testid="sbp-skip" disabled={!myTurn} onClick={() => act({ type: 'endTurn' })}>{myTurn ? 'Skip building ▶' : 'Special building…'}</button>
+          : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>{warnEnd ? 'End turn ⚔' : 'End turn ▶'}</button>}
       <B k="road" label="Road" icon="🛤️" c={COSTS.road} />
       {s.scenario !== 'base' && <B k="ship" label="Ship" icon="⛵" c={COSTS.ship} />}
       <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />

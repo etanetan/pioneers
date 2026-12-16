@@ -93,11 +93,11 @@ describe('setup', () => {
     const n = s.board.vertices[0].neighbors[0];
     expect(apply(s, { type: 'placeSettlement', vertex: n }).ok).toBe(false);
   });
-  it('accepts 2 (base-only variant) and rejects 1 or 5 players', () => {
+  it('accepts 2 (base-only variant) and rejects 1 or 7 players', () => {
     expect(newGame(1, ['A', 'B']).players.length).toBe(2);
     expect(() => newGame(1, ['A'])).toThrow();
     expect(() => newGame(1, ['A', 'B'], { scenario: 'fogIslands' })).toThrow();
-    expect(() => newGame(1, ['A', 'B', 'C', 'D', 'E'])).toThrow();
+    expect(() => newGame(1, ['A', 'B', 'C', 'D', 'E', 'F', 'G'])).toThrow();
   });
 });
 

@@ -7,6 +7,7 @@ import { ckRoadOpen, ckIntrigueTargets, ckInventionHexes, ckPlayableCards } from
 import { CK_COSTS, CK_MAX_LEVEL, CK_TRACKS, CK_TRACK_COMMODITY, ckFreeCities, ckHasCity, ckImproveCost, ckKnightCanAct, ckKnightCount, ckMetropolisAt, knightReach, merchantSpotError, recruitSpots } from '../engine/ckactions';
 import { CK_KNIGHT_LIMITS, CK_MAX_WALLS } from '../engine/ck';
 import { clothPirateAllowed } from '../engine/sf/cloth';
+import { SBP_ACTIONS } from '../engine/p56';
 import { piratesLine } from '../engine/sf/pirates';
 import { WONDER_COST, WONDER_LEVELS, wonderOf, wonderRequirement } from '../engine/sf/wonders';
 
@@ -297,6 +298,10 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
       if (roadCount(s, p) < LIMITS.road) for (const e of s.board.edges) if (legalRoad(s, p, e.id)) out.push({ type: 'placeRoad', edge: e.id });
       if (sea && shipCount(s, p) < LIMITS.ship) for (const e of s.board.edges) if (legalShip(s, p, e.id)) out.push({ type: 'placeShip', edge: e.id });
       return out;
+    }
+    case 'sbp': { // 5-6 players Special Building Phase: build / buy a development card / skip — no trades, no card plays
+      if (p !== s.current) return out;
+      return legalActions({ ...s, phase: 'main' }, p, withMoves).filter(a => SBP_ACTIONS.has(a.type));
     }
     case 'main': {
       if (p !== s.current) return out;

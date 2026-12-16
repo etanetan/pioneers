@@ -13,6 +13,7 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
   switch (s.phase) {
     case 'over': return null;
     case 'ports': return { type: 'placePort', edge: pick(legalPortEdges(s)) };
+    case 'sbp': return { type: 'endTurn' };
     case 'setup': {
       const p = setupPlayer(s);
       if (s.setup.step === 'settlement') {
