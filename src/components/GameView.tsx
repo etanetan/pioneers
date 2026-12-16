@@ -7,6 +7,7 @@ import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boa
 import PanZoom from './PanZoom';
 import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
+import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
@@ -372,7 +373,7 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick }: { s: Cl
   const devKinds = Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
   const kinds = RESOURCES.filter(r => hand[r] > 0).length + devKinds.length;
   return (
-    <div className={'hand' + (kinds >= 7 ? ' tight' : kinds >= 5 ? ' snug' : '')} data-testid="hand">
+    <div className={'hand' + (handDensity(kinds) ? ' ' + handDensity(kinds) : '')} data-testid="hand">
       <div className="gains">{gained.map(g => <span key={g.id} className={'gain ' + (g.n > 0 ? 'plus' : 'minus')}>{g.n > 0 ? '+' : ''}{g.n} {RES_ICON[g.r]}</span>)}</div>
       <div className="handscroll" data-testid="hand-scroll">
         <div className="cards">
@@ -385,7 +386,7 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick }: { s: Cl
               aria-label={canTrade && onTrade ? `Trade ${RES_NAME[r]} — you have ${hand[r]}` : undefined}
               onClick={canTrade && onTrade ? () => onTrade(r) : undefined}
               onKeyDown={canTrade && onTrade ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTrade(r); } } : undefined}>
-              {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ left: i * 10 }}><Card r={r} /></div>)}
+              {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ left: `calc(${i} * var(--off, 10px))` }}><Card r={r} /></div>)}
               <div className="badge-n">{hand[r]}</div>
               {canTrade && onTrade && <span className="trade-hint" aria-hidden="true">⇄</span>}
             </div>
