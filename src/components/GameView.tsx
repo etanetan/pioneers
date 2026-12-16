@@ -495,7 +495,10 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }
               {canTrade && onTrade && <span className="trade-hint" aria-hidden="true">⇄</span>}
             </div>
           ) : null)}
-          {sum(hand) === 0 && <div className="hint">No resource cards yet</div>}
+          {sum(hand) === 0 && <div className="emptyhand" data-testid="hand-empty">
+            <div className="ghosts">{RESOURCES.map(r => <div key={r} className="ghost" aria-hidden="true"><Card r={r} /><i>0</i></div>)}</div>
+            <div className="hint">No resource cards yet</div>
+          </div>}
           {ck && <div className="sep" />}
           {ck && (
             <div className={'dev pcbtn' + (nProg > 0 ? ' click' : '')} data-testid="open-cards" role="button" tabIndex={0} onClick={() => onCards?.()} title={`Progress cards (${nProg}/4)${nVp ? ` · ${nVp} VP card${nVp > 1 ? 's' : ''} played` : ''}`}>

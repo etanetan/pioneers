@@ -451,7 +451,10 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
               <rect x={x - 22} y={y + 9} width={44} height={9} rx={2.5} fill="#9a958b" stroke="#3f3b34" strokeWidth={2} />
               <path d={`M${x - 11},${y + 9} v9 M${x},${y + 9} v9 M${x + 11},${y + 9} v9 M${x - 22},${y + 13.5} h44`} stroke="#3f3b34" strokeWidth={1.1} fill="none" />
             </g>}
-            {bd ? <polygon points={bd.kind === 'settlement' ? settle : city} fill={col} stroke="#fff" strokeWidth={3} strokeLinejoin="round" />
+            {bd ? <><polygon points={bd.kind === 'settlement' ? settle : city} fill={col} stroke="#fff" strokeWidth={3} strokeLinejoin="round" />
+              {bd.kind === 'settlement'
+                ? <><polygon points={`${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 3} y={y + 2} width={6} height={8} rx={1} fill="#000" fillOpacity={0.28} /></>
+                : <><polygon points={`${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 12} y={y - 2} width={5} height={6} rx={1} fill="#000" fillOpacity={0.28} /><rect x={x + 2} y={y - 2} width={5} height={13} rx={1} fill="#000" fillOpacity={0.28} /></>}</>
               : <><circle cx={x} cy={y} r={14} fill="#fff" fillOpacity={0.22} /><polygon points={settle} fill={col} fillOpacity={0.7} stroke="#fff" strokeWidth={2} strokeLinejoin="round" className="pulse" /></>}
             {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x},${y - 26}) scale(1.45) translate(${-x},${-(y - 26)})`}>
               <path d={`M${x - 11},${y - 29} l4,-9 l7,6 l7,-6 l4,9 Z`} fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={2} strokeLinejoin="round" />
