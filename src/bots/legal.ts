@@ -1,8 +1,10 @@
-import { Action, GameState, Hand, RESOURCES, Resource } from '../engine/types';
+import { Action, Cards, GameState, Hand, RESOURCES, Resource } from '../engine/types';
 import {
-  COSTS, LIMITS, anyFreeRoute, count, goldDue, legalPortEdges, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
+  COSTS, LIMITS, anyFreeRoute, cardCount, cardsList, commodityTradeRatio, count, goldDue, legalPortEdges, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
   pirateHexes, pirateVictimsAt, portsPlayer, robberHexes, robberProtected, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
 } from '../engine/game';
+import { CK_COSTS, CK_MAX_LEVEL, CK_TRACKS, CK_TRACK_COMMODITY, ckFreeCities, ckHasCity, ckImproveCost, ckKnightCanAct, ckKnightCount, ckMetropolisAt, knightReach, merchantSpotError, recruitSpots } from '../engine/ckactions';
+import { CK_KNIGHT_LIMITS, CK_MAX_WALLS } from '../engine/ck';
 import { clothPirateAllowed } from '../engine/sf/cloth';
 import { piratesLine } from '../engine/sf/pirates';
 import { WONDER_COST, WONDER_LEVELS, wonderOf, wonderRequirement } from '../engine/sf/wonders';
@@ -16,6 +18,7 @@ export function pendingActors(s: GameState): number[] {
   if (s.phase === 'discard') return Object.keys(s.discards).map(Number);
   if (s.phase === 'gold') return Object.keys(s.sf.gold).map(Number).filter(p => goldDue(s, p) > 0);
   if (s.phase === 'ports') return [portsPlayer(s)];
+  if (s.phase === 'displace') return s.ck?.displaced ? [s.ck.displaced.player] : [];
   if (s.phase === 'setup') return [setupPlayer(s)];
   return [s.current];
 }
@@ -23,11 +26,14 @@ export function pendingActors(s: GameState): number[] {
 /** Evenly-spread default discard (used as the legal-generator's single discard candidate). */
 export function defaultDiscard(s: GameState, p: number): Action {
   let owe = s.discards[p] ?? 0;
-  const hand: Hand = { ...s.players[p].hand };
-  const cards: Partial<Hand> = {};
+  // resources, plus commodities in Cities & Knights (CN3087 p.7): drop from the biggest pile first
+  const kinds = cardsList(s);
+  const have: Record<string, number> = {}; for (const c of kinds) have[c] = cardCount(s, p, c);
+  const cards: Partial<Cards> = {};
   while (owe > 0) {
-    const r = RESOURCES.reduce((best, x) => (hand[x] > hand[best] ? x : best), RESOURCES[0]);
-    hand[r]--; cards[r] = (cards[r] ?? 0) + 1; owe--;
+    const r = kinds.reduce((best, x) => (have[x] > have[best] ? x : best), kinds[0]);
+    if (have[r] <= 0) break;
+    have[r]--; cards[r] = (cards[r] ?? 0) + 1; owe--;
   }
   return { type: 'discard', player: p, cards };
 }
@@ -46,12 +52,7 @@ export function goldPicks(s: GameState, p: number): Action[] {
 }
 
 export function robberVictims(s: GameState, hex: number, p: number): number[] {
-  const v = new Set<number>();
-  for (const x of s.board.hexes[hex].vertices) {
-    const b = s.buildings[x];
-    if (b && b.owner !== p && !robberProtected(s, b.owner) && total(s.players[b.owner].hand) > 0) v.add(b.owner);
-  }
-  return [...v];
+  return robberVictimsAt(s, hex, p); // engine rule: counts resources + commodities in Cities & Knights
 }
 
 /** A Knight may be played as a warship (Pirate Islands) only if the line still has an ordinary ship. */
@@ -118,6 +119,55 @@ export function shipMoves(s: GameState, p: number): Action[] {
   return out;
 }
 
+/** Cities & Knights main-phase options: supply trades (resources + commodities), knights, improvements, walls, merchant. */
+export function ckMainActions(s: GameState, p: number): Action[] {
+  const ck = s.ck; const out: Action[] = []; if (!ck) return out;
+  const me = s.players[p];
+  const cards = cardsList(s);
+  for (const give of cards) {
+    const isComm = !(RESOURCES as string[]).includes(give);
+    const ratio = isComm ? commodityTradeRatio(s, p) : tradeRatio(s, p, give as Resource);
+    if (cardCount(s, p, give) < ratio) continue;
+    for (const get of cards) {
+      if (get === give) continue;
+      const left = (RESOURCES as string[]).includes(get) ? s.bank[get as Resource] : ck.supply[get as 'paper' | 'cloth' | 'coin'];
+      if (left >= 1) out.push({ type: 'bankTrade', give, get });
+    }
+  }
+  const wool1ore1 = me.hand.wool >= 1 && me.hand.ore >= 1;
+  if (wool1ore1 && ckKnightCount(s, p, 1) < CK_KNIGHT_LIMITS[1]) for (const v of recruitSpots(s, p)) out.push({ type: 'recruitKnight', vertex: v });
+  for (const k of ck.knights) {
+    if (k.owner !== p) continue;
+    if (wool1ore1 && k.level < 3 && k.promotedTurn !== s.turn && ckKnightCount(s, p, (k.level + 1) as 2 | 3) < CK_KNIGHT_LIMITS[(k.level + 1) as 2 | 3]
+      && (k.level < 2 || ck.improvements[p].politics >= 3)) out.push({ type: 'promoteKnight', vertex: k.vertex });
+    if (!k.active && me.hand.grain >= CK_COSTS.activate.grain!) out.push({ type: 'activateKnight', vertex: k.vertex });
+    if (!ckKnightCanAct(s, k)) continue;
+    const reach = knightReach(s, p, k.vertex);
+    for (const to of reach.empty) out.push({ type: 'moveKnight', from: k.vertex, to });
+    for (const to of reach.enemy) { const v = ck.knights.find(x => x.vertex === to)!; if (v.level < k.level) out.push({ type: 'displaceKnight', from: k.vertex, to }); }
+    if (ck.robberActive && s.robber >= 0 && s.board.vertices[k.vertex].hexes.includes(s.robber)) {
+      for (const h of robberHexes(s)) {
+        const vs = robberVictimsAt(s, h, p);
+        if (!vs.length) out.push({ type: 'chaseRobber', from: k.vertex, hex: h });
+        else for (const victim of vs) out.push({ type: 'chaseRobber', from: k.vertex, hex: h, victim });
+      }
+    }
+  }
+  if (ckHasCity(s, p)) {
+    for (const track of CK_TRACKS) {
+      const lvl = ck.improvements[p][track];
+      if (lvl >= CK_MAX_LEVEL || me.comm[CK_TRACK_COMMODITY[track]] < ckImproveCost(lvl + 1)) continue;
+      const next = lvl + 1; const mv = ckMetropolisAt(s, track); const holder = mv >= 0 ? s.buildings[mv]!.owner : null;
+      const take = (next === 4 && holder === null) || (next === 5 && (holder === null || (holder !== p && ck.improvements[holder][track] < 5)));
+      if (take && !ckFreeCities(s, p).length) continue;
+      out.push({ type: 'improveCity', track });
+    }
+  }
+  if (me.hand.brick >= 2 && ck.walls[p] < CK_MAX_WALLS) for (let v = 0; v < s.buildings.length; v++) { const b = s.buildings[v]; if (b && b.owner === p && b.kind === 'city' && !b.wall) out.push({ type: 'buildWall', vertex: v }); }
+  if ((ck.merchantPlays[p] ?? 0) > 0) for (const h of s.board.hexes) if (!merchantSpotError(s, p, h.id)) out.push({ type: 'placeMerchant', hex: h.id });
+  return out;
+}
+
 /** Every action `p` may legally send right now (no player-trade proposals; bots bank-trade only). */
 export function legalActions(s: GameState, p: number, withMoves = true): Action[] {
   const out: Action[] = [];
@@ -144,6 +194,11 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
       return out;
     }
     case 'discard': if (s.discards[p]) out.push(defaultDiscard(s, p)); return out;
+    case 'displace': {
+      const d = s.ck?.displaced; if (!d || d.player !== p) return out;
+      for (const to of knightReach(s, p, d.from).empty) out.push({ type: 'moveDisplaced', to });
+      return out;
+    }
     case 'gold': return goldPicks(s, p);
     case 'roll': if (p !== s.current) return out; out.push({ type: 'roll' }, ...devPlays(s, p)); return out;
     case 'robber': return p === s.current ? robberActions(s, p) : out;
@@ -158,11 +213,16 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
       if (roadCount(s, p) < LIMITS.road && afford(me.hand, COSTS.road)) for (const e of s.board.edges) if (legalRoad(s, p, e.id)) out.push({ type: 'placeRoad', edge: e.id });
       if (sea && shipCount(s, p) < LIMITS.ship && afford(me.hand, COSTS.ship)) for (const e of s.board.edges) if (legalShip(s, p, e.id)) out.push({ type: 'placeShip', edge: e.id });
       if (count(s, p, 'settlement') < LIMITS.settlement && afford(me.hand, COSTS.settlement)) for (const v of s.board.vertices) if (legalSettlement(s, p, v.id, true)) out.push({ type: 'placeSettlement', vertex: v.id });
-      if (count(s, p, 'city') < LIMITS.city && afford(me.hand, COSTS.city)) for (const v of s.board.vertices) { const b = s.buildings[v.id]; if (b && b.owner === p && b.kind === 'settlement') out.push({ type: 'buildCity', vertex: v.id }); }
+      if (count(s, p, 'city') < LIMITS.city && afford(me.hand, COSTS.city)) {
+        // C&K: a flipped city (no settlement piece left) must be upgraded before any other settlement (CN3087 p.11)
+        const flipped = s.ck ? s.buildings.map((x, i) => (x && x.owner === p && x.kind === 'settlement' && x.flipped ? i : -1)).filter(i => i >= 0) : [];
+        for (const v of s.board.vertices) { const b = s.buildings[v.id]; if (b && b.owner === p && b.kind === 'settlement' && (!flipped.length || flipped.includes(v.id))) out.push({ type: 'buildCity', vertex: v.id }); }
+      }
       if (s.devDeck.length && afford(me.hand, COSTS.dev)) out.push({ type: 'buyDev' });
       out.push(...devPlays(s, p));
       if (sea && withMoves) out.push(...shipMoves(s, p));
-      for (const give of RESOURCES) {
+      if (s.ck) out.push(...ckMainActions(s, p));
+      else for (const give of RESOURCES) {
         const ratio = tradeRatio(s, p, give);
         if (me.hand[give] < ratio) continue;
         for (const get of RESOURCES) if (get !== give && s.bank[get] >= 1) out.push({ type: 'bankTrade', give, get });

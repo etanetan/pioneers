@@ -2,11 +2,10 @@
 
 Source: official rulebook text extracted from CN3087 (3 rules sheets + 4-page rules/almanac, `docs/rules/src/ck.txt`, pages cited below).
 Citations: `[CN3087 p.N 'Heading']`. Each rule has a checklist ID in `CHECKLIST.md` (CK-001 … CK-052) and a named test in
-`tests/ck.test.ts` (title starts with the ID). **Implemented in slice 1:** setup, turn structure, commodities/production, event die,
-barbarian track/attack, 7 handling; plus the state placeholders (knights, improvements, walls, defender tokens) the rest of the
-expansion plugs into. **Not yet implemented:** knights (recruit/promote/activate/move/displace/chase), city improvements &
-metropolises, city walls building, merchant, progress cards (decks, draws, all 19 cards), Longest Route with knights, Seafarers
-combination, 5-6 players. Cities & Knights stays disabled in the lobby until it is playable end-to-end.
+`tests/ck.test.ts` + `tests/ck2.test.ts` (title starts with the ID). **Implemented in slice 1:** setup, turn structure, commodities/production,
+event die, barbarian track/attack, 7 handling. **Slice 2a (§9):** knights, city improvements + metropolises, city walls, merchant piece,
+Longest Route with knights. **Not yet implemented:** progress cards (decks, draws, all 19 cards, the Merchant card), Seafarers
+combination, 5-6 players, UI. Cities & Knights stays disabled in the lobby until it is playable end-to-end.
 
 ## How a C&K game is started
 
@@ -139,3 +138,64 @@ phase (there is no player decision in between), and sets phase `'main'` = Action
 | City flip on pillage | if no settlement piece left, turn the city on its side | `Building.flipped = true`; counts as a settlement and must be upgraded first |
 | C&K + Seafarers | p.12 combination rules | not implemented (engine only allows `ck` with the base board); `GameOptions.ck` is not exposed in the lobby |
 | 5-6 players | not supported yet | 3-4 players like the base engine |
+
+## 9. Slice 2a — knights, city improvements, metropolises, city walls, merchant  (CK-020 … CK-033, CK-035 … CK-040, CK-048, CK-050)
+
+Engine + tests only (`src/engine/ckactions.ts`, tests in `tests/ck2.test.ts`); C&K stays disabled in the lobby. New actions: `recruitKnight`,
+`promoteKnight`, `activateKnight`, `moveKnight`, `displaceKnight`, `moveDisplaced`, `chaseRobber`, `improveCity`, `buildWall`, `placeMerchant`
+(knights are addressed by their intersection). New phase `'displace'`.
+
+**Knights** [p.9-10]
+- Costs are not in the extracted text (icons): recruit **1 wool + 1 ore**, promote **1 wool + 1 ore**, activate **1 grain** (standard C&K; matches the
+  player aid wording "Recruit / Promote / Activate"). 2 knights of each level per player; recruiting needs a free *basic* piece, otherwise promote first.
+- Recruit: any empty land intersection next to one of your roads (no distance rule, may touch opponents' buildings); never in setup; starts inactive.
+- Promote: replaces the piece with the next level, status unchanged, once per turn per knight (`promotedTurn`); mighty needs Politics level 3.
+- Activate: pay 1 grain, `activatedTurn = turn`. A knight activated this turn cannot move/displace/chase (`activatedTurn === turn`); a knight that acted
+  (now inactive) may be activated again but still cannot act again that turn. Activating an already active knight is rejected.
+- Move: BFS along **your roads** only; pass through your own buildings and knights, never through opponents' buildings/knights; stop on an empty
+  intersection. Knight becomes inactive.
+- Displace: the target is an opponent's knight (active or inactive) reachable along your routes and strictly weaker than your active knight; your knight
+  lies down. **Decision:** the victim chooses where to go, so the reducer enters phase `'displace'` and the victim sends `moveDisplaced` (actor = victim;
+  bots/autoMove pick one). If no empty intersection is reachable along the victim's routes (start = the contested intersection) the knight is removed
+  immediately. Status is unchanged. Opponent knights may also be displaced when inactive (the rules only restrict the attacker).
+- Chase the robber: active knight on a corner of the robber's hex moves the robber to another land hex and steals 1 card like a 7; only after the first
+  barbarian attack (robber active). Knight becomes inactive.
+- Knights block like buildings: no settlement on any knight's intersection, no road built **past** an opponent's knight (own knight counts as connected);
+  they end an opponent's route in `longestRoadLength` (like an opponent's building). Seafarers ships are not part of slice 2a (base board only).
+- Longest Route tile = 2 VP, 5+ roads, recomputed after every knight action (recruit/move/displace). Largest Army never exists (`playKnight`/`buyDev` rejected).
+
+**City improvements** [p.8]
+- Level *n* of a track costs **n** commodities: trade = cloth, politics = coin, science = paper (level 1 = 1 … level 5 = 5; the per-level counts are on the
+  board art, not in the extracted text). One level per action (no skipping), max 5, needs ≥ 1 *city* on the board (a flipped city is a settlement).
+- Level 3 abilities implemented: **Trading House** — commodities trade 2:1 with the supply (`commodityTradeRatio`; best of 2 or the harbor rate);
+  **Fortress** — promote strong → mighty; **Aqueduct** — a player with science ≥ 3 who received **no cards** in the Production phase (not on a 7) takes 1 resource
+  of their choice. Reuses the gold-pick flow (phase `'gold'`, `chooseGold` with 1 card); skipped when the bank has no resource.
+- Metropolis: the first player to reach **level 4** on a track takes that track's metropolis on one of their cities without a metropolis (`vertex` on the
+  action, default the lowest-index free city); a player reaching **level 5** takes it from a holder who is only at level 4 (the holder is then at 4 with no
+  metropolis), or takes it when nobody holds it. A holder at level 5 keeps it. If a metropolis would be taken and you have no free city, the level cannot
+  be bought (p.8). The 2025 text calls level 4 "temporary" and level 5 "permanent" control — implemented as exactly this steal rule. A metropolis is `Building.metropolis`;
+  control = 2 VP each (city 2 + metropolis 2 = 4 VP for that city).
+- Losing your last city keeps your improvements and tracks; `improveCity` is rejected until you have a city again.
+- **Flag (barbarian strength):** p.8 says "each metropolis adds to the barbarians' strength", p.11 says strength = cities "including ones with a metropolis".
+  Slice 1 counts a metropolis city once; kept (the example on p.11 counts each city piece once). One-line change in `ckBarbarianStrength` if the stricter
+  reading (+1 per metropolis) is intended. Metropolis cities can never be pillaged (immune; the tier moves on) — already in slice 1, now tested end to end.
+
+**City walls** [p.8, p.11]
+- 2 brick (standard C&K cost; icon not in text), under one of your own cities (`Building.wall`), one per city, max 3 at a time (`ck.walls[p]` mirrors the flags).
+  Each wall adds 2 to the hand limit on a 7. When a city is pillaged its wall returns to the supply: the engine chooses the pillaged city (the rules let the
+  player choose; engine picks an unwalled, non-metropolis city first so walls survive when possible). Count-only legacy states (walls set without flags) still work.
+
+**Merchant** [p.7, p.12, p.14]
+- State: `ck.merchant = { hex, owner } | null`, `ck.merchantPlays[p]` = Merchant plays owed. `placeMerchant { hex }` consumes one play (the Merchant progress card
+  that grants it comes in slice 2b; the action is unreachable in real games until then). Hex: land (desert allowed — no trade benefit), next to one of your
+  buildings, never a gold field, not the hex you already control it on. Controller: +1 VP and 2:1 for the resource of that hex (`tradeRatio` min with 2;
+  commodities unaffected). A new play by another player moves control.
+
+**Hidden info / plumbing.** `viewFor`: knights, improvements, walls, metropolises, merchant, `displaced` are public; opponents' resources and commodities remain
+counts only (`commCount`). `actorFor` routes `moveDisplaced` to the victim; `pendingActors` returns the victim in phase `'displace'`; `autoMove` handles
+`displace` (random destination) and discards commodities. Bots: `legalActions` (C&K main phase: commodity trades, recruit/promote/activate/move/displace/chase,
+improve, walls, merchant) and `src/bots/ck.ts` (`ckPreMain`: improve → build → chase → defend → walls → convert a big hand); robber victim selection counts
+commodities. Seeded sims: 48 mixed games + random-legal fuzz: 0 illegal, 0 stalls, 0 fallbacks, resources 19×5 + commodities 12×3 conserved.
+
+**Not in 2a:** progress cards (decks, draws, the 19 effects, hand limit), Merchant card (grants `merchantPlays`), CK-011/017/034/041-047/051/052, UI/lobby, 5-6 players,
+Seafarers combination (ships as knight routes), knight reach over ships.

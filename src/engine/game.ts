@@ -1,7 +1,8 @@
 import {
-  Action, Building, Card, Cards, Commodity, COMMODITIES, DevHand, DevType, EVENT_FACES, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
+  Action, Building, Card, Cards, CkState, Commodity, COMMODITIES, DevHand, DevType, EVENT_FACES, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
 } from './types';
 import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRACK, emptyComm, initCk } from './ck';
+import { ckAction, ckAqueductOwed } from './ckactions';
 import { generateBoard } from './board';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
 import { randInt, shuffle } from './rng';
@@ -165,6 +166,7 @@ function initTribe(s: GameState) {
 /** Who must send this action (server uses this to authorize). */
 export function actorFor(s: GameState, a: Action): number {
   if (a.type === 'discard' || a.type === 'respondTrade' || a.type === 'chooseGold') return a.player;
+  if (a.type === 'moveDisplaced' && s.ck?.displaced) return s.ck.displaced.player;
   if (s.phase === 'ports') return portsPlayer(s);
   if (s.phase === 'setup') return setupPlayer(s);
   return s.current;
@@ -207,19 +209,23 @@ export function shipCount(s: GameState, p: number): number { return s.sf.ships.f
 export function publicVP(s: GameState, p: number): number {
   return count(s, p, 'settlement') + 2 * count(s, p, 'city')
     + (s.longestRoad.holder === p ? 2 : 0) + (s.largestArmy.holder === p ? 2 : 0)
-    + (s.sf.bonus[p] ?? 0) + clothVP(s, p) + (s.ck ? s.ck.defenderTokens[p] : 0);
+    + (s.sf.bonus[p] ?? 0) + clothVP(s, p) + (s.ck ? s.ck.defenderTokens[p] + (s.ck.merchant?.owner === p ? 1 : 0)
+      + 2 * s.buildings.filter(b => b && b.owner === p && b.metropolis).length : 0); // C&K: Defender tokens 1 VP, merchant 1 VP, each metropolis 2 VP (CN3087 p.7-8, p.11)
 }
 export function totalVP(s: GameState, p: number): number {
   const pl = s.players[p];
   return publicVP(s, p) + pl.dev.victoryPoint + pl.newDev.victoryPoint;
 }
 
-type Geo = Pick<GameState, 'board' | 'buildings' | 'roads'> & { sf?: SfState };
+type Geo = Pick<GameState, 'board' | 'buildings' | 'roads'> & { sf?: SfState; ck?: CkState | null };
 const shipAt = (s: Geo, e: number) => s.sf?.ships[e] ?? null;
+/** Knight standing on intersection v (CN3087 p.9): knights act like buildings for routes and building sites. */
+const knightOwnerAt = (s: Geo, v: number): number | null => { const k = s.ck?.knights.find(x => x.vertex === v); return k ? k.owner : null; };
 
 export function legalSettlement(s: Geo, p: number, v: number, needRoad: boolean): boolean {
   const vx = s.board.vertices[v];
   if (!vx || s.buildings[v]) return false;
+  if (knightOwnerAt(s, v) !== null) return false; // knights block settlement build sites (CN3087 p.9)
   if (vx.neighbors.some(n => s.buildings[n])) return false;
   if (!vertexLand(s.board, v)) return false;
   const sf = s.sf;
@@ -246,6 +252,9 @@ export function legalRoad(s: Geo, p: number, e: number): boolean {
     const b = s.buildings[v];
     if (b && b.owner === p) return true;
     if (b) return false; // blocked by opponent
+    const ko = knightOwnerAt(s, v);
+    if (ko === p) return true; // your own knight connects like a building
+    if (ko !== null) return false; // you may not build a road past another player's knight (CN3087 p.9)
     return s.board.vertices[v].edges.some(x => s.roads[x] === p);
   });
 }
@@ -324,6 +333,9 @@ export function tradeRatio(s: Geo, p: number, r: Resource): number {
     const coastal = s.buildings.some((b, v) => b && b.owner === p && vertexCoastal(s.board, v));
     if (coastal) for (const pt of s.sf.ports) if (pt.player === p) apply(pt.type);
   }
+  // Merchant (CN3087 p.7): its controller trades the resource of the merchant's hex at 2:1
+  const m = s.ck?.merchant;
+  if (m && m.owner === p && s.board.hexes[m.hex].terrain === r) ratio = Math.min(ratio, 2);
   return ratio;
 }
 
@@ -349,6 +361,9 @@ export function longestRoadLength(s: GameState, p: number): number {
   }
   for (let e = 0; e < ne; e++) if (kind[e]) compEdges[comp[edges[e].a]]++;
   const used = new Uint8Array(ne);
+  // opponents' knights end a route like their buildings do (CN3087 p.9)
+  const foe = new Int8Array(vertices.length).fill(-1);
+  if (s.ck) for (const k of s.ck.knights) if (k.owner !== p) foe[k.vertex] = k.owner;
   let best = 0, bound = 0;
   const dfs = (v: number, len: number, last: number) => {
     if (len > best) best = len;
@@ -361,7 +376,7 @@ export function longestRoadLength(s: GameState, p: number): number {
       const ed = edges[e]; const w = ed.a === v ? ed.b : ed.a;
       used[e] = 1;
       const b = bld[w];
-      if (b && b.owner !== p) { if (len + 1 > best) best = len + 1; }
+      if ((b && b.owner !== p) || foe[w] >= 0) { if (len + 1 > best) best = len + 1; }
       else dfs(w, len + 1, k);
       used[e] = 0;
       if (best >= bound) return;
@@ -376,7 +391,7 @@ export function longestRoadLength(s: GameState, p: number): number {
   return best;
 }
 
-function updateLongestRoad(s: GameState) {
+export function updateLongestRoad(s: GameState) {
   if (!s.sf.longestRouteInPlay) return;
   const lens = s.players.map(p => longestRoadLength(s, p.id));
   const max = Math.max(...lens);
@@ -452,7 +467,8 @@ function checkTradeTerms(give: Partial<Cards>, get: Partial<Cards>, cards: Card[
   return null;
 }
 /** 3:1 generic harbor applies to commodities; 2:1 resource harbors do not (CN3087 p.7). */
-function commodityTradeRatio(s: GameState, p: number): number {
+export function commodityTradeRatio(s: GameState, p: number): number {
+  if ((s.ck?.improvements[p]?.trade ?? 0) >= 3) return 2; // Trading House (trade level 3): commodities trade 2:1 (CN3087 p.8)
   for (const h of s.board.harbors) {
     if (h.type !== 'any') continue;
     const e = s.board.edges[h.edge];
@@ -590,7 +606,7 @@ export function anyFreeRoute(s: GameState, p: number): boolean {
     || (s.scenario !== 'base' && shipCount(s, p) < LIMITS.ship && s.board.edges.some(e => legalShip(s, p, e.id)));
 }
 
-function steal(s: GameState, thief: number, victim: number) {
+export function steal(s: GameState, thief: number, victim: number) {
   const pool: Card[] = [];
   for (const c of cardsList(s)) for (let i = 0; i < cardCount(s, victim, c); i++) pool.push(c);
   const c = pool[randInt(s, pool.length)];
@@ -999,6 +1015,13 @@ function step(s: GameState, a: Action): string | null {
       s.trade = null; s.log.push(`${name} cancels the offer.`);
       return null;
     }
+    case 'recruitKnight': case 'promoteKnight': case 'activateKnight': case 'moveKnight': case 'displaceKnight': case 'moveDisplaced':
+    case 'chaseRobber': case 'improveCity': case 'buildWall': case 'placeMerchant': {
+      const e = ckAction(s, a);
+      if (e) return e;
+      updateLongestRoad(s); checkWin(s);
+      return null;
+    }
     case 'endTurn': {
       s.trade = null;
       if (s.phase !== 'main') return 'Cannot end turn now';
@@ -1043,8 +1066,12 @@ function ckRoll(s: GameState) {
     if (Object.keys(s.discards).length) s.phase = 'discard';
     else s.phase = ck.robberActive ? 'robber' : 'main'; // robber inactive until the first barbarian attack
   } else {
+    const before = s.players.map(p => cardTotal(p.hand, p.comm));
     ckProduce(s, sum);
     s.phase = 'main';
+    // Aqueduct (science level 3, CN3087 p.8): a player who received no cards in the Production phase takes 1 resource of their
+    // choice (not on a 7). Reuses the gold pick: the player chooses the resource in phase 'gold'.
+    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id])) oweGold(s, p.id, 1);
   }
   checkWin(s);
 }

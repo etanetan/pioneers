@@ -5,6 +5,7 @@ import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
 import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
+import { ckPreMain } from './ck';
 import { ACCEPT_WORTH, proposeTradeFor, tradeWorth } from './trade';
 
 export type BotLevel = 'random' | 'greedy' | 'smart';
@@ -327,7 +328,8 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
     switch (s.phase) {
       case 'ports': return choosePort(s, p, legal, level, rnd);
       case 'setup': return chooseSetup(s, p, level, rnd);
-      case 'discard': return chooseDiscard(s, p, smart, rnd);
+      case 'discard': return s.ck ? legal[0] : chooseDiscard(s, p, smart, rnd);
+      case 'displace': return legal[Math.floor(rnd() * legal.length)];
       case 'robber': return level === 'random' ? legal[Math.floor(rnd() * legal.length)] : chooseRobber(s, p, smart, rnd);
       case 'roadBuilding': return roadBuildingPick(s, p, legal, level, rnd);
       case 'roll': {
@@ -339,8 +341,10 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
         if (level === 'random') { const nonRoll = legal.filter(a => a.type !== 'roll'); if (nonRoll.length && rnd() < 0.15) return nonRoll[Math.floor(rnd() * nonRoll.length)]; }
         return { type: 'roll' };
       }
-      case 'main':
+      case 'main': {
+        if (s.ck && level !== 'random') { const a = ckPreMain(s, p, level, legal, rnd); if (a) return a; }
         return level === 'smart' ? smartMain(s, p, legal, rnd) : level === 'greedy' ? greedyMain(s, p, legal, rnd) : randomMain(legal, rnd);
+      }
     }
     return legal[0];
   };

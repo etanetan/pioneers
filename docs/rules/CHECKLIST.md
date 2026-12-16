@@ -305,7 +305,7 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 | SF-057 | [x] | Build your own islands; win at 12 VP | CN3083 p.20 | `SF-057 New World: the game is won at 12 VP (11 is not enough)` (tests/seafarers-newworld.test.ts); `SF-057 New World: every seed builds random islands from the Seafarers hex set (23 land + 19 sea, 3-5 islands of 3-9 hexes that never touch)` (tests/seafarers-newworld.test.ts); `SF-057 New World: bots play the variant to a 12-VP winner with no illegal moves, stalls or fallbacks` (tests/seafarers-newworld.test.ts); `SF-057 New World: random legal play (fuzzer) conserves every resource and gets past the ports phase` (tests/seafarers-newworld.test.ts) |
 | SF-058 | [x] | +1 VP first settlement per unexplored island; ports placed alternately, >=1 edge apart | CN3083 p.20 | `SF-058 New World: the first settlement on each unexplored island gives +1 VP per player; home islands and repeats give nothing` (tests/seafarers-newworld.test.ts); `SF-058 New World: ports are placed alternately in turn order, each a random tile from the 10-port pool, at least one edge from every other port` (tests/seafarers-newworld.test.ts); `SF-058 New World: a port may only go on a free coastal edge away from other ports, and only on the placing player's turn` (tests/seafarers-newworld.test.ts) |
 
-## Cities & Knights (CN3087) — slice 1 implemented (setup, turn phases, commodities, event die, barbarian track/attack)
+## Cities & Knights (CN3087) — slices 1-2a implemented (setup, turn phases, commodities, event die, barbarians, knights, improvements, metropolises, walls, merchant)
 
 A row is ticked only when a test whose title starts with the row ID exists in tests/ck*.test.ts and passed. Rules: see docs/rules/ck.md.
 
@@ -347,42 +347,42 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-020 | [ ] | Knight cost 1 wool + 1 ore (recruit) [cost icons not in extracted text; standard C&K]; basic L1 / strong L2 / mighty L3; 2 of each per player | CN3087 p.9 | TBD |
-| CK-021 | [ ] | Recruit: basic knight on empty intersection connected to your road; no distance rule; starts inactive | CN3087 p.9 | TBD |
-| CK-022 | [ ] | Promote: replace with next level; keeps status; once per turn per knight; mighty needs Politics level 3 (Fortress) | CN3087 p.9 | TBD |
-| CK-023 | [ ] | Activate: pay 1 grain; may not act with a knight activated this turn; can recruit then activate | CN3087 p.9 | TBD |
-| CK-024 | [ ] | Move: active knight along own routes to empty intersection; may pass own pieces, not others; then inactive | CN3087 p.9 | TBD |
-| CK-025 | [ ] | Displace: stronger active knight displaces weaker; victim must move similarly or is removed | CN3087 p.10 | TBD |
-| CK-026 | [ ] | Chase away robber: active knight adjacent to robber activates the robber; then inactive | CN3087 p.10 | TBD |
-| CK-027 | [ ] | Knights block roads and settlement spots and break opponents' routes like buildings | CN3087 p.9 | TBD |
+| CK-020 | [x] | Knight cost 1 wool + 1 ore (recruit) [cost icons not in extracted text; standard C&K]; basic L1 / strong L2 / mighty L3; 2 of each per player | CN3087 p.9 | `CK-020 knight cost: recruit and promote cost 1 wool + 1 ore, activate 1 grain; basic L1 / strong L2 / mighty L3, two of each level per player` (tests/ck2.test.ts) |
+| CK-021 | [x] | Recruit: basic knight on empty intersection connected to your road; no distance rule; starts inactive | CN3087 p.9 | `CK-021 recruit: a basic knight on an empty intersection next to your road; no distance rule; starts inactive; never in setup` (tests/ck2.test.ts) |
+| CK-022 | [x] | Promote: replace with next level; keeps status; once per turn per knight; mighty needs Politics level 3 (Fortress) | CN3087 p.9 | `CK-022 promote: next level, keeps active/inactive status, once per turn per knight; mighty needs Politics level 3 (Fortress)` (tests/ck2.test.ts) |
+| CK-023 | [x] | Activate: pay 1 grain; may not act with a knight activated this turn; can recruit then activate | CN3087 p.9 | `CK-023 activate: pay 1 grain; a knight activated this turn cannot act; recruit then activate is allowed` (tests/ck2.test.ts) |
+| CK-024 | [x] | Move: active knight along own routes to empty intersection; may pass own pieces, not others; then inactive | CN3087 p.9 | `CK-024 move: an active knight moves along your own routes to an empty intersection, may pass your own pieces but not opponents', then becomes inactive` (tests/ck2.test.ts) |
+| CK-025 | [x] | Displace: stronger active knight displaces weaker; victim must move similarly or is removed | CN3087 p.10 | `CK-025 displace: a stronger active knight displaces a weaker one; the victim moves along its own routes or is removed` (tests/ck2.test.ts) |
+| CK-026 | [x] | Chase away robber: active knight adjacent to robber activates the robber; then inactive | CN3087 p.10 | `CK-026 chase away the robber: an active knight adjacent to the robber moves it (with the 7 steal); the knight becomes inactive` (tests/ck2.test.ts) |
+| CK-027 | [x] | Knights block roads and settlement spots and break opponents' routes like buildings | CN3087 p.9 | `CK-027 knights block building sites and roads like buildings: no settlement on them, no road built past an opponent's knight` (tests/ck2.test.ts) |
 
 ### City improvements & metropolises
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-028 | [ ] | Need >=1 city to improve; cost = commodities listed per level (trade=cloth, politics=coin, science=paper); no skipping levels | CN3087 p.8 | TBD |
-| CK-029 | [ ] | Level 3 on a track grants its permanent ability (Trading House, Fortress, Aqueduct, etc.) | CN3087 p.8 | TBD |
-| CK-030 | [ ] | First to reach level 4 gets that metropolis (2 VP) on one of your cities; needs a free city; metropolis city worth 4 VP total | CN3087 p.8 | TBD |
-| CK-031 | [ ] | Level 5 can steal a metropolis from a player at level 4 (must have a city to place it) | CN3087 p.8 | TBD |
-| CK-032 | [ ] | Losing your last city keeps improvements but blocks new ones until a city is built | CN3087 p.8 | TBD |
-| CK-033 | [ ] | Metropolises add to barbarian strength and cannot be pillaged | CN3087 p.8 | TBD |
+| CK-028 | [x] | Need >=1 city to improve; cost = commodities listed per level (trade=cloth, politics=coin, science=paper); no skipping levels | CN3087 p.8 | `CK-028 city improvements: need at least 1 city; level n costs n of the track's commodity (trade = cloth, politics = coin, science = paper); one level at a time, max 5` (tests/ck2.test.ts) |
+| CK-029 | [x] | Level 3 on a track grants its permanent ability (Trading House, Fortress, Aqueduct, etc.) | CN3087 p.8 | `CK-029 level 3 gives the track's permanent ability: Trading House (commodities 2:1), Fortress (mighty knights), Aqueduct (a free resource when production pays nothing)` (tests/ck2.test.ts) |
+| CK-030 | [x] | First to reach level 4 gets that metropolis (2 VP) on one of your cities; needs a free city; metropolis city worth 4 VP total | CN3087 p.8 | `CK-030 metropolis: the first player to reach level 4 on a track takes its metropolis (2 VP) on one of their cities, which is then worth 4 VP; needs a city without a metropolis` (tests/ck2.test.ts) |
+| CK-031 | [x] | Level 5 can steal a metropolis from a player at level 4 (must have a city to place it) | CN3087 p.8 | `CK-031 level 5 steals a metropolis from a player who is only at level 4 (the thief needs a city to place it)` (tests/ck2.test.ts) |
+| CK-032 | [x] | Losing your last city keeps improvements but blocks new ones until a city is built | CN3087 p.8 | `CK-032 losing your last city keeps your improvements but blocks new ones until you have a city again` (tests/ck2.test.ts) |
+| CK-033 | [x] | Metropolises add to barbarian strength and cannot be pillaged | CN3087 p.8 | `CK-033 metropolises add to the barbarians' strength (their city counts) and cannot be pillaged` (tests/ck2.test.ts) |
 | CK-034 | [ ] | Progress card draw on matching event die icon if red die within your track range | CN3087 p.6 | TBD |
 
 ### City walls
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-035 | [ ] | City wall costs 2 brick; one per city, max 3 at a time | CN3087 p.8 | TBD |
-| CK-036 | [ ] | Each wall adds 2 to the hand size before discarding on a 7 | CN3087 p.8 | TBD |
-| CK-037 | [ ] | Wall is removed with its city when pillaged | CN3087 p.11 | TBD |
+| CK-035 | [x] | City wall costs 2 brick; one per city, max 3 at a time | CN3087 p.8 | `CK-035 city wall: costs 2 brick, only under your own city, one per city, at most 3 at a time` (tests/ck2.test.ts) |
+| CK-036 | [x] | Each wall adds 2 to the hand size before discarding on a 7 | CN3087 p.8 | `CK-036 each city wall adds 2 to the hand size before discarding on a 7` (tests/ck2.test.ts) |
+| CK-037 | [x] | Wall is removed with its city when pillaged | CN3087 p.11 | `CK-037 a city wall is removed when its city is pillaged (and is available to build again)` (tests/ck2.test.ts) |
 
 ### Merchant
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-038 | [ ] | Playing a Merchant card takes the merchant piece: place on a land hex next to your building | CN3087 p.7 | TBD |
-| CK-039 | [ ] | Controlling merchant = 1 VP; trade that hex's resource 2:1; a new Merchant card moves control | CN3087 p.14 | TBD |
-| CK-040 | [ ] | Merchant may not be placed on a gold field (with Seafarers) | CN3087 p.12 | TBD |
+| CK-038 | [x] | Playing a Merchant card takes the merchant piece: place on a land hex next to your building | CN3087 p.7 | `CK-038 merchant: playing a Merchant puts the piece on a land hex next to one of your buildings` (tests/ck2.test.ts) |
+| CK-039 | [x] | Controlling merchant = 1 VP; trade that hex's resource 2:1; a new Merchant card moves control | CN3087 p.14 | `CK-039 controlling the merchant is worth 1 VP and trades the hex's resource 2:1; a new Merchant play takes control` (tests/ck2.test.ts) |
+| CK-040 | [x] | Merchant may not be placed on a gold field (with Seafarers) | CN3087 p.12 | `CK-040 the merchant may not stand on a gold field` (tests/ck2.test.ts) |
 
 ### Progress cards
 
@@ -400,9 +400,9 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-048 | [ ] | Longest Route tile (2 VP) uses roads; knights break routes into segments | CN3087 p.9 | TBD |
+| CK-048 | [x] | Longest Route tile (2 VP) uses roads; knights break routes into segments | CN3087 p.9 | `CK-048 Longest Route tile (2 VP) uses roads; an opponent's knight breaks a route into segments, your own knight does not` (tests/ck2.test.ts) |
 | CK-049 | [x] | Defender of Catan VP tokens (1 VP each) from successful defence | CN3087 p.11 | `CK-049 Defender of Catan VP tokens are worth 1 VP each; a tie for top defender awards no token` (tests/ck.test.ts) |
-| CK-050 | [ ] | Largest Army not used | CN3087 p.3 | TBD |
+| CK-050 | [x] | Largest Army not used | CN3087 p.3 | `CK-050 Largest Army is not used: no development cards, no Knight cards, no tile` (tests/ck2.test.ts) |
 
 ### Combining with Seafarers
 
