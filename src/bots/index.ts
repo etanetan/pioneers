@@ -3,7 +3,7 @@ import { COSTS, count, legalRoad, legalSettlement, longestRoadLength, publicVP, 
 import { autoMove } from '../engine/auto';
 import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
-import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
+import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, SPOT_W, TRADE_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
 import { ckPreMain, ckRespondPick, ckAlchemyPick } from './ck';
 import { ckSmartPre } from './cksmart';
@@ -20,6 +20,9 @@ export function botRng(seed: number): Rnd {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+/** Tunables for the base-game smart bot (env BP overrides for benchmarks). */
+export const BP = { setFirst: 3, devAlways: 0, cityFirst: 0, kinds: 0.6, portW: 1, ...(process.env.BP ? JSON.parse(process.env.BP) : {}) };
+
 // ---------- shared geometry helpers (see common.ts) ----------
 
 /** Heuristic spot quality. `smart` adds diversity + port synergy. */
@@ -28,11 +31,11 @@ export function spotValue(s: GameState, p: number, v: number, smart: boolean): n
   if (!smart) return sumP(vp);
   const have = production(s, p);
   let val = 0;
-  for (const r of RESOURCES) val += RES_W[r] * vp[r] * (have[r] === 0 && vp[r] > 0 ? 1.35 : 1);
+  for (const r of RESOURCES) val += SPOT_W[r] * vp[r] * (have[r] === 0 && vp[r] > 0 ? 1.35 : 1);
   const kinds = RESOURCES.filter(r => vp[r] > 0).length;
-  val += kinds * 0.6;
+  val += kinds * BP.kinds;
   for (const h of portsAt(s, v)) {
-    if (h.type === 'any') val += 0.9 + sumP(have) * 0.04;
+    if (h.type === 'any') val += (0.9 + sumP(have) * 0.04) * BP.portW;
     else { const prod = have[h.type] + vp[h.type]; val += prod >= 5 ? 2.6 : prod >= 3 ? 1.4 : 0.3; }
   }
   return val;
@@ -226,12 +229,12 @@ function smartMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action {
 
   // winning / building
   void vp; void target;
-  if (sets.length && count(s, p, 'settlement') < 3) return pickBy(sets, a => spotValue(s, p, a.vertex, true));
+  if (!BP.cityFirst && sets.length && count(s, p, 'settlement') < BP.setFirst) return pickBy(sets, a => spotValue(s, p, a.vertex, true));
   if (cities.length) return pickBy(cities, cityV);
   if (sets.length) return pickBy(sets, a => spotValue(s, p, a.vertex, true));
   const goal = pickGoal(s, p);
   const buy = of('buyDev')[0];
-  if (buy && (goal?.goal === 'dev' || missing(hand, COSTS.city) > 0 && hand.ore + hand.grain + hand.wool >= 3 && (hand.grain >= 1 && hand.ore >= 1))) {
+  if (buy && (BP.devAlways || goal?.goal === 'dev' || missing(hand, COSTS.city) > 0 && hand.ore + hand.grain + hand.wool >= 3 && (hand.grain >= 1 && hand.ore >= 1))) {
     // don't spend ore/grain needed for an imminent city
     const cityClose = count(s, p, 'settlement') > 0 && count(s, p, 'city') < 4 && missing(hand, COSTS.city) <= 1;
     if (!cityClose) return buy;
@@ -402,7 +405,7 @@ function botProposerReply(s: GameState, p: number, level: BotLevel, rnd: Rnd): A
     for (const x of counters) {
       const r = t.responses[x]!;
       // a counter swaps the terms: the proposer now gives r.give and receives r.get (engine `confirmTrade` semantics)
-      const w = tradeWorth(s, p, r.get ?? {}, r.give ?? {}, cost);
+      const w = tradeWorth(s, p, r.get ?? {}, r.give ?? {}, cost, level === 'smart' ? TRADE_W : undefined);
       if (w > bestW) { bestW = w; best = x; }
     }
     const ok = level === 'smart' ? bestW >= ACCEPT_WORTH : level === 'greedy' ? bestW >= 0 : rnd() < 0.5;
