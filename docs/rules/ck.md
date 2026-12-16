@@ -4,8 +4,8 @@ Source: official rulebook text extracted from CN3087 (3 rules sheets + 4-page ru
 Citations: `[CN3087 p.N 'Heading']`. Each rule has a checklist ID in `CHECKLIST.md` (CK-001 … CK-052) and a named test in
 `tests/ck.test.ts` + `tests/ck2.test.ts` (title starts with the ID). **Implemented in slice 1:** setup, turn structure, commodities/production,
 event die, barbarian track/attack, 7 handling. **Slice 2a (§9):** knights, city improvements + metropolises, city walls, merchant piece,
-Longest Route with knights. **Not yet implemented:** progress cards (decks, draws, all 19 cards, the Merchant card), Seafarers
-combination (done: §11), 5-6 players.
+Longest Route with knights. **Slice 2b (§10):** progress cards (25 cards, 3 decks of 18), UI, lobby. **§11:** Seafarers
+combination. **5-6 players:** `docs/rules/p56.md` (own doc). **§12:** rules audit of CN3087 against the engine.
 
 ## How a C&K game is started
 
@@ -13,6 +13,57 @@ combination (done: §11), 5-6 players.
 with the base spiral number setup). `GameState.ck` holds all C&K state (`CkState`), `null` for every other game. `Player.comm` holds
 commodities (`paper`, `cloth`, `coin`); `Player.hand` still holds the 5 resources. Existing base/Seafarers code is untouched unless
 `s.ck` is set.
+
+## 12. Rules audit (2026-12-16) — CN3087 re-read against the engine
+
+Re-read `docs/rules/src/ck.txt` page by page against `src/engine/ck*.ts` and `tests/ck*.test.ts`. Checked and matching: 13 VP on
+your own turn; no dev cards / Largest Army; supply 12 per commodity and 18 in the 5-6 extension; city production chart; 7-discard
+with walls; robber inactive until the first attack; trading rules (2:1 resource ports stay resource-only, 3:1/4:1 accept
+commodities); draw range by track level (1→1-2, 2→1-3, 3→1-4, 4→1-5, 5→1-6, p.8 example "level 2 … 1, 2, or 3"); event die
+resolved before production; barbarian strength = cities incl. metropolis cities, defenders = active knight strength; pillage
+lowest tier(s) (example p.11 pillages both tied players), walls removed, metropolises immune, flipped city when out of
+settlements; defender win: unique top gets 1 VP, tie → each draws a card in turn order; all knights inactive + ship reset after
+an attack; knight limits 2/2/2, costs (recruit/promote 1 wool + 1 ore, activate 1 grain — printed as icons on the player aid),
+recruit next to own road and no distance rule, once-per-turn promote, Fortress for mighty, activated-this-turn cannot act,
+pass own pieces but not opponents', displace strictly stronger, victim re-places along own routes or is removed with status
+unchanged; knights block sites/roads and break routes; metro at level 4, steal at 5, needs a free city, 4 VP; improvements need
+a city, level n = n commodities (trade=cloth, politics=coin, science=paper); level-3 abilities; walls 2 brick, one per city, max
+3, +2 hand limit; merchant +1 VP and 2:1 on its hex resource, not on gold; hand limit 4 progress cards, VP cards face up and
+safe; 54 cards / 18 per deck with the counts of p.13-16; Alchemy only before the roll; played cards to the bottom; Taxation
+needs an active robber; Sabotage rounds down and moves no robber; Wedding "as many as able"; Espionage cannot take VP cards.
+Seafarers combo (p.12) re-read against §11: all bullets covered (ships = roads, pirate waits and enters after the first
+attack, all islands at once, gold = resources only + no merchant, knight along road+ship routes and can end at sea, ship moves
+keep knights connected, Taxation robber-only, Diplomacy road→road / ship→ship, +2 VP).
+
+**Discrepancies found and fixed**
+
+1. **Event die faces (p.6).** The engine rolled uniformly over the four outcomes (`EVENT_FACES`, 1/4 each). The physical die
+   has **3 ship sides and one side per icon** → ship 1/2, each icon 1/6. Added `EVENT_DIE` (6 faces) in `types.ts`; `ckRoll`
+   picks from it. `EVENT_FACES` stays as the list of outcomes. Test `CKAUD-EVENT` (composition + 1200 rolls: ship ≈ 50%, icons ≈ 16.7%).
+   This also changes barbarian attack frequency: the ship now advances on half of all rolls, as on the table.
+2. **Treason (p.16).** The engine always placed an **inactive** knight and only of the **exact** removed strength. The card says
+   "one of your knights of the same strength **or lower** … Your knight's status is set to the same status as the removed
+   knight (active or inactive)" and "if the other player removes a mighty knight, you may place a mighty knight, even if you
+   have not built that level of city improvement". `CkPending.treasonPlace` now carries `active` and `ckRespond` accepts
+   `level?: 1|2|3` (default: the strongest piece allowed that the player still has in supply; a mighty piece needs no
+   Fortress). Tests `CKAUD-TREASON` + updated `CK-046`.
+3. **Knight activated in the Special Building Phase (C&K 5-6 p.3).** `state.turn` advanced at `endTurn`, so the SBP and the
+   following turn shared a counter value; a knight activated during the SBP by the player whose turn came next was blocked
+   as "activated this turn" (and could not be promoted again, `promotedTurn`). In 5-6 games `turn` now advances when the SBP
+   ends (`advanceSbp`); `endTurn` skips the increment for 5-6. Test `P56-CK-04` (tests/p56.test.ts).
+4. **5-6 number tokens (base 5-6 p.2 illustration B).** See `docs/rules/p56.md` — was 2 ×2 / 12 ×2, official 2 ×1 / 12 ×3.
+
+**Ambiguities settled (official/FAQ reading, no code change unless listed above)**
+
+- **Metropolis and barbarian strength:** p.8 says "each metropolis on the board adds to the barbarians' strength"; p.11 says
+  strength = number of cities "including ones with a metropolis". Kept the p.11 reading: a city with a metropolis counts
+  **once** (p.11's own example: "The barbarians' total strength is 5 (5 cities)").
+- **Treason placement:** "following the normal placement rules" = an empty intersection next to one of your roads (distance
+  rule not required, as with recruiting); status copied; level same or lower.
+- **Level 4 "temporary" / level 5 "permanent" metropolis control** → the steal rule in §9 (a level-5 holder keeps it).
+- **Win target with Seafarers:** the 2025 rulebook's only statement is "+2 VP" (p.12); no 13 in that sentence. §11's
+  scenario VP + 2 is kept.
+- **Pillage tier:** every player in the lowest tier that can be pillaged loses one city (p.11 example); see §7.
 
 ## 1. Setup  (CK-001)
 
@@ -136,8 +187,8 @@ phase (there is no player decision in between), and sets phase `'main'` = Action
 | Turn phases | three phases | engine `roll` = Roll Dice + Production (resolved together), `main` = Action phase |
 | Robber | starts beside the track; active after the first attack | `robber = -1`, `ck.robberActive = false` until the first attack puts it on the desert |
 | City flip on pillage | if no settlement piece left, turn the city on its side | `Building.flipped = true`; counts as a settlement and must be upgraded first |
-| C&K + Seafarers | p.12 combination rules | not implemented (engine only allows `ck` with the base board); `GameOptions.ck` is not exposed in the lobby |
-| 5-6 players | not supported yet | 3-4 players like the base engine |
+| C&K + Seafarers | p.12 combination rules | implemented: §11 (`tests/ck-sf.test.ts`) |
+| 5-6 players | not available when written | supported, `docs/rules/p56.md` |
 
 ## 9. Slice 2a — knights, city improvements, metropolises, city walls, merchant  (CK-020 … CK-033, CK-035 … CK-040, CK-048, CK-050)
 

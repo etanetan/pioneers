@@ -289,6 +289,12 @@ console.log(`C&K rows: ${ckDone + ckOpen}, ticked ${ckDone}, unticked ${ckOpen}`
   md += '\n### Combining with Seafarers — extra checks (CKSF-*, tests/ck-sf.test.ts)\n\n' + HEAD + '\n';
   for (const t of sf) { const id = t.title.split(' ')[0]; md += row(id, t.title.slice(id.length + 1), 'CN3087 p.12', t) + '\n'; }
 }
+// rules-audit rows (IDs CKAUD-*, any tests/ck*.test.ts): found by re-reading CN3087 / the C&K 5-6 extension against the engine
+{
+  const au = tests.filter(t => /^tests\/ck.*\.test\.ts$/.test(t.file) && /^CKAUD-[A-Z]+ /.test(t.title));
+  md += '\n### Rules audit — extra checks (CKAUD-*)\n\n' + HEAD + '\n';
+  for (const t of au) { const id = t.title.split(' ')[0]; md += row(id, t.title.slice(id.length + 1), 'CN3087 (see docs/rules/ck.md §12)', t) + '\n'; }
+}
 
 // --- 2-player variant (docs/rules/2p.md): tests/two-player.test.ts, IDs 2P-* ---
 md += '\n## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rules/2p.md)\n\n' + HEAD + '\n';

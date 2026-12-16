@@ -16,6 +16,8 @@ export type DevHand = Record<DevType, number>;
 /** Event die faces (CN3087 p.6): barbarian ship + one icon per city-improvement track. */
 export type EventFace = 'ship' | 'science' | 'trade' | 'politics';
 export const EVENT_FACES: EventFace[] = ['ship', 'science', 'trade', 'politics'];
+/** The physical event die (CN3087 p.6): 3 ship sides + 1 side per improvement icon; ship = 1/2, each icon = 1/6. Rolled by index. */
+export const EVENT_DIE: EventFace[] = ['ship', 'ship', 'ship', 'science', 'trade', 'politics'];
 export type Improvement = 'trade' | 'politics' | 'science';
 
 /** Cities & Knights progress cards (CN3087 p.13-16): 18 per deck, three decks matching the improvement tracks. */
@@ -30,7 +32,7 @@ export type CkPending =
   | { kind: 'harbor'; player: number; from: number; give: Resource }    // Commercial Harbor: `player` gives `from` 1 commodity of their choice for `give`
   | { kind: 'wedding'; player: number; to: number }                     // Wedding: `player` gives `to` 2 cards of their choice
   | { kind: 'treason'; player: number; to: number }                     // Treason: `player` removes one of their knights
-  | { kind: 'treasonPlace'; player: number; level: 1 | 2 | 3 }          // Treason: `player` may place a free inactive knight of that level
+  | { kind: 'treasonPlace'; player: number; level: 1 | 2 | 3; active: boolean } // Treason (CN3087 p.16): `player` may place a free knight of that strength or lower, with the removed knight's status
   | { kind: 'guild'; player: number; target: number }                   // Guild Dues: `player` (having seen target's hand) takes 2 cards
   | { kind: 'spy'; player: number; target: number };                    // Espionage: `player` may take 1 of target's progress cards
 
@@ -282,7 +284,7 @@ export type Action =
   /** play a progress card (CN3087 p.10-16); `args` depends on the card (see ckprogress.ts) */
   | { type: 'playProgress'; card: ProgressCard; args?: ProgressArgs }
   /** answer the first pending decision of phase 'respond' */
-  | { type: 'ckRespond'; deck?: Improvement; comm?: Commodity; cards?: Partial<Cards>; vertex?: number; index?: number; card?: ProgressCard }
+  | { type: 'ckRespond'; level?: 1 | 2 | 3; deck?: Improvement; comm?: Commodity; cards?: Partial<Cards>; vertex?: number; index?: number; card?: ProgressCard }
   | { type: 'endTurn' };
 
 /** Arguments of `playProgress` (only the fields a card needs). */

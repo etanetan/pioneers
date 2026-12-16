@@ -1,5 +1,5 @@
 import {
-  Action, Building, Card, Cards, CkState, Commodity, COMMODITIES, DevHand, DevType, EVENT_FACES, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
+  Action, Building, Card, Cards, CkState, Commodity, COMMODITIES, DevHand, DevType, EVENT_DIE, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
 } from './types';
 import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRACK, CK_PROGRESS_LIMIT, emptyComm, initCk } from './ck';
 import { ckAction, ckAqueductOwed } from './ckactions';
@@ -1098,7 +1098,8 @@ function step(s: GameState, a: Action): string | null {
       if (s.scenario === 'cloth') { clothEndTurn(s); if ((s.phase as string) === 'over') return null; }
       const ender = s.current;
       s.current = (s.current + 1) % s.players.length;
-      s.turn++; s.phase = 'roll'; s.dice = null; s.devPlayedThisTurn = false;
+      if (!isP56(s)) s.turn++; // 5-6 players: the SBP is the last part of this turn (C&K 5-6 p.3), `advanceSbp` bumps the counter when it ends
+      s.phase = 'roll'; s.dice = null; s.devPlayedThisTurn = false;
       s.sf.shipsNew = []; s.sf.shipMoved = false;
       if (isP56(s)) { startSbp(s, ender); return null; } // 5-6 players: Special Building Phase before the next turn
       checkWin(s); // CN3081 p.10: VPs gained on others' turns (e.g. Longest Route) win once it is your turn
@@ -1128,7 +1129,7 @@ function ckRoll(s: GameState) {
   // Alchemy (CN3087 p.13): the player sets the production dice; the event die is still rolled
   const red = ck.alchemy ? ck.alchemy[0] : randInt(s, 6) + 1, yellow = ck.alchemy ? ck.alchemy[1] : randInt(s, 6) + 1;
   ck.alchemy = null;
-  const face = EVENT_FACES[randInt(s, EVENT_FACES.length)];
+  const face = EVENT_DIE[randInt(s, EVENT_DIE.length)];
   s.dice = [red, yellow]; ck.redDie = red; ck.eventDie = face;
   s.log.push(`${name} rolls ${red + yellow} (red ${red}, yellow ${yellow}); event die: ${face}.`);
   // 1. event die first

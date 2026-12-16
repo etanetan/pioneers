@@ -20,8 +20,8 @@ export const P56_TERRAINS: Terrain[] = [
   ...Array(6).fill('lumber'), ...Array(6).fill('wool'), ...Array(6).fill('grain'),
   ...Array(5).fill('brick'), ...Array(5).fill('ore'), 'desert', 'desert',
 ];
-/** 28 number tokens (the 18 base tokens + 10 from the extension). */
-export const P56_NUMBERS = [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12];
+/** 28 number tokens as counted in the official illustration B (docs/rules/src/p56-old.txt p.2): 2 x1, 12 x3, every other value x3. */
+export const P56_NUMBERS = [2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12, 12];
 /** 11 harbors: 6 generic 3:1 + one 2:1 per resource. */
 export const P56_HARBORS: Harbor['type'][] = ['any', 'any', 'any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'grain', 'ore'];
 export const P56_BANK = 24;
@@ -78,6 +78,6 @@ export function advanceSbp(s: GameState) {
   for (const k of Object.keys(me.newDev) as (keyof typeof me.newDev)[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; } // cards bought now may be played on their next turn
   sbp.order.shift();
   if (sbp.order.length) { s.current = sbp.order[0]; s.log.push(`${s.players[s.current].name} may build.`); return; }
-  s.sbp = null; s.current = (sbp.turn + 1) % s.players.length;
+  s.sbp = null; s.current = (sbp.turn + 1) % s.players.length; s.turn++;
   s.phase = 'roll'; s.dice = null; s.devPlayedThisTurn = false;
 }

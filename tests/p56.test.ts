@@ -56,11 +56,14 @@ describe('5-6 player board [docs/rules/p56.md]', () => {
     for (const v of b.vertices) { expect(v.hexes.length).toBeGreaterThanOrEqual(1); expect(v.neighbors.length).toBeGreaterThanOrEqual(2); expect(v.neighbors.length).toBeLessThanOrEqual(3); }
     expect(b.hexes[s.robber].terrain).toBe('desert');
   });
-  it('P56-BOARD-03 28 number tokens (2/12 x2, 3-6/8-11 x3), none on deserts', () => {
+  it('P56-BOARD-03 28 number tokens exactly as in the official illustration B (2 x1, 3-6/8-11 x3, 12 x3), none on deserts', () => {
     const s = newGame(4, names(6));
     const nums = s.board.hexes.filter(h => h.number !== null).map(h => h.number!).sort((a, b) => a - b);
     expect(nums).toEqual([...P56_NUMBERS].sort((a, b) => a - b));
     expect(nums.length).toBe(28);
+    expect(nums.filter(n => n === 2).length).toBe(1);
+    expect(nums.filter(n => n === 12).length).toBe(3);
+    for (const v of [3, 4, 5, 6, 8, 9, 10, 11]) expect(nums.filter(n => n === v).length).toBe(3);
     for (const h of s.board.hexes) if (h.terrain === 'desert') expect(h.number).toBeNull();
   });
   it('P56-BOARD-04 no adjacent 6/8 on 200 seeds', () => {
@@ -259,6 +262,29 @@ describe('5-6 player Cities & Knights [docs/rules/p56.md]', () => {
     expect(s.ck!.knights.length).toBe(1); expect(s.phase).toBe('sbp'); expect(s.current).toBe(p);
     s = must(s, { type: 'buildWall', vertex: city });
     expect(s.buildings[city]!.wall).toBe(true); expect(s.phase).toBe('sbp');
+  });
+  it('P56-CK-04 C&K SBP: a knight may be activated and promoted in the SBP and then acts on its owner\'s next turn; no knight action or chase in the SBP (C&K 5-6 p.3)', () => {
+    let s = setupDone(5, { ck: true });
+    s.phase = 'main'; s.current = 0; s.dice = [2, 3];
+    s = must(s, { type: 'endTurn' }); expect(s.phase).toBe('sbp');
+    const p = s.current; const city = s.buildings.findIndex(b => b?.owner === p && b.kind === 'city');
+    const road = s.board.vertices[city].edges[0]; s.roads[road] = p;
+    const e = s.board.edges[road]; const site = e.a === city ? e.b : e.a;
+    expect(s.buildings[site]).toBeNull();
+    s.ck!.knights.push({ owner: p, vertex: site, level: 1, active: false });
+    setHand(s, p, { grain: 1, wool: 1, ore: 1 });
+    s = must(s, { type: 'activateKnight', vertex: site });
+    expect(s.ck!.knights[0].active).toBe(true);
+    s = must(s, { type: 'promoteKnight', vertex: site });
+    expect(s.ck!.knights[0]).toMatchObject({ level: 2, active: true });
+    // knight actions (move / displace / chase) are refused even for an active knight
+    for (const a of [{ type: 'moveKnight', from: site, to: city }, { type: 'chaseRobber', from: site, hex: 0 }] as Action[]) expect(err(s, a), a.type).toMatch(/Special Building/);
+    // finish the whole SBP; the owner's next turn rolls, then the knight (activated during the SBP) may act
+    while (s.phase === 'sbp') s = must(s, { type: 'endTurn' });
+    expect(s.phase).toBe('roll'); expect(s.current).toBe(1);
+    const k = s.ck!.knights[0]; expect(k.active).toBe(true);
+    // the activation was recorded in the turn that just ended, so the knight is not blocked ("activated this turn") when its owner's turn comes
+    expect(k.activatedTurn).toBeDefined(); expect(k.activatedTurn).toBeLessThan(s.turn);
   });
 });
 

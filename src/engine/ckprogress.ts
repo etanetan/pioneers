@@ -66,6 +66,11 @@ function moveCards(s: GameState, from: number, to: number, cards: Partial<Cards>
 }
 const validCards = (s: GameState, h: Partial<Cards>) => Object.entries(h).every(([k, v]) => (cardsList(s) as string[]).includes(k) && Number.isInteger(v) && (v as number) >= 0);
 
+/** Treason (CN3087 p.16): knight strengths (<= the removed knight's) that `p` still has a piece for; a mighty piece needs no Fortress. */
+function treasonLevels(s: GameState, p: number, max: 1 | 2 | 3): (1 | 2 | 3)[] {
+  return ([1, 2, 3] as const).filter(l => l <= max && ckKnightCount(s, p, l) < CK_KNIGHT_LIMITS[l]);
+}
+
 /** Is the knight's piece-limit and politics requirement met to promote it (free of charge)? */
 function promoteError(s: GameState, p: number, k: Knight): string | null {
   const ck = s.ck!;
@@ -348,13 +353,15 @@ export function ckRespond(s: GameState, a: Extract<Action, { type: 'ckRespond' }
       ck.knights = ck.knights.filter(x => x !== k);
       s.log.push(`${who.name} loses a knight to treason.`);
       ck.queue.shift();
-      if (ckKnightCount(s, q.to, k.level) < CK_KNIGHT_LIMITS[k.level] && recruitSpots(s, q.to).length) ck.queue.unshift({ kind: 'treasonPlace', player: q.to, level: k.level });
+      if (treasonLevels(s, q.to, k.level).length && recruitSpots(s, q.to).length) ck.queue.unshift({ kind: 'treasonPlace', player: q.to, level: k.level, active: k.active });
       return null;
     }
     case 'treasonPlace': {
       if (a.vertex === undefined || a.vertex < 0) { ck.queue.shift(); return null; }
       if (!recruitSpots(s, q.player).includes(a.vertex)) return 'A knight must stand on an empty intersection next to your road';
-      ck.knights.push({ owner: q.player, vertex: a.vertex, level: q.level, active: false });
+      const lvl = a.level ?? (treasonLevels(s, q.player, q.level).pop() as 1 | 2 | 3); // default: the strongest piece allowed
+      if (!treasonLevels(s, q.player, q.level).includes(lvl)) return 'No such knight piece left, or stronger than the removed knight';
+      ck.knights.push({ owner: q.player, vertex: a.vertex, level: lvl, active: q.active });
       s.log.push(`${who.name} places a deserter knight.`);
       ck.queue.shift(); return null;
     }
