@@ -79,7 +79,7 @@ export function ckPickText(pick: CkPick): string {
     case 'recruit': return 'Tap a glowing spot for the knight';
     case 'move': return 'Tap where the knight should go';
     case 'displace': return 'Tap the weaker knight';
-    case 'chase': return 'Tap a hex for the robber (or a sea hex for the pirate)';
+    case 'chase': return 'Tap a hex: robber (land) or pirate (sea)';
     case 'wall': return 'Tap a city to wall it';
     case 'metropolis': return `Tap the city for the ${pick.track} metropolis`;
     case 'card':

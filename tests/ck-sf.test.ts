@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   apply, newGame, GameState, Action, Resource, Commodity, EventFace, EVENT_FACES, EVENT_DIE, Hand, CommHand, ScenarioId,
   autoMove, viewFor, legalShip, legalRoad, shipMoveOptions, longestRoadLength, ckBarbarianStrength, ckTotalDefenderStrength,
-  ckBarbarianAttack, knightReach, merchantSpotError, vertexLand, edgeSea, edgeLand, randInt, pirateHexes, CK_LOBBY_SCENARIOS, ckVpTarget, SCENARIOS,
+  ckBarbarianAttack, knightReach, merchantSpotError, vertexLand, edgeSea, edgeLand, randInt, pirateHexes, CK_LOBBY_SCENARIOS, ckVpTarget, SCENARIOS, robberVictimsAt,
 } from '../src/engine';
 import { legalActions, pendingActors, botRng, BotLevel } from '../src/bots';
 import { playGame } from '../src/bots/sim';
@@ -420,4 +420,20 @@ describe('Cities & Knights + Seafarers: extras (CKSF)', () => {
     for (const t of ['recruitKnight', 'moveKnight', 'placeShip', 'improveCity'] as const) expect(seen.has(t)).toBe(true);
     expect(seaMoves).toBeGreaterThan(0); // knights really do end on sea intersections
   }, 300_000);
+});
+
+describe('CKSF client view: robber victims (regression: redacted view crash)', () => {
+  it('robberVictimsAt works on a redacted ClientState (non-viewer seats only carry commCount/handCount)', () => {
+    const s = combo('newShores', 11, 3);
+    const h = s.board.hexes.find(x => x.terrain !== 'sea' && x.vertices.filter(v => vertexLand(s.board, v)).length >= 2)!;
+    const [va, vb] = h.vertices.filter(v => vertexLand(s.board, v));
+    bld(s, 0, va, 'settlement'); bld(s, 1, vb, 'settlement');
+    setHand(s, 0, { brick: 2 }, { paper: 1 }); setHand(s, 1, { brick: 3 }, { coin: 2 });
+    s.robber = h.id; s.ck!.robberActive = true;
+    const view = viewFor(s, 0) as unknown as S;
+    expect(view.players[1].comm).toBeUndefined(); // hidden from the viewer
+    expect(() => robberVictimsAt(view, h.id, 0)).not.toThrow();
+    expect(robberVictimsAt(view, h.id, 0)).toEqual([1]);
+    expect(robberVictimsAt(view, h.id, 1)).toEqual([0]);
+  });
 });

@@ -111,13 +111,13 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   if (s.phase === 'setup') {
     if (!o.myTurn) return 'Wait for your turn to place';
     if (s.setup.step === 'settlement') return sc === 'pirates' ? 'Tap a glowing spot on the main island' : sc === 'cloth' ? 'Tap a glowing spot (not on the village islands)' : 'Tap a glowing spot';
-    return o.sc ? 'Tap a glowing road/ship spot — use the Road/Ship toggle to choose a ship' : 'Tap a glowing road spot';
+    return o.sc ? 'Tap a glowing road/ship spot — pick Road or Ship above' : 'Tap a glowing road spot';
   }
   if (s.phase === 'gold') return o.iOweGold ? 'Choose any resources from the bank' : 'Waiting for others to choose';
   if (s.phase === 'discard') return o.iOweDiscard ? 'Pick cards to discard, then confirm' : 'Waiting for discards';
   if (s.phase === 'robber') return o.myTurn ? (sc === 'pirates' ? 'Choose who to steal from' : s.sf.pirateInPlay ? 'Tap a land hex (robber) or a sea hex (pirate)' : 'Tap a glowing hex') : 'Waiting for the robber';
   if (s.phase === 'roadBuilding') return o.myTurn ? 'Tap glowing spots for your free pieces' : 'Waiting';
-  if (s.phase === 'sbp') return o.myTurn ? 'Special Building Phase: build a road, settlement, city or buy a dev card — no trading — or skip' : 'Special Building Phase — only the builder acts';
+  if (s.phase === 'sbp') return o.myTurn ? 'Special Building: build or buy a dev card — no trades' : 'Special Building Phase — only the builder acts';
   if (s.phase === 'roll') return o.myTurn ? (s.ck ? 'Roll the dice (Alchemy can be played first)' : sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : 'Roll the dice (you may also play a Knight first)') : 'Waiting for the roll';
   if (!o.myTurn) return 'Watch the log — trade offers appear here';
   if (o.mode === 'moveShip') return o.selShip === null ? 'Tap one of your glowing ships' : 'Tap a destination for the ship';
