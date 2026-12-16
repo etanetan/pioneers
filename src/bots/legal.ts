@@ -241,6 +241,14 @@ export function ckMainActions(s: GameState, p: number): Action[] {
         else for (const victim of vs) out.push({ type: 'chaseRobber', from: k.vertex, hex: h, victim });
       }
     }
+    if (s.sf.pirateInPlay && s.sf.pirate !== null && s.board.vertices[k.vertex].hexes.includes(s.sf.pirate)) { // Seafarers combo: chase the pirate
+      for (const h of pirateHexes(s)) {
+        if (h === null) continue;
+        const vs = pirateVictimsAt(s, h, p, false);
+        if (!vs.length) out.push({ type: 'chasePirate', from: k.vertex, hex: h });
+        else for (const victim of vs) out.push({ type: 'chasePirate', from: k.vertex, hex: h, victim });
+      }
+    }
   }
   if (ckHasCity(s, p)) {
     for (const track of CK_TRACKS) {
@@ -294,8 +302,9 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
     case 'robber': return p === s.current ? robberActions(s, p) : out;
     case 'roadBuilding': {
       if (p !== s.current) return out;
-      if (roadCount(s, p) < LIMITS.road) for (const e of s.board.edges) if (legalRoad(s, p, e.id)) out.push({ type: 'placeRoad', edge: e.id });
-      if (sea && shipCount(s, p) < LIMITS.ship) for (const e of s.board.edges) if (legalShip(s, p, e.id)) out.push({ type: 'placeShip', edge: e.id });
+      const only = s.ck?.freeOnly ?? null; // Diplomacy: a removed road is replaced by a road only, a removed ship by a ship only
+      if (only !== 'ship' && roadCount(s, p) < LIMITS.road) for (const e of s.board.edges) if (legalRoad(s, p, e.id)) out.push({ type: 'placeRoad', edge: e.id });
+      if (only !== 'road' && sea && shipCount(s, p) < LIMITS.ship) for (const e of s.board.edges) if (legalShip(s, p, e.id)) out.push({ type: 'placeShip', edge: e.id });
       return out;
     }
     case 'main': {

@@ -3,7 +3,7 @@
  * plus the card texts shown in the progress-card hand. Kept separate so the logic is unit-tested.
  */
 import type { Action, GameState, Improvement, ProgressCard } from '../engine';
-import { ckInventionHexes, ckIntrigueTargets, ckRoadOpen, knightAt, knightReach, merchantSpotError, recruitSpots, robberHexes } from '../engine';
+import { ckInventionHexes, ckIntrigueTargets, ckRoadOpen, knightAt, knightReach, merchantSpotError, pirateHexes, recruitSpots, robberHexes } from '../engine';
 
 /** A board pick the player is in the middle of (the C&K sheet closes while it is active). */
 export type CkPick =
@@ -24,7 +24,14 @@ export function ckSpots(g: GameState, me: number, pick: CkPick | null): CkSpots 
     case 'recruit': recruitSpots(g, me).forEach(v => o.vertex.add(v)); o.ghostKnight = true; break;
     case 'move': knightReach(g, me, pick.from).empty.forEach(v => o.vertex.add(v)); o.ghostKnight = true; break;
     case 'displace': knightReach(g, me, pick.from).enemy.forEach(v => { const t = knightAt(g, v), k = knightAt(g, pick.from); if (t && k && t.level < k.level) o.vertex.add(v); }); break;
-    case 'chase': robberHexes(g).forEach(h => o.hex.add(h)); break;
+    case 'chase': {
+      // robber: hexes the robber may go to; combo: a knight touching the pirate may also send it to another sea hex (CN3087 p.12)
+      const touchesPirate = !!g.sf?.pirateInPlay && g.sf.pirate !== null && g.board.vertices[pick.from].hexes.includes(g.sf.pirate);
+      const touchesRobber = g.robber >= 0 && g.board.vertices[pick.from].hexes.includes(g.robber);
+      if (!touchesPirate || touchesRobber) robberHexes(g).forEach(h => o.hex.add(h));
+      if (touchesPirate) pirateHexes(g).forEach(h => { if (h !== null) o.hex.add(h); });
+      break;
+    }
     case 'wall': own('city', true); break;
     case 'metropolis': g.buildings.forEach((b, v) => { if (b && b.owner === me && b.kind === 'city' && !b.metropolis) o.vertex.add(v); }); break;
     case 'card':
@@ -72,7 +79,7 @@ export function ckPickText(pick: CkPick): string {
     case 'recruit': return 'Tap a glowing spot for the knight';
     case 'move': return 'Tap where the knight should go';
     case 'displace': return 'Tap the weaker knight';
-    case 'chase': return 'Tap a hex for the robber';
+    case 'chase': return 'Tap a hex for the robber (or a sea hex for the pirate)';
     case 'wall': return 'Tap a city to wall it';
     case 'metropolis': return `Tap the city for the ${pick.track} metropolis`;
     case 'card':

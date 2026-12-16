@@ -6,7 +6,7 @@
 import { Action, Card, Cards, COMMODITIES, GameState, Improvement, Knight, ProgressArgs, ProgressCard, RESOURCES, Resource } from './types';
 import { CK_CARD_DECK, CK_DECK_LISTS, CK_KNIGHT_LIMITS, CK_PROGRESS_LIMIT, CK_PROGRESS_NAMES, CK_VP_CARDS } from './ck';
 import { ckAction, ckKnightCount, merchantSpotError, recruitSpots, startDisplaced, knightAt } from './ckactions';
-import { LIMITS, anyFreeRoute, cardCount, cardsList, checkWin, count, playerCardTotal, publicVP, robberHexes, roadCount, steal, updateLongestRoad } from './game';
+import { LIMITS, anyFreeRoute, cardCount, cardsList, checkWin, count, playerCardTotal, publicVP, robberHexes, roadCount, shipCount, steal, updateLongestRoad } from './game';
 import { shuffle } from './rng';
 
 export const CK_TRACK_LIST: Improvement[] = ['science', 'trade', 'politics'];
@@ -79,18 +79,19 @@ function promoteError(s: GameState, p: number, k: Knight): string | null {
 
 /** Is `edge` an "open" road (CN3087 p.15)? One of its ends touches none of its owner's other roads, buildings or knights. */
 export function ckRoadOpen(s: GameState, edge: number): boolean {
-  const o = s.roads[edge]; if (o === null || o === undefined) return false;
+  // ships obey the road rules (CN3087 p.12): an "open" ship is a ship with a loose end, just like a road
+  const o = s.roads[edge] ?? s.sf?.ships[edge] ?? null; if (o === null || o === undefined) return false;
   const e = s.board.edges[edge];
   return [e.a, e.b].some(v => {
     if (s.buildings[v]?.owner === o) return false;
     if (knightAt(s, v)?.owner === o) return false;
-    return !s.board.vertices[v].edges.some(x => x !== edge && s.roads[x] === o);
+    return !s.board.vertices[v].edges.some(x => x !== edge && (s.roads[x] === o || s.sf?.ships[x] === o));
   });
 }
-/** Intrigue (CN3087 p.15): an opposing knight on an intersection connected to one of your routes (next to one of your roads). */
+/** Intrigue (CN3087 p.15): an opposing knight on an intersection connected to one of your routes (next to one of your roads or ships). */
 export function ckIntrigueTargets(s: GameState, p: number): number[] {
   const ck = s.ck; if (!ck) return [];
-  return ck.knights.filter(k => k.owner !== p && s.board.vertices[k.vertex].edges.some(e => s.roads[e] === p)).map(k => k.vertex);
+  return ck.knights.filter(k => k.owner !== p && s.board.vertices[k.vertex].edges.some(e => s.roads[e] === p || s.sf?.ships[e] === p)).map(k => k.vertex);
 }
 /** Invention (CN3087 p.13): number discs other than 2, 6, 8, 12 may be swapped. */
 export const ckInventionHexes = (s: GameState): number[] => s.board.hexes.filter(h => h.number !== null && ![2, 6, 8, 12].includes(h.number)).map(h => h.id);
@@ -235,11 +236,18 @@ export function ckPlayProgress(s: GameState, a: Extract<Action, { type: 'playPro
       s.log.push(`${name} takes ${got} ${c}.`); break;
     }
     case 'diplomacy': {
-      const e = args.edge; if (e === undefined || !ckRoadOpen(s, e)) return 'Pick an open road';
-      const owner = s.roads[e]!;
-      done(); s.roads[e] = null; updateLongestRoad(s);
-      s.log.push(`${name} removes ${owner === p ? 'their own' : `${s.players[owner].name}'s`} road.`);
-      if (owner === p && roadCount(s, p) < LIMITS.road && anyFreeRoute(s, p)) { s.afterRobber = 'main'; s.phase = 'roadBuilding'; s.freeRoads = 1; }
+      const e = args.edge; if (e === undefined || !ckRoadOpen(s, e)) return s.scenario === 'base' ? 'Pick an open road' : 'Pick an open road or ship';
+      const isShip = s.roads[e] === null;
+      const owner = (isShip ? s.sf.ships[e] : s.roads[e])!;
+      done();
+      if (isShip) { s.sf.ships[e] = null; s.sf.shipsNew = s.sf.shipsNew.filter(x => x !== e); } else s.roads[e] = null;
+      updateLongestRoad(s);
+      s.log.push(`${name} removes ${owner === p ? 'their own' : `${s.players[owner].name}'s`} ${isShip ? 'ship' : 'road'}.`);
+      // CN3087 p.12: removing a road allows only building a new road, removing a ship only a new ship
+      const kind = isShip ? 'ship' : 'road';
+      if (owner === p && (isShip ? shipCount(s, p) < LIMITS.ship : roadCount(s, p) < LIMITS.road) && anyFreeRoute(s, p, kind)) {
+        s.afterRobber = 'main'; s.phase = 'roadBuilding'; s.freeRoads = 1; ck.freeOnly = kind;
+      }
       break;
     }
     case 'espionage': {

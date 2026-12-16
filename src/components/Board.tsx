@@ -367,7 +367,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           const sel = selectedShip === e.id;
           return (
             <g key={e.id} data-testid={`edge-${e.id}`} data-ship={ship} style={{ cursor: pick ? 'pointer' : 'default' }}>
-              {pick && !sel && <ellipse cx={(l.x1 + l.x2) / 2} cy={(l.y1 + l.y2) / 2} rx={28} ry={19} fill="#ffffff22" stroke="#ffd75e" strokeWidth={2.5} className="pulse" />}
+              {(pick || can) && !sel && <ellipse cx={(l.x1 + l.x2) / 2} cy={(l.y1 + l.y2) / 2} rx={28} ry={19} fill="#ffffff22" stroke="#ffd75e" strokeWidth={2.5} className="pulse" />}
               <g filter="url(#drop)"><ShipPiece {...l} color={s.players[ship].color} warship={warships.has(e.id)} selected={sel} /></g>
             </g>
           );

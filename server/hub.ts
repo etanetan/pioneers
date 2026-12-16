@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
+import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, CK_LOBBY_SCENARIOS, ckVpTarget, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import type { AuthStore, User } from './store';
 import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
 
@@ -58,8 +58,8 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
     if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
     if (typeof input.ck === 'boolean') s.ck = input.ck;
   }
-  if (s.maxPlayers === 2 || s.scenario !== 'base') s.ck = false; // C&K: 3-4 players, base board only (docs/rules/ck.md)
-  if (s.ck) s.vpTarget = 13; // C&K is played to 13 VP (CN3087 p.10)
+  if (s.maxPlayers === 2 || (s.scenario !== 'base' && !CK_LOBBY_SCENARIOS.includes(s.scenario))) s.ck = false; // C&K: 3-4 players; base board or Heading for New Shores / Through the Desert (docs/rules/ck.md §11)
+  if (s.ck) s.vpTarget = ckVpTarget(s.scenario); // C&K: 13 VP on the base board (CN3087 p.10), scenario VP + 2 in the Seafarers combo
   else if (base.ck && s.vpTarget === 13 && !(input && Number.isInteger(input.vpTarget))) s.vpTarget = 10;
   if (s.maxPlayers === 2) s.scenario = 'base'; // 2-player variant is base game only
   if (s.bots > s.maxPlayers - 1) s.bots = s.maxPlayers - 1;
@@ -343,7 +343,7 @@ export class Hub {
     return [...this.rooms.values()].filter(r => r.settings.isPublic && r.status === 'lobby' && r.seats.length + r.settings.bots < r.settings.maxPlayers)
       .map(r => ({ code: r.code, host: r.seats[0].name, players: r.seats.length, maxPlayers: r.settings.maxPlayers, scenario: r.settings.scenario,
         scenarioName: r.settings.ck ? 'Cities & Knights' : r.settings.scenario === 'base' ? 'Base game' : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].name,
-        vpTarget: r.settings.ck ? 13 : r.settings.scenario === 'base' ? r.settings.vpTarget : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].vp }));
+        vpTarget: r.settings.ck ? ckVpTarget(r.settings.scenario) : r.settings.scenario === 'base' ? r.settings.vpTarget : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].vp }));
   }
   mine(u: User) {
     return [...this.rooms.values()].filter(r => this.seatOf(r, u) !== null && r.status !== 'over')

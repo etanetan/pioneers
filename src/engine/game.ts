@@ -27,6 +27,12 @@ export const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a +
 const canAfford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
 export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean }
+/** Seafarers scenarios the engine can combine with Cities & Knights (CN3087 p.12 recommends newShores + desert; fourIslands works but is discouraged there). */
+export const CK_SF_SCENARIOS: ScenarioId[] = ['newShores', 'desert', 'fourIslands'];
+/** Scenarios offered with Cities & Knights in the lobby (the two CN3087 p.12 recommends); fourIslands/fog stay disabled there. */
+export const CK_LOBBY_SCENARIOS: ScenarioId[] = ['newShores', 'desert'];
+/** Victory target for a C&K game: 13 on the base board, scenario VP + 2 for the Seafarers combo. */
+export const ckVpTarget = (scenario: ScenarioId): number => (scenario === 'base' ? 13 : SCENARIOS[scenario].vp + 2);
 
 function emptySf(edges: number, players: number): SfState {
   return {
@@ -66,7 +72,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   const sc = opts.scenario ?? 'base';
   if (names.length === 2 && (sc !== 'base' || opts.ck)) throw new Error('2-player is base game only');
   const ck = !!opts.ck;
-  if (ck && sc !== 'base') throw new Error('Cities & Knights supports the base board only for now');
+  if (ck && sc !== 'base' && !CK_SF_SCENARIOS.includes(sc)) throw new Error('Cities & Knights supports the base board and the Seafarers scenarios Heading for New Shores, Through the Desert and The Four Islands');
   const s: GameState = {
     seed, rng: seed >>> 0, scenario: sc, board: null as never, players: [], buildings: [], roads: [], robber: 0,
     bank: { brick: 19, lumber: 19, wool: 19, grain: 19, ore: 19 }, devDeck: [],
@@ -75,13 +81,14 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     longestRoad: { holder: null, length: 0 }, largestArmy: { holder: null, size: 0 },
     winner: null, vpTarget: opts.vpTarget ?? (names.length === 2 ? 15 : 10), trade: null, tradeSeq: 0, log: [], sf: null as never, ck: null,
   };
-  let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null;
+  let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null, b0 = { robber: null as number | null };
   if (sc === 'base') {
     s.board = generateBoard(s);
     s.robber = s.board.hexes.find(h => h.terrain === 'desert')!.id;
   } else {
     const def = SCENARIOS[sc];
     const b = buildScenarioBoard(def, s);
+    b0 = { robber: b.robber };
     s.board = b.board; s.robber = b.robber ?? -1; pirate = b.pirate; fogHexes = b.fogHexes; fogNumbers = b.fogNumbers;
     s.vpTarget = opts.vpTarget ?? def.vp;
   }
@@ -101,8 +108,14 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     // CN3087 p.4-5, p.8: robber starts next to the barbarian track (inactive); 13 VP; no development cards, no Largest Army.
     s.ck = initCk(names.length);
     s.robber = -1;
-    s.vpTarget = opts.vpTarget ?? 13;
+    s.vpTarget = opts.vpTarget ?? ckVpTarget(sc); // combo: scenario target + 2 (docs/rules/ck.md §11)
     s.sf.largestArmyInPlay = false;
+    if (sc !== 'base') {
+      // CN3087 p.12: robber AND pirate wait on the barbarian track; both enter play after the first attack, on the scenario's start hexes.
+      s.ck.robberStart = b0.robber ?? -1; s.ck.pirateStart = pirate;
+      s.ck.pirateStartPending = s.sf.pirateInPlay;
+      s.sf.pirateInPlay = false; s.sf.pirate = null;
+    }
   }
   s.players = names.map((name, id): Player => ({ id, name, color: COLORS[id], hand: emptyHand(), comm: emptyComm(), dev: emptyDev(), newDev: emptyDev(), knightsPlayed: 0 }));
   const deck: DevType[] = [
@@ -270,6 +283,9 @@ export function legalShip(s: GameState, p: number, e: number): boolean {
     const b = s.buildings[v];
     if (b && b.owner === p) return true;
     if (b) return false;
+    const ko = knightOwnerAt(s, v);
+    if (ko === p) return true; // ships obey the road rules (CN3087 p.12): your own knight connects like a building
+    if (ko !== null) return false; // ... and an opponent's knight blocks a ship like a road
     return s.board.vertices[v].edges.some(x => s.sf.ships[x] === p);
   });
 }
@@ -316,12 +332,29 @@ function canMoveShip(s: GameState, p: number, e: number): boolean {
   for (const x of comp) { const xe = s.board.edges[x]; for (const v of [xe.a, xe.b]) if (s.buildings[v]?.owner === p) ends.add(v); }
   return ends.size < 2;
 }
+/**
+ * Seafarers combo (CN3087 p.12 "Move a Ship"): every knight must stay connected to a route of its colour. Deliberately simple check:
+ * a knight's intersection is connected when p has a building there or one of p's roads/ships ends there.
+ * Moving a ship may not leave any of p's knights unconnected. (Diplomacy / other removals are not restricted by this.)
+ */
+export function knightConnected(s: Geo, p: number, v: number): boolean {
+  if (s.buildings[v]?.owner === p) return true;
+  return s.board.vertices[v].edges.some(x => s.roads[x] === p || s.sf?.ships[x] === p);
+}
+function shipMoveKeepsKnights(s: GameState, p: number, from: number, to: number): boolean {
+  if (!s.ck) return true;
+  const mine = s.ck.knights.filter(k => k.owner === p && knightConnected(s, p, k.vertex)); // already-orphaned knights (e.g. after Diplomacy) do not freeze the fleet
+  const saved = s.sf.ships[from]; s.sf.ships[from] = null; const savedTo = s.sf.ships[to]; s.sf.ships[to] = p;
+  const ok = mine.every(k => knightConnected(s, p, k.vertex));
+  s.sf.ships[from] = saved; s.sf.ships[to] = savedTo;
+  return ok;
+}
 function shipDestOk(s: GameState, p: number, from: number, to: number): boolean {
   if (s.sf.ships[to] !== null || s.roads[to] !== null) return false;
   const saved = s.sf.ships[from]; s.sf.ships[from] = null;
   const ok = legalShip(s, p, to);
   s.sf.ships[from] = saved;
-  return ok;
+  return ok && shipMoveKeepsKnights(s, p, from, to);
 }
 
 export function tradeRatio(s: Geo, p: number, r: Resource): number {
@@ -607,14 +640,14 @@ export function pirateVictimsAt(s: GameState, hex: number, p: number, cloth = fa
   for (const e of s.board.edges) {
     if (!e.hexes.includes(hex)) continue; const o = s.sf.ships[e.id];
     if (o === null || o === p) continue;
-    if (cloth ? (s.sf.cloth?.held[o] ?? 0) > 0 : total(s.players[o].hand) > 0) v.add(o);
+    if (cloth ? (s.sf.cloth?.held[o] ?? 0) > 0 : playerCardTotal(s, o) > 0) v.add(o);
   }
   return [...v];
 }
 /** Free-building (Road Building) possible? */
-export function anyFreeRoute(s: GameState, p: number): boolean {
-  return (roadCount(s, p) < LIMITS.road && s.board.edges.some(e => legalRoad(s, p, e.id)))
-    || (s.scenario !== 'base' && shipCount(s, p) < LIMITS.ship && s.board.edges.some(e => legalShip(s, p, e.id)));
+export function anyFreeRoute(s: GameState, p: number, only: 'road' | 'ship' | null = s.ck?.freeOnly ?? null): boolean {
+  return (only !== 'ship' && roadCount(s, p) < LIMITS.road && s.board.edges.some(e => legalRoad(s, p, e.id)))
+    || (only !== 'road' && s.scenario !== 'base' && shipCount(s, p) < LIMITS.ship && s.board.edges.some(e => legalShip(s, p, e.id)));
 }
 
 export function steal(s: GameState, thief: number, victim: number) {
@@ -705,7 +738,8 @@ function step(s: GameState, a: Action): string | null {
           s.log.push(`${s.players[p].name} places a city.`);
           for (const h of s.board.vertices[a.vertex].hexes) {
             const t = s.board.hexes[h].terrain;
-            if (t === 'gold' || t === 'desert' || t === 'sea' || t === 'fog') continue;
+            if (t === 'gold') { oweGold(s, p, 1); continue; } // gold: 1 resource of choice (never a commodity)
+            if (t === 'desert' || t === 'sea' || t === 'fog') continue;
             if (s.bank[t] > 0) { s.players[p].hand[t]++; s.bank[t]--; }
           }
           return null;
@@ -745,8 +779,10 @@ function step(s: GameState, a: Action): string | null {
       }
       if (roadCount(s, s.current) >= LIMITS.road) return 'No roads left';
       if (s.phase === 'roadBuilding') {
+        if (s.ck?.freeOnly === 'ship') return 'Diplomacy: you may only build a new ship';
         if (!legalRoad(s, s.current, a.edge)) return 'Illegal road spot';
         s.roads[a.edge] = s.current; s.freeRoads--;
+        if (s.ck) s.ck.freeOnly = null;
         if (s.freeRoads <= 0 || !anyFreeRoute(s, s.current)) { s.phase = s.afterRobber; s.freeRoads = 0; }
         afterPiece(s, s.current, a.edge); checkWin(s);
         return null;
@@ -772,8 +808,10 @@ function step(s: GameState, a: Action): string | null {
       }
       if (shipCount(s, s.current) >= LIMITS.ship) return 'No ships left';
       if (s.phase === 'roadBuilding') {
+        if (s.ck?.freeOnly === 'road') return 'Diplomacy: you may only build a new road';
         if (!legalShip(s, s.current, a.edge)) return 'Illegal ship spot';
         s.sf.ships[a.edge] = s.current; s.sf.shipsNew.push(a.edge); s.freeRoads--;
+        if (s.ck) s.ck.freeOnly = null;
         if (s.freeRoads <= 0 || !anyFreeRoute(s, s.current)) { s.phase = s.afterRobber; s.freeRoads = 0; }
         afterPiece(s, s.current, a.edge); checkWin(s);
         return null;
@@ -1029,7 +1067,7 @@ function step(s: GameState, a: Action): string | null {
       return null;
     }
     case 'recruitKnight': case 'promoteKnight': case 'activateKnight': case 'moveKnight': case 'displaceKnight': case 'moveDisplaced':
-    case 'chaseRobber': case 'improveCity': case 'buildWall': case 'placeMerchant': {
+    case 'chaseRobber': case 'chasePirate': case 'improveCity': case 'buildWall': case 'placeMerchant': {
       const e = ckAction(s, a);
       if (e) return e;
       updateLongestRoad(s); checkWin(s);
@@ -1091,9 +1129,13 @@ function ckRoll(s: GameState) {
     const before = s.players.map(p => cardTotal(p.hand, p.comm));
     ckProduce(s, sum);
     s.phase = 'main';
+    // gold fields (combo): picks owed from this roll count as "received" for the Aqueduct
+    const goldOwed = new Set(Object.keys(s.sf.gold).map(Number));
     // Aqueduct (science level 3, CN3087 p.8): a player who received no cards in the Production phase takes 1 resource of their
     // choice (not on a 7). Reuses the gold pick: the player chooses the resource in phase 'gold'.
-    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id])) oweGold(s, p.id, 1);
+    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id] || goldOwed.has(p.id))) oweGold(s, p.id, 1);
+    for (const k of Object.keys(s.sf.gold)) if (goldDue(s, Number(k)) === 0) delete s.sf.gold[Number(k)];
+    if (Object.keys(s.sf.gold).length && (s.phase as string) !== 'gold') { s.sf.afterGold = 'main'; s.phase = 'gold'; }
   }
   checkWin(s);
 }

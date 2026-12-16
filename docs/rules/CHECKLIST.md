@@ -408,8 +408,17 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| CK-051 | [ ] | Ship rules mirror road rules; pirate enters play after the first barbarian attack | CN3087 p.12 | TBD |
-| CK-052 | [ ] | Barbarians attack all islands at once; gold fields give resources only; knights move along road/ship routes | CN3087 p.12 | TBD |
+| CK-051 | [x] | Ship rules mirror road rules; pirate enters play after the first barbarian attack | CN3087 p.12 | `CK-051 ships obey the road rules: an opponent's knight blocks building a ship, your own knight connects one, and routes of ships end at foreign knights like roads` (tests/ck-sf.test.ts); `CK-051 the pirate waits on the barbarian track: a 7 before the first attack only discards, and the pirate and robber enter play on the scenario's start hexes after the first attack` (tests/ck-sf.test.ts); `CK-051 Taxation moves the robber only, never the pirate; Diplomacy removes a road and allows only a road, or a ship and allows only a ship` (tests/ck-sf.test.ts) |
+| CK-052 | [x] | Barbarians attack all islands at once; gold fields give resources only; knights move along road/ship routes | CN3087 p.12 | `CK-052 barbarians attack all islands at once: every city and active knight on the board counts, and the weakest defenders lose a city on any island` (tests/ck-sf.test.ts); `CK-052 gold fields give resources only, never commodities: settlement 1 resource, city 2 resources of choice; the merchant may not stand on gold` (tests/ck-sf.test.ts); `CK-052 knights move along continuous routes of roads and ships, may end on an empty intersection of sea hexes, and chase the pirate from there` (tests/ck-sf.test.ts); `CK-052 a ship may not be moved if that would disconnect a knight from a route of its colour` (tests/ck-sf.test.ts); `CK-052 the win target is the scenario's VP + 2 (base board C&K stays 13); only the officially recommended scenarios are offered` (tests/ck-sf.test.ts) |
+
+### Combining with Seafarers — extra checks (CKSF-*, tests/ck-sf.test.ts)
+
+| ID | Done | Rule | Citation | Test (title, file) |
+|---|---|---|---|---|
+| CKSF-LOBBY | [x] | server settings: C&K is allowed with Heading for New Shores and Through the Desert (VP = scenario + 2), still off for other scenarios and 2 players | CN3087 p.12 | `CKSF-LOBBY server settings: C&K is allowed with Heading for New Shores and Through the Desert (VP = scenario + 2), still off for other scenarios and 2 players` (tests/ck-sf.test.ts) |
+| CKSF-LEGAL | [x] | the legal-move generator offers sea-intersection knight moves, pirate chases and ship moves that respect knights, and every offered move is accepted by the engine | CN3087 p.12 | `CKSF-LEGAL the legal-move generator offers sea-intersection knight moves, pirate chases and ship moves that respect knights, and every offered move is accepted by the engine` (tests/ck-sf.test.ts) |
+| CKSF-SIM | [x] | seeded bots-only combo games (40 games on Heading for New Shores / Through the Desert, smart/greedy/random mixes): 0 illegal moves, 0 stalls, 0 fallbacks, cards conserved, all finish | CN3087 p.12 | `CKSF-SIM seeded bots-only combo games (40 games on Heading for New Shores / Through the Desert, smart/greedy/random mixes): 0 illegal moves, 0 stalls, 0 fallbacks, cards conserved, all finish` (tests/ck-sf.test.ts) |
+| CKSF-FUZZ | [x] | uniformly random legal actions in the combo (sea knights, pirate chases, ship moves) are never rejected and keep the cards conserved | CN3087 p.12 | `CKSF-FUZZ uniformly random legal actions in the combo (sea knights, pirate chases, ship moves) are never rejected and keep the cards conserved` (tests/ck-sf.test.ts) |
 
 ## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rules/2p.md)
 

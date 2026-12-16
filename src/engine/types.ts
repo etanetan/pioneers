@@ -108,6 +108,14 @@ export interface CkState {
   merchantPlays: number[];
   /** a displaced knight waiting for its owner to move it (phase 'displace') */
   displaced: DisplacedKnight | null;
+  /** Seafarers combo (CN3087 p.12): where the pirate goes when it enters play after the first barbarian attack (the scenario's initial placement) */
+  pirateStart: number | null;
+  /** Seafarers combo: the pirate is still waiting on the barbarian track (enters play after the first attack) */
+  pirateStartPending: boolean;
+  /** Seafarers combo: the scenario's starting robber hex, used when the first attack activates the robber (-1 = first desert) */
+  robberStart: number;
+  /** Diplomacy (CN3087 p.15 + p.12): after removing your own road/ship only a new piece of the same kind may be built */
+  freeOnly: 'road' | 'ship' | null;
 }
 /** `auto` = the engine declined for this player because they do not hold the cards the offer asks for. */
 export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; auto?: boolean; give?: Partial<Cards>; get?: Partial<Cards> }
@@ -263,6 +271,8 @@ export type Action =
   /** the displaced knight's owner picks where it goes (only when it has somewhere to go; otherwise it is removed automatically) */
   | { type: 'moveDisplaced'; to: number }
   | { type: 'chaseRobber'; from: number; hex: number; victim?: number }
+  /** Seafarers combo (CN3087 p.12): a knight touching the pirate's hex chases it to another sea hex */
+  | { type: 'chasePirate'; from: number; hex: number; victim?: number }
   /** `vertex`: which of your cities receives the metropolis if this level wins one (default: your first free city) */
   | { type: 'improveCity'; track: Improvement; vertex?: number }
   | { type: 'buildWall'; vertex: number }

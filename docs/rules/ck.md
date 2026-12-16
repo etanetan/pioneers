@@ -5,7 +5,7 @@ Citations: `[CN3087 p.N 'Heading']`. Each rule has a checklist ID in `CHECKLIST.
 `tests/ck.test.ts` + `tests/ck2.test.ts` (title starts with the ID). **Implemented in slice 1:** setup, turn structure, commodities/production,
 event die, barbarian track/attack, 7 handling. **Slice 2a (§9):** knights, city improvements + metropolises, city walls, merchant piece,
 Longest Route with knights. **Not yet implemented:** progress cards (decks, draws, all 19 cards, the Merchant card), Seafarers
-combination, 5-6 players, UI. Cities & Knights stays disabled in the lobby until it is playable end-to-end.
+combination (done: §11), 5-6 players.
 
 ## How a C&K game is started
 
@@ -228,3 +228,32 @@ Taxation (any robber-moving card) only after the first barbarian attack (`ck.rob
 
 **UI / lobby.** Event die + barbarian track HUD, knights / city / cards sheet, board pieces (knights, walls, metropolis flags, merchant), pick flows for board-target
 cards, `respond` modals. Lobby: Cities & Knights option on Home + Lobby (host only), disabled for 2 players and Seafarers scenarios, forces 13 VP; `Settings.ck` -> `newGame({ck:true})`.
+
+## 11. Combining with Seafarers  (CK-051, CK-052; extras CKSF-*)
+
+Source: CN3087 p.12 "Combining with Catan – Seafarers Expansion". `newGame(seed, names, { ck: true, scenario })` accepts `newShores`, `desert` (the two the
+rulebook recommends; offered in the lobby) and `fourIslands` (engine only; the rulebook discourages it, lobby keeps it off). Fog Islands and the rest stay off.
+Tests: `tests/ck-sf.test.ts`.
+
+| Rule (p.12) | Engine |
+|---|---|
+| Ships obey the road rules wherever C&K mentions roads | `legalShip`: own knight connects like a building, an opponent's knight blocks; `knightReach` / `recruitSpots` / `ckRoadOpen` (Diplomacy) / `ckIntrigueTargets` count own ships like own roads; longest route unchanged (a foreign knight already ended a route of roads or ships) |
+| Pirate on the last barbarian-track space; enters play after the FIRST attack at the scenario's own start hex | `newGame` clears `sf.pirate`/`pirateInPlay` and stores `ck.pirateStart`; `ckBarbarianAttack` (first attack) sets them and activates the robber on the scenario's robber hex (`ck.robberStart`, else the desert) |
+| 7 before the first attack only discards | unchanged slice-1 rule (phase goes to `main`); `movePirate` is refused (`pirateInPlay` false) |
+| Taxation moves the robber only | `taxation` only uses `robberHexes`/`s.robber`; test asserts the pirate is untouched |
+| Barbarians attack all islands at once; cities and knights counted globally | `ckBarbarianStrength` / `ckDefenderStrength` already count the whole board (no per-island logic); test with cities on three islands |
+| Gold fields: resources only, never commodities; no merchant on gold | `ckProduce`: settlement on gold = 1 pick, city = 2 picks of the player's choice via the existing `gold` phase (never commodities); setup city on gold = 1 pick; `merchantSpotError` already refuses gold |
+| Move a Knight along continuous routes of roads and ships, may end on an empty sea intersection | `knightReach` walks roads AND ships; sea-only vertices are valid stops |
+| Move a Ship: knights must stay connected to a route of their colour | `shipMoveKeepsKnights` (see flag 3) |
+| Diplomacy: road -> only a road, ship -> only a ship (rulebook p.12 + p.15) | `ck.freeOnly`, enforced in `placeRoad`/`placeShip` during `roadBuilding`; bots/auto respect it |
+| Win target | scenario VP + 2 (`ckVpTarget`: newShores 16, desert 16); base-board C&K stays 13 |
+
+**Flags / decisions.**
+1. **Knights on sea intersections can chase the pirate**: new action `chasePirate {from, hex, victim?}`. Any active knight whose intersection touches the pirate's hex may do it (land knights on the coast too, mirroring `chaseRobber`). The pirate goes to any other sea hex (not the frame); steals 1 card from a ship owner there as `movePirate` does (commodities count as cards).
+2. **Route transitions**: as in Seafarers, a route of roads and one of ships join only at an intersection with one of the owner's pieces (building or knight). A knight may therefore walk road -> city -> ship, but not hop from a road onto a ship across empty water.
+3. **Ship / knight connection check (kept simple)**: a knight is "connected" when its intersection has the owner's building or touches one of the owner's roads/ships. A ship move is refused if it leaves any currently-connected own knight unconnected. Knights already orphaned (for example after Diplomacy removed their ship) do not freeze the fleet, and removals other than moving a ship (Diplomacy, pillage) are not restricted.
+4. **Recruiting**: a basic knight may be recruited on a LAND intersection next to one of your roads **or ships**; recruiting directly onto a sea intersection is not allowed (knights reach the sea by moving).
+5. **Robber start**: with the combo the robber also waits by the track and enters on the scenario's robber hex (`desert` for both recommended scenarios) after the first attack, together with the pirate.
+6. **Aqueduct**: gold picks owed by the roll count as "received cards" (no extra Aqueduct pick). Gold picks are bank-limited like before.
+7. **Longest route**: unchanged (Seafarers rule: roads and ships join at the owner's buildings; foreign buildings and now foreign knights end a route). Ships are not roads for `roadCount` limits.
+8. **Win target** = scenario VP + 2, as requested (the C&K rulebook only says "use the C&K VP target"; the scenario's island bonuses make the base 13 too low).

@@ -1,5 +1,5 @@
 'use client';
-import { SCENARIOS } from '@/engine';
+import { SCENARIOS, CK_LOBBY_SCENARIOS, ckVpTarget } from '@/engine';
 import type { ScenarioId } from '@/engine';
 
 export const scenarioName = (id: ScenarioId) => id === 'base' ? 'Base game' : SCENARIOS[id].name;
@@ -28,15 +28,16 @@ export default function ScenarioPicker({ value, onChange, disabled }: { value: S
   );
 }
 
-/** Cities & Knights switch (3-4 players, base board, 13 VP). Disabled for 2 players and for Seafarers scenarios. */
-export function CkOption({ value, onChange, disabled, why, host = true }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; why?: string; host?: boolean }) {
+/** Cities & Knights switch (3-4 players; base board, or the Seafarers scenarios Heading for New Shores / Through the Desert). Disabled otherwise. */
+export const ckAllowed = (scenario: ScenarioId, maxPlayers: number) => maxPlayers !== 2 && (scenario === 'base' || CK_LOBBY_SCENARIOS.includes(scenario));
+export function CkOption({ value, onChange, disabled, why, host = true, scenario = 'base' }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; why?: string; host?: boolean; scenario?: ScenarioId }) {
   return (
     <div className={'scard ckopt' + (value ? ' on' : '')} data-testid="ck-option" data-on={value ? '1' : '0'}>
       <label className="chk ckrow">
         <input type="checkbox" data-testid="ck-toggle" checked={value} disabled={disabled || !host} onChange={e => onChange(e.target.checked)} />
-        <span className="sh"><span className="si">🏰</span><b>Cities &amp; Knights</b><span className="svp">13 VP</span></span>
+        <span className="sh"><span className="si">🏰</span><b>Cities &amp; Knights</b><span className="svp">{ckVpTarget(scenario)} VP</span></span>
       </label>
-      <span className="sb" data-testid="ck-note">{disabled && why ? why : 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 3–4 players, 13 VP.'}</span>
+      <span className="sb" data-testid="ck-note">{disabled && why ? why : scenario === 'base' ? 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 3–4 players, 13 VP.' : `Cities & Knights on ${SCENARIOS[scenario as Exclude<ScenarioId, 'base'>].name}: ships follow the road rules, knights may sail along your routes, the pirate arrives after the first barbarian attack. 3–4 players, ${ckVpTarget(scenario)} VP (scenario + 2).`}</span>
       {value && <ul className="sr" data-testid="ck-rules">
         <li>Cities pay a resource + a commodity (paper / cloth / coin) from forest, pasture and mountains.</li>
         <li>The event die moves the barbarian ship; when it lands, knights defend or cities fall.</li>

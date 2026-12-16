@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, useMe } from '@/lib/api';
 import AuthForm from './Auth';
-import ScenarioPicker, { CkOption, scenarioVp } from './ScenarioPicker';
+import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
+import { ckVpTarget } from '@/engine';
 import type { ScenarioId } from '@/engine';
 
 export default function Home() {
@@ -12,13 +13,13 @@ export default function Home() {
   const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(0); const [botLevel, setBotLevel] = useState('smart'); const [scenario, setScenario] = useState<ScenarioId>('base'); const [ck, setCk] = useState(false);
   const [mine, setMine] = useState<any[]>([]); const [pubs, setPubs] = useState<any[]>([]); const [code, setCode] = useState('');
   const vpOpts = maxPlayers === 2 ? [10, 12, 15] : [8, 10, 12];
-  const ckOk = maxPlayers !== 2 && scenario === 'base';
+  const ckOk = ckAllowed(scenario, maxPlayers);
   const choosePlayers = (n: number) => {
     setMax(n); setBots(b => Math.min(b, n - 1));
     if (n === 2) { setScenario('base'); setCk(false); if (![10, 12, 15].includes(vp)) setVp(15); else if (maxPlayers !== 2 && vp === 10) setVp(15); }
     else if (vp === 15) setVp(10);
   };
-  const chooseScenario = (s: ScenarioId) => { setScenario(s); if (s !== 'base') setCk(false); };
+  const chooseScenario = (s: ScenarioId) => { setScenario(s); if (!ckAllowed(s, maxPlayers)) setCk(false); };
   useEffect(() => {
     const load = async () => { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
     load(); const t = setInterval(load, 4000); return () => clearInterval(t);
@@ -39,11 +40,11 @@ export default function Home() {
             <h2>New game</h2>
             <div className="sl">Game</div>
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} />
-            <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Not available with Seafarers scenarios yet — pick the base game.'} />
+            <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
             {maxPlayers === 2 && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
             {ck && ckOk
-              ? <label>Victory points <b data-testid="scenario-vp">13 (Cities &amp; Knights)</b></label>
+              ? <label>Victory points <b data-testid="scenario-vp">{ckVpTarget(scenario)} (Cities &amp; Knights{scenario === 'base' ? '' : `, scenario +2`})</b></label>
               : scenario === 'base'
                 ? <label>Victory points <span className="seg">{vpOpts.map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
                 : <label>Victory points <b data-testid="scenario-vp">{scenarioVp(scenario)} (set by scenario)</b></label>}

@@ -125,8 +125,8 @@ export function CkSheet({ s, me, myTurn, act, tab, setTab, onPick, onPlay, sel, 
                     title={k.level === 2 ? 'Mighty needs Politics level 3 (Fortress)' : 'Promote: 1 wool + 1 ore. Keeps its status.'}>Promote <Cost items={[['wool', 1], ['ore', 1]]} /></button>
                   <button className="sm" data-testid={`knight-move-${k.vertex}`} disabled={!has(a => a.type === 'moveKnight' && a.from === k.vertex)} onClick={() => onPick({ kind: 'move', from: k.vertex })}>Move</button>
                   <button className="sm" data-testid={`knight-displace-${k.vertex}`} disabled={!has(a => a.type === 'displaceKnight' && a.from === k.vertex)} onClick={() => onPick({ kind: 'displace', from: k.vertex })}>Displace</button>
-                  <button className="sm" data-testid={`knight-chase-${k.vertex}`} disabled={!has(a => a.type === 'chaseRobber' && a.from === k.vertex)} onClick={() => onPick({ kind: 'chase', from: k.vertex })}
-                    title="Needs an active knight next to the active robber">Chase robber</button>
+                  <button className="sm" data-testid={`knight-chase-${k.vertex}`} disabled={!has(a => (a.type === 'chaseRobber' || a.type === 'chasePirate') && a.from === k.vertex)} onClick={() => onPick({ kind: 'chase', from: k.vertex })}
+                    title="Needs an active knight next to the active robber (or, with Seafarers, the pirate)">{s.scenario !== 'base' ? 'Chase robber / pirate' : 'Chase robber'}</button>
                 </div>
                 {live && k.active && k.activatedTurn === s.turn && <div className="hint">Activated this turn — it can act next turn.</div>}
               </div>

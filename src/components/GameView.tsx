@@ -149,9 +149,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (ckPick && ckS?.hex.has(h)) {
       const r = ckTap(g, me!, ckPick, { h });
       if (r.victimHex) {
-        const vs = robberVictims(h);
-        if (vs.length > 1) setVictim({ hex: h, kind: 'robber', via: r.victimHex.from });
-        else act({ type: 'chaseRobber', from: r.victimHex.from!, hex: h, victim: vs[0] });
+        const seaHex = s.board.hexes[h].terrain === 'sea'; // combo: a sea hex chases the pirate
+        const vs = seaHex ? pirateVictims(h) : robberVictims(h);
+        if (vs.length > 1) setVictim({ hex: h, kind: seaHex ? 'pirate' : 'robber', via: r.victimHex.from });
+        else act({ type: seaHex ? 'chasePirate' : 'chaseRobber', from: r.victimHex.from!, hex: h, victim: vs[0] });
         setCkPick(null); return;
       }
       if (r.act) act(r.act); setCkPick(r.pick ?? null); return;
@@ -319,7 +320,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
           <div className="mh"><h3>{victim.kind === 'pirate' ? '🏴‍☠️ Steal from…' : 'Steal from…'}</h3><button className="link" onClick={() => setVictim(null)}>✕</button></div>
           <div className="row">{victimList.flatMap(v => {
             const pl = s.players[v]; const cloth = s.sf.cloth?.held[v] ?? 0;
-            const go = (c: boolean) => { act(victim.via !== undefined ? { type: 'chaseRobber', from: victim.via, hex: victim.hex, victim: v } : victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
+            const go = (c: boolean) => { act(victim.via !== undefined ? { type: victim.kind === 'pirate' ? 'chasePirate' : 'chaseRobber', from: victim.via, hex: victim.hex, victim: v } : victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
             const out = [];
             if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="cta" data-testid={`victim-${v}`} style={{ background: pl.color }} onClick={() => go(false)}>{pl.name} ({pl.handCount} cards)</button>);
             if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="cta" data-testid={`victim-${v}-cloth`} style={{ background: pl.color }} onClick={() => go(true)}>{pl.name} 🧵 cloth ({cloth})</button>);

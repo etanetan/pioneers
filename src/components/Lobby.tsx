@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
 import type { RoomView } from '@/lib/api';
-import ScenarioPicker, { CkOption, scenarioVp } from './ScenarioPicker';
+import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
+import { ckVpTarget } from '@/engine';
 
 export default function Lobby({ room, send, error }: { room: RoomView; send: (m: object) => void; error: string }) {
   const host = room.mySeat === room.hostSeat;
@@ -41,13 +42,13 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
         <div className="panel">
           <h2>Settings</h2>
           <div className="sl">Game</div>
-          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} onChange={s => set(s === 'base' ? { scenario: s } : { scenario: s, ck: false })} />
-          <CkOption host={host} value={!!room.settings.ck} onChange={v => set({ ck: v })} disabled={room.settings.maxPlayers === 2 || (room.settings.scenario ?? 'base') !== 'base'}
-            why={room.settings.maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Not available with Seafarers scenarios yet — pick the base game.'} />
+          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
+          <CkOption host={host} scenario={room.settings.scenario ?? 'base'} value={!!room.settings.ck} onChange={v => set({ ck: v })} disabled={!ckAllowed(room.settings.scenario ?? 'base', room.settings.maxPlayers)}
+            why={room.settings.maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
           <label>Players <span className="seg">{[2, 3, 4].map(n => <button key={n} data-testid={`lobby-players-${n}`} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
           {room.settings.maxPlayers === 2 && <p className="hint" data-testid="lobby-two-player-note">2-player variant: base board, Friendly Robber, 9-card hand limit, 15 VP to win by default.</p>}
           {room.settings.ck
-            ? <label>Victory points <b data-testid="lobby-ck-vp">13 (Cities &amp; Knights)</b></label>
+            ? <label>Victory points <b data-testid="lobby-ck-vp">{ckVpTarget(room.settings.scenario ?? 'base')} (Cities &amp; Knights{(room.settings.scenario ?? 'base') === 'base' ? '' : ', scenario +2'})</b></label>
             : (room.settings.scenario ?? 'base') === 'base'
             ? <label>Victory points <span className="seg">{vpOpts.map(n => <button key={n} disabled={!host} className={room.settings.vpTarget === n ? 'tab on' : 'tab'} onClick={() => set({ vpTarget: n })}>{n}</button>)}</span></label>
             : <label>Victory points <b>{scenarioVp(room.settings.scenario)} (set by scenario)</b></label>}

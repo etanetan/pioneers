@@ -39,6 +39,15 @@ export function ckPreMain(s: GameState, p: number, level: 'greedy' | 'smart', le
     }
   }
 
+  // 3b. Seafarers combo: chase the pirate off my own ships
+  if (s.sf.pirateInPlay && s.sf.pirate !== null) {
+    const pir = s.sf.pirate;
+    const mine = (h: number) => s.board.edges.filter(e => e.hexes.includes(h) && s.sf.ships[e.id] === p).length;
+    const theirs = (h: number) => s.board.edges.filter(e => e.hexes.includes(h) && s.sf.ships[e.id] !== null && s.sf.ships[e.id] !== p).length;
+    const pc = of('chasePirate');
+    if (pc.length && mine(pir) > 0) return pc.reduce((b, x) => ((theirs(x.hex) - 2 * mine(x.hex) + rnd() * 0.01) > (theirs(b.hex) - 2 * mine(b.hex)) ? x : b));
+  }
+
   // 4. defence: activate knights when the barbarians are close; recruit/promote toward a fair share of the strength needed
   const own = ck.knights.filter(k => k.owner === p);
   const potential = own.reduce((n, k) => n + k.level, 0);
@@ -86,7 +95,7 @@ export function ckProgressPlay(s: GameState, p: number, legal: Action[], rnd: Rn
   if (!plays.length) return null;
   const total = cardsList(s).reduce((n, c) => n + cardCount(s, p, c), 0);
   const scored = plays.filter(a => {
-    if (a.card === 'diplomacy') return s.roads[a.args!.edge!] !== p; // never cut my own network
+    if (a.card === 'diplomacy') return (s.roads[a.args!.edge!] ?? s.sf.ships[a.args!.edge!]) !== p; // never cut my own network (roads or ships)
     if (a.card === 'merchantFleet') return total >= 8;
     if (a.card === 'smithing' && a.args!.vertices!.length < 2 && plays.some(b => b.card === 'smithing' && b.args!.vertices!.length === 2)) return false;
     return true;

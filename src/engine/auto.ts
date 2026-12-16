@@ -59,9 +59,10 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
       return { type: 'moveRobber', hex, victim: victims.length ? pick(victims) : undefined };
     }
     case 'roadBuilding': {
-      const e = roadCount(s, s.current) >= LIMITS.road ? [] : s.board.edges.filter(e => legalRoad(s, s.current, e.id));
+      const only = s.ck?.freeOnly ?? null;
+      const e = only === 'ship' || roadCount(s, s.current) >= LIMITS.road ? [] : s.board.edges.filter(e => legalRoad(s, s.current, e.id));
       if (e.length) return { type: 'placeRoad', edge: pick(e).id };
-      const sh = s.scenario === 'base' || shipCount(s, s.current) >= LIMITS.ship ? [] : s.board.edges.filter(e => legalShip(s, s.current, e.id));
+      const sh = only === 'road' || s.scenario === 'base' || shipCount(s, s.current) >= LIMITS.ship ? [] : s.board.edges.filter(e => legalShip(s, s.current, e.id));
       return sh.length ? { type: 'placeShip', edge: pick(sh).id } : { type: 'endTurn' };
     }
     case 'main': return { type: 'endTurn' };

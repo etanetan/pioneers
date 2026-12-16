@@ -324,6 +324,7 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
   if (!legal.length) return null;
   const smart = level === 'smart';
   const pick = (): Action => {
+    if (sea && s.ck && s.phase === 'main' && level !== 'random') { const a = ckPreMain(s, p, level, legal, rnd); if (a) return a; } // combo: C&K knights/improvements first, then the Seafarers planner
     if (sea && s.phase !== 'discard') { const a = sfDecide(s, p, level, rnd, legal); if (a) return a; }
     switch (s.phase) {
       case 'ports': return choosePort(s, p, legal, level, rnd);

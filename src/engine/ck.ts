@@ -69,6 +69,10 @@ export function initCk(players: number): CkState {
     merchant: null,
     merchantPlays: Array(players).fill(0),
     displaced: null,
+    pirateStart: null,
+    pirateStartPending: false,
+    robberStart: -1,
+    freeOnly: null,
   };
 }
 
@@ -158,8 +162,15 @@ export function ckBarbarianAttack(s: GameState): void {
   if (!ck.robberActive) { // CN3087 p.6: the first attack moves the robber from the track to the desert
     ck.robberActive = true;
     const desert = s.board.hexes.find(h => h.terrain === 'desert');
-    if (desert) s.robber = desert.id;
+    if (ck.robberStart >= 0) s.robber = ck.robberStart; // Seafarers combo: the scenario's own starting robber hex
+    else if (desert) s.robber = desert.id;
     s.log.push('The robber is now active on the desert.');
+    // Seafarers combo (CN3087 p.12): the pirate waits on the last barbarian-track space and enters play after the FIRST attack,
+    // on the scenario's initial pirate hex.
+    if (s.scenario !== 'base' && !s.sf.pirateInPlay && ck.pirateStartPending) {
+      s.sf.pirateInPlay = true; s.sf.pirate = ck.pirateStart; ck.pirateStartPending = false;
+      s.log.push('The pirate enters play.');
+    }
   }
 }
 
@@ -178,9 +189,10 @@ export function ckProduce(s: GameState, sum: number): void {
     for (const v of h.vertices) {
       const b = s.buildings[v]; if (!b) continue;
       if (b.kind === 'settlement') {
-        if (h.terrain === 'gold') continue; // gold fields (Seafarers + C&K) produce resources only; not on the base board
+        if (h.terrain === 'gold') { s.sf.gold[b.owner] = (s.sf.gold[b.owner] ?? 0) + 1; continue; } // gold fields: resources only, never commodities (CN3087 p.12)
         owe(h.terrain, b.owner);
       } else {
+        if (h.terrain === 'gold') { s.sf.gold[b.owner] = (s.sf.gold[b.owner] ?? 0) + 2; continue; } // city on gold = 2 resources of choice, no commodity (CN3087 p.12)
         const prod = CK_CITY_PRODUCTION[h.terrain];
         if (!prod) continue;
         for (const [r, n] of Object.entries(prod.res)) for (let i = 0; i < (n ?? 0); i++) owe(r, b.owner);

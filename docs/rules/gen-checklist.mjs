@@ -283,6 +283,12 @@ for (const [sec, rules] of Object.entries(CK)) {
 const ckPart = md.split('## Cities & Knights')[1] ?? '';
 const ckDone = (ckPart.match(/\| \[x\] \|/g) || []).length, ckOpen = (ckPart.match(/\| \[ \] \|/g) || []).length;
 console.log(`C&K rows: ${ckDone + ckOpen}, ticked ${ckDone}, unticked ${ckOpen}`);
+// extra Cities & Knights + Seafarers rows (tests/ck-sf.test.ts, IDs CKSF-*); appended after the C&K count so they do not change it
+{
+  const sf = tests.filter(t => /^tests\/ck.*\.test\.ts$/.test(t.file) && /^CKSF-[A-Z]+ /.test(t.title));
+  md += '\n### Combining with Seafarers — extra checks (CKSF-*, tests/ck-sf.test.ts)\n\n' + HEAD + '\n';
+  for (const t of sf) { const id = t.title.split(' ')[0]; md += row(id, t.title.slice(id.length + 1), 'CN3087 p.12', t) + '\n'; }
+}
 
 // --- 2-player variant (docs/rules/2p.md): tests/two-player.test.ts, IDs 2P-* ---
 md += '\n## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rules/2p.md)\n\n' + HEAD + '\n';

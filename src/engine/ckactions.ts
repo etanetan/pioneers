@@ -6,7 +6,7 @@
 import { Action, Commodity, GameState, Hand, Improvement, Knight, RESOURCES, Resource } from './types';
 import { isLandTerrain, vertexLand } from './geo';
 import { CK_KNIGHT_LIMITS, CK_MAX_WALLS } from './ck';
-import { robberHexes, robberVictimsAt, steal } from './game';
+import { pirateHexes, pirateVictimsAt, robberHexes, robberVictimsAt, steal } from './game';
 
 /** Costs. CN3087 prints the cost icons on the player aid (not in the extracted text); these are the standard C&K costs. */
 export const CK_COSTS = {
@@ -45,30 +45,37 @@ export const ckKnightCanAct = (s: GameState, k: Knight): boolean => k.active && 
 export function knightReach(s: GameState, p: number, from: number): { empty: number[]; enemy: number[] } {
   const { vertices, edges } = s.board;
   const empty: number[] = [], enemy: number[] = [];
-  const seen = new Set<number>([from]);
-  const stack = [from];
+  // Seafarers combo (CN3087 p.12): routes are continuous runs of p's roads AND ships. Roads and ships join only at an
+  // intersection holding one of p's own pieces (building or knight), as in Seafarers; a state is (vertex, kind of the edge we arrived by).
+  const seen = new Set<string>(); const stops = new Set<number>([from]);
+  const stack: [number, number][] = [[from, 0]]; // kind 0 = start (any edge may leave)
+  seen.add(`${from}:0`);
   while (stack.length) {
-    const u = stack.pop()!;
+    const [u, arrived] = stack.pop()!;
+    const own = u === from || s.buildings[u]?.owner === p || knightAt(s, u)?.owner === p; // may switch between roads and ships here
     for (const e of vertices[u].edges) {
-      if (s.roads[e] !== p) continue;
+      const kind = s.roads[e] === p ? 1 : s.sf?.ships[e] === p ? 2 : 0;
+      if (!kind || (arrived && kind !== arrived && !own)) continue;
       const w = edges[e].a === u ? edges[e].b : edges[e].a;
-      if (seen.has(w)) continue;
-      seen.add(w);
+      const key = `${w}:${kind}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       const b = s.buildings[w]; const k = knightAt(s, w);
-      if (b) { if (b.owner === p) stack.push(w); continue; } // own building: pass through; opponent building: blocked
-      if (k) { if (k.owner === p) stack.push(w); else enemy.push(w); continue; }
-      empty.push(w); stack.push(w);
+      if (b) { if (b.owner === p) stack.push([w, kind]); continue; } // own building: pass through; opponent building: blocked
+      if (k) { if (k.owner === p) stack.push([w, kind]); else if (!enemy.includes(w)) enemy.push(w); continue; }
+      if (!stops.has(w)) { stops.add(w); empty.push(w); }
+      stack.push([w, kind]);
     }
   }
-  return { empty, enemy };
+  return { empty: empty.filter(v => v !== from), enemy };
 }
 
-/** Empty intersections where p may recruit a knight: next to one of p's roads, land, nothing standing there (no distance rule). */
+/** Empty intersections where p may recruit a knight: next to one of p's roads or ships (ships obey road rules, CN3087 p.12), land, nothing standing there (no distance rule). */
 export function recruitSpots(s: GameState, p: number): number[] {
   const out: number[] = [];
   for (const v of s.board.vertices) {
     if (s.buildings[v.id] || knightAt(s, v.id) || !vertexLand(s.board, v.id)) continue;
-    if (v.edges.some(e => s.roads[e] === p)) out.push(v.id);
+    if (v.edges.some(e => s.roads[e] === p || s.sf?.ships[e] === p)) out.push(v.id);
   }
   return out;
 }
@@ -181,6 +188,25 @@ export function ckAction(s: GameState, a: Action): string | null {
       const e = moveRobberTo(s, a.hex, a.victim); if (e) return e;
       k.active = false;
       s.log.push(`${name}'s knight chases away the robber.`);
+      return null;
+    }
+    case 'chasePirate': {
+      // Seafarers combo (CN3087 p.12): a knight on a sea intersection (or any knight touching the pirate's hex) chases the pirate like the robber.
+      const k = ownKnight(s, a.from); if (typeof k === 'string') return k;
+      if (!ckKnightCanAct(s, k)) return k.active ? 'A knight activated this turn cannot act until next turn' : 'That knight is not active';
+      if (!s.sf.pirateInPlay || s.sf.pirate === null) return 'The pirate is not in play yet';
+      if (!s.board.vertices[a.from].hexes.includes(s.sf.pirate)) return 'The knight must be next to the pirate';
+      if (!pirateHexes(s).includes(a.hex)) return 'Pirate must move to a different sea hex';
+      s.sf.pirate = a.hex;
+      const victims = pirateVictimsAt(s, a.hex, p);
+      if (victims.length > 0) {
+        let v = a.victim;
+        if (v === undefined && victims.length === 1) v = victims[0];
+        if (v === undefined || !victims.includes(v)) return 'Choose a valid victim';
+        steal(s, p, v);
+      } else if (a.victim !== undefined) return 'No such victim';
+      k.active = false;
+      s.log.push(`${name}'s knight chases away the pirate.`);
       return null;
     }
     case 'improveCity': {
