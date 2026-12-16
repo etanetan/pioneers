@@ -1,11 +1,4 @@
-## Friend playtest feedback (2026-12-15) — shipped
-- [x] Mobile: text/controls not fitting (≤480px: readable player names, hand tray fits, board clear of player strip, build labels)
-- [x] Mobile: button colors weird when tapped (hover styles only on hover-capable devices; no tap highlight)
-- [x] Counter-offer button hidden when you have no cards
-- [x] Build buttons (road/settlement/city/ship) disabled when there's nowhere to build
-- [ ] Still unknown: which phone/screen the "stuff not fitting" report came from — re-check on 320px and landscape if more reports come in
-
 # TODO (next 3)
-1. Click through the remaining C&K UI flows in a real browser (knight move/displace/chase, Treason/Guild Dues/Espionage/Wedding/Harbor modals, board-pick cards) and a desktop-width pass; deploy when Ethan approves.
-2. Play a full C&K game with humans on the live site; tune bot knight/progress play from what it shows.
-3. C&K + Seafarers combination (CK-051/052), then 5-6 players.
+1. Verify 5-6 player + C&K 5-6 numbers against the official extension rulebooks (docs/rules/p56.md warnings); browser-click SBP building and C&K knight move/displace flows.
+2. Room TTL/cleanup in Redis + rate limiting; watch Upstash command budget.
+3. Optional: rollout/search "expert" bot level; Seafarers 5-6p; more C&K+Seafarers scenarios in the lobby.
