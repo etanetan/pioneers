@@ -12,6 +12,12 @@ function boot(scenario: any, extra: object = {}) {
 }
 
 describe('seafarers rooms', () => {
+  it('a freshly created New World room already reports its scenario in the very first lobby view', () => {
+    const store = new Store(':memory:'); const hub = new Hub(store);
+    const host = store.register('host', 'secret1') as any;
+    const room = hub.create(host, { scenario: 'newWorld', maxPlayers: 4, vpTarget: 10 });
+    expect(hub.view(room, host).settings).toMatchObject({ scenario: 'newWorld' });
+  });
   it('cleanSettings validates scenario (default base, unknown ignored)', () => {
     expect(DEFAULTS.scenario).toBe('base');
     expect(cleanSettings({}).scenario).toBe('base');

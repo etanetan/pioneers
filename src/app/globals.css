@@ -86,7 +86,7 @@ input:focus { outline: none; border-color: #e8720c; }
 .chatin { margin: 0 8px 8px; padding: 7px 10px; background: #fff; border: 2px solid #c9b689; border-radius: 10px; }
 
 /* hand tray */
-.hand { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: #f7f1e1; border: 2px solid #d5c39d; border-radius: 18px; box-shadow: 0 4px 0 #b9a373, 0 10px 24px #0004; padding: 12px 18px 10px; min-width: 360px; max-width: calc(100vw - 700px); z-index: 6; overflow: visible; }
+.hand { position: absolute; bottom: 10px; left: 376px; right: 258px; width: fit-content; margin: 0 auto; background: #f7f1e1; border: 2px solid #d5c39d; border-radius: 18px; box-shadow: 0 4px 0 #b9a373, 0 10px 24px #0004; padding: 12px 18px 10px; min-width: 0; max-width: calc(100vw - 634px); z-index: 6; overflow: visible; }
 .cards { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; min-height: 84px; }
 .stack { position: relative; width: 62px; height: 84px; margin-right: 40px; flex: none; }
 .stk { position: absolute; top: 0; }
@@ -161,7 +161,7 @@ input:focus { outline: none; border-color: #e8720c; }
   .pn { font-size: 12px; } .ps { font-size: 10px; gap: 4px; } .vp { width: 28px; height: 28px; font-size: 15px; border-width: 2px; }
   .feed { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 60vh; border-radius: 18px 18px 0 0; border-bottom: 0; z-index: 50; padding-bottom: env(safe-area-inset-bottom); }
   .feed.closed { display: none; } .feedbody { height: 38vh; font-size: 14px; } .chatin { font-size: 16px; }
-  .hand { left: 4px; right: 4px; transform: none; min-width: 0; max-width: none; bottom: calc(66px + env(safe-area-inset-bottom)); padding: 8px 10px 6px; border-radius: 14px; overflow-x: auto; }
+  .hand { left: 4px; right: 4px; width: auto; margin: 0; min-width: 0; max-width: none; bottom: calc(66px + env(safe-area-inset-bottom)); padding: 8px 10px 6px; border-radius: 14px; overflow-x: auto; }
   .cards { flex-wrap: nowrap; gap: 10px; min-height: 66px; }
   .stack { width: 44px; height: 60px; margin-right: 22px; } .stack .card, .dev, .card { width: 44px; height: 60px; } .card { border-width: 2px; } .card-art svg { width: 32px; height: 28px; } .card-label { font-size: 7px; padding: 1px 0; } .dev .dl { display: none; } .dev .ci { font-size: 20px; }
   .badge-n { min-width: 22px; right: -7px; top: -7px; font-size: 13px; }
@@ -187,7 +187,7 @@ input:focus { outline: none; border-color: #e8720c; }
   .players { top: 36px; right: 4px; width: 184px; gap: 3px; } .pp { padding: 2px 5px; } .av { width: 24px; height: 24px; font-size: 12px; border-width: 2px; } .vp { width: 26px; height: 26px; font-size: 14px; border-width: 2px; }
   .pn { font-size: 12px; } .ps { font-size: 10px; }
   .feed { position: fixed; left: 8px; right: auto; bottom: 8px; width: 46vw; max-height: 85vh; z-index: 50; } .feed.closed { display: none; } .feedbody { height: 50vh; }
-  .hand { left: 4px; transform: none; right: 190px; bottom: 4px; min-width: 0; max-width: none; padding: 6px 10px 4px; overflow-x: auto; border-radius: 14px; }
+  .hand { left: 4px; width: auto; margin: 0; right: 190px; bottom: 4px; min-width: 0; max-width: none; padding: 6px 10px 4px; overflow-x: auto; border-radius: 14px; }
   .cards { flex-wrap: nowrap; min-height: 56px; gap: 10px; } .stack { width: 38px; height: 52px; margin-right: 20px; } .card, .stack .card, .dev { width: 38px; height: 52px; } .card .ci { font-size: 18px; } .dev .dl { display: none; }
   .actions { bottom: 4px; right: 4px; width: 184px; padding: 6px; gap: 5px; grid-template-columns: repeat(3, 1fr); }
   .act { min-height: 40px; padding: 2px; } .act .cost { display: none; } .act .ai { font-size: 17px; } .act .al { font-size: 9px; }
@@ -205,10 +205,14 @@ input:focus { outline: none; border-color: #e8720c; }
 .hand { overflow: visible; }
 .handscroll { overflow-x: auto; overflow-y: hidden; padding: 14px 14px 4px 4px; margin: -14px -14px -4px -4px; scrollbar-width: thin; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .cards { flex-wrap: nowrap; width: max-content; }
+.hand { --off: 10px; }
 .hand.snug .stack { margin-right: 30px; } .hand.snug .cards { gap: 10px; }
 .hand.tight .cards { gap: 6px; } .hand.tight .stack { margin-right: 22px; width: 52px; height: 72px; }
 .hand.tight .stack .card, .hand.tight .dev { width: 52px; height: 72px; } .hand.tight .dev .dl { font-size: 8px; } .hand.tight .dev .ci { font-size: 20px; } .hand.tight .card-art svg { width: 40px; height: 33px; }
-@media (max-width: 820px) { .hand.snug .stack, .hand.tight .stack { margin-right: 20px; width: 44px; height: 60px; } .hand.tight .stack .card, .hand.tight .dev { width: 44px; height: 60px; } .hand.tight .cards { gap: 6px; } .hand.tight .card-art svg { width: 32px; height: 28px; } }
+/* 9-10 kinds (nearly every resource + dev kind): squeeze so it fits between the log/zoom and the action panel at ~1280px */
+.hand.tiny { --off: 7px; } .hand.tiny .cards { gap: 3px; } .hand.tiny .stack { margin-right: 20px; width: 44px; height: 62px; }
+.hand.tiny .stack .card, .hand.tiny .dev { width: 44px; height: 62px; } .hand.tiny .dev .dl { font-size: 7.5px; } .hand.tiny .dev .ci { font-size: 18px; } .hand.tiny .card-art svg { width: 34px; height: 28px; } .hand.tiny .card-label { font-size: 7.5px; } .hand.tiny .sep { height: 56px; margin: 0 2px; }
+@media (max-width: 820px) { .hand.tiny .stack { margin-right: 20px; } .hand.tiny .cards { gap: 6px; } .hand.snug .stack, .hand.tight .stack { margin-right: 20px; width: 44px; height: 60px; } .hand.tight .stack .card, .hand.tight .dev { width: 44px; height: 60px; } .hand.tight .cards { gap: 6px; } .hand.tight .card-art svg { width: 32px; height: 28px; } }
 
 /* ---- Seafarers UI ---- */
 .scenarios { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; padding-right: 2px; }
