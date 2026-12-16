@@ -10,7 +10,7 @@ import { initCloth, clothAfterBuild, clothProduce, clothShipClosed, clothEndTurn
 import { initPirates, piratesAfterRoll, piratesShipAllowed, piratesPlayKnight, piratesEndOfAction, piratesWinOk, piratesBlockedVertex, piratesRobber } from './sf/pirates';
 import { initWonders, claimWonder, buildWonderLevel, wondersWin } from './sf/wonders';
 
-export const COLORS = ['#d9534f', '#3b82c4', '#e8a33d', '#4aa36b'];
+export const COLORS = ['#e0403a', '#2f8fe6', '#f59e1b', '#3aa85c'];
 export const COSTS = {
   road: { brick: 1, lumber: 1 } as Partial<Hand>,
   ship: { lumber: 1, wool: 1 } as Partial<Hand>,

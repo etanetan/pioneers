@@ -5,15 +5,96 @@ import { pickTap } from '@/lib/sfui';
 
 const S = 60;
 export const TERRAIN_COLOR: Record<string, string> = {
-  lumber: '#2f8f46', wool: '#93c83e', grain: '#f3c53a', brick: '#df6b35', ore: '#98a1a9', desert: '#e9dba6',
-  gold: '#e9a60c', sea: '#1f78c4', fog: '#aeb8c2',
+  lumber: '#2b8a3e', wool: '#9ed34f', grain: '#f6c42c', brick: '#e2662c', ore: '#93a7ba', desert: '#eddba4',
+  gold: '#f0b310', sea: '#1874c6', fog: '#aeb8c2',
 };
 export const TERRAIN_DARK: Record<string, string> = {
-  lumber: '#1f6a31', wool: '#6a9a22', grain: '#c99a12', brick: '#a9461b', ore: '#6f7880', desert: '#c4b377',
+  lumber: '#135c28', wool: '#5f9620', grain: '#a9790a', brick: '#9c3a10', ore: '#4f6377', desert: '#b9a066',
   gold: '#8a5a00', sea: '#4aa0e0', fog: '#7f8b97',
 };
 export const RES_ICON: Record<string, string> = { lumber: '🌲', wool: '🐑', grain: '🌾', brick: '🧱', ore: '⛰️', desert: '🌵', gold: '🪙' };
 export const RES_NAME: Record<string, string> = { lumber: 'Lumber', wool: 'Wool', grain: 'Grain', brick: 'Brick', ore: 'Ore', gold: 'Gold' };
+/** Bold flat illustrated terrain icons drawn as SVG (no emoji on hexes). Centred on 0,0; roughly ±24 x ±20. */
+export function TerrainArt({ terrain, x, y, scale = 1 }: { terrain: string; x: number; y: number; scale?: number }) {
+  let art: React.ReactNode = null;
+  if (terrain === 'lumber') {
+    const pine = (dx: number, sc: number, tone: string) => (
+      <g transform={`translate(${dx},0) scale(${sc})`}>
+        <rect x={-2.6} y={5} width={5.2} height={11} fill="#5b3a1a" />
+        <path d="M0,-25 L13,-7 L6.5,-7 L16,7 L-16,7 L-6.5,-7 L-13,-7 Z" fill={tone} stroke="#0c3a1a" strokeWidth={1.7} strokeLinejoin="round" />
+      </g>
+    );
+    art = <>{pine(-20, 0.7, '#1e7a37')}{pine(20, 0.7, '#1e7a37')}{pine(0, 0.98, '#145f2b')}</>;
+  } else if (terrain === 'wool') {
+    art = (
+      <>
+        <path d="M-13,8 v10 M-4,10 v9 M8,10 v9 M16,8 v10" stroke="#4a4030" strokeWidth={3} strokeLinecap="round" />
+        <g fill="#fffdf6" stroke="#8a7640" strokeWidth={1.8} strokeLinejoin="round">
+          <ellipse cx={2} cy={-2} rx={20} ry={12.5} />
+          <circle cx={-12} cy={-9} r={7} /><circle cx={0} cy={-13} r={8} /><circle cx={12} cy={-9} r={7} /><circle cx={17} cy={1} r={6.5} /><circle cx={-16} cy={1} r={6} />
+        </g>
+        <ellipse cx={-21} cy={-4} rx={6.5} ry={5} fill="#3d3a35" stroke="#fffdf6" strokeWidth={1.4} />
+        <circle cx={-23} cy={-5.5} r={1.4} fill="#fff" />
+      </>
+    );
+  } else if (terrain === 'grain') {
+    const stalk = (dx: number, rot: number) => (
+      <g transform={`translate(${dx},0) rotate(${rot})`}>
+        <path d="M0,19 Q-2,6 0,-13" stroke="#7a4a04" strokeWidth={2.6} fill="none" strokeLinecap="round" />
+        {[-13, -6, 1, 8].map((gy, i) => (
+          <g key={i}>
+            <ellipse cx={-5} cy={gy} rx={4.4} ry={2.7} transform={`rotate(-32 ${-5} ${gy})`} fill="#ffe680" stroke="#7a4a04" strokeWidth={1.4} />
+            <ellipse cx={5} cy={gy} rx={4.4} ry={2.7} transform={`rotate(32 ${5} ${gy})`} fill="#ffe680" stroke="#7a4a04" strokeWidth={1.4} />
+          </g>
+        ))}
+        <ellipse cx={0} cy={-17} rx={3} ry={5} fill="#ffe680" stroke="#7a4a04" strokeWidth={1.4} />
+      </g>
+    );
+    art = <>{stalk(-19, -22)}{stalk(19, 22)}{stalk(0, 0)}</>;
+  } else if (terrain === 'brick') {
+    art = (
+      <g stroke="#74220a" strokeWidth={1.7} strokeLinejoin="round">
+        <rect x={-23} y={6} width={22} height={11} rx={1.5} fill="#b23a12" />
+        <rect x={1} y={6} width={22} height={11} rx={1.5} fill="#b23a12" />
+        <rect x={-23} y={-6} width={22} height={11} rx={1.5} fill="#cf501c" />
+        <rect x={1} y={-6} width={22} height={11} rx={1.5} fill="#cf501c" />
+        <rect x={-11} y={-18} width={22} height={11} rx={1.5} fill="#e56b2e" />
+      </g>
+    );
+  } else if (terrain === 'ore') {
+    art = (
+      <g strokeLinejoin="round" strokeWidth={1.7}>
+        <path d="M-27,15 L-9,-15 L9,15 Z" fill="#63788d" stroke="#36485a" />
+        <path d="M-9,-15 L-16.5,-4 L-12.5,-3 L-9,-7 L-5,-3 L-1.5,-4 Z" fill="#f1f6fa" stroke="#36485a" />
+        <path d="M-2,15 L14,-20 L29,15 Z" fill="#9db0c1" stroke="#36485a" />
+        <path d="M14,-20 L7.5,-8.5 L11.5,-7.5 L14,-11 L16.5,-7.5 L20.5,-8.5 Z" fill="#f7fafc" stroke="#36485a" />
+      </g>
+    );
+  } else if (terrain === 'desert') {
+    art = (
+      <>
+        <path d="M-24,15 Q-14,11 -2,14 T24,14" stroke="#c9ad6a" strokeWidth={2.4} fill="none" strokeLinecap="round" />
+        <g stroke="#1f5a26" strokeWidth={2} fill="#3f9a48" strokeLinejoin="round">
+          <rect x={-5} y={-18} width={10} height={30} rx={5} />
+          <rect x={-16} y={-16} width={7} height={17} rx={3.5} />
+          <rect x={-11} y={1} width={9} height={6} rx={2} />
+          <rect x={9} y={-12} width={7} height={17} rx={3.5} />
+          <rect x={2} y={2} width={10} height={6} rx={2} />
+        </g>
+      </>
+    );
+  } else if (terrain === 'gold') {
+    art = (
+      <g stroke="#7a4a00" strokeWidth={1.7} strokeLinejoin="round">
+        <ellipse cx={-13} cy={6} rx={11} ry={7} fill="#ffe066" />
+        <ellipse cx={11} cy={8} rx={12} ry={7.5} fill="#ffd23e" />
+        <ellipse cx={-1} cy={-7} rx={12} ry={8} fill="#ffe98a" />
+        <path d="M-6,-9 l4,-2 l1,4" stroke="#fff8c8" strokeWidth={2} fill="none" strokeLinecap="round" />
+      </g>
+    );
+  }
+  return <g transform={`translate(${x},${y}) scale(${scale})`} pointerEvents="none">{art}</g>;
+}
 const PIPS: Record<number, number> = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
 const isLand = (t: string) => t !== 'sea' && t !== 'fog';
 
@@ -31,11 +112,33 @@ interface Props {
   choose?: number[]; onAmbiguous?: (x: number, y: number, ids: number[]) => void;
 }
 
-/** SVG viewBox for a board: the base board keeps its fixed frame; scenario maps fit their vertex extents. */
+const HARBOR_DIST = 0.72, HARBOR_R = 18;
+/** Harbour token anchor (board units): edge midpoint pushed outward, away from the board centre (base) or the land hex. */
+function harborAnchor(b: ClientState['board'], i: number, base: boolean) {
+  const h = b.harbors[i]; const e = b.edges[h.edge]; const A = b.vertices[e.a], B = b.vertices[e.b];
+  const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+  let dx = mx, dy = my;
+  if (!base) {
+    const land = e.hexes.find(x => isLand(b.hexes[x].terrain)) ?? e.hexes[0];
+    const lc = b.hexes[land]; const cxh = Math.sqrt(3) * (lc.q + lc.r / 2), cyh = 1.5 * lc.r;
+    dx = mx - cxh; dy = my - cyh;
+  }
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: mx + (dx / len) * HARBOR_DIST, y: my + (dy / len) * HARBOR_DIST, mx, my };
+}
+/** SVG viewBox for a board: tight around vertices + harbour tokens (base) or vertex extents (scenario maps). */
 export function boardViewBox(b: ClientState['board'], base: boolean) {
-  if (base) return { x: -340, y: -312, w: 680, h: 624 };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const v of b.vertices) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+  if (base) {
+    const r = (HARBOR_R + 2) / S;
+    for (let i = 0; i < b.harbors.length; i++) {
+      const a = harborAnchor(b, i, true);
+      x0 = Math.min(x0, a.x - r); x1 = Math.max(x1, a.x + r); y0 = Math.min(y0, a.y - r); y1 = Math.max(y1, a.y + r);
+    }
+    const pad = 8;
+    return { x: x0 * S - pad, y: y0 * S - pad, w: (x1 - x0) * S + 2 * pad, h: (y1 - y0) * S + 2 * pad };
+  }
   const pad = 80;
   return { x: x0 * S - pad, y: y0 * S - pad, w: (x1 - x0) * S + 2 * pad, h: (y1 - y0) * S + 2 * pad };
 }
@@ -124,8 +227,8 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
   return (
     <svg ref={ref} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} aria-label="board" className="board" data-scenario={s.scenario} onClick={onSvgClick}>
       <defs>
-        <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" /></filter>
         <filter id="drop"><feDropShadow dx="0" dy="2" stdDeviation="1.5" floodOpacity=".45" /></filter>
+        <filter id="landshadow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" floodOpacity=".35" /></filter>
         <pattern id="wave" width="44" height="26" patternUnits="userSpaceOnUse"><path d="M0 13 Q11 5 22 13 T44 13" stroke="#ffffff1c" strokeWidth="2" fill="none" /></pattern>
         <pattern id="wave2" width="30" height="18" patternUnits="userSpaceOnUse"><path d="M0 9 Q7.5 2 15 9 T30 9" stroke="#ffffff55" strokeWidth="1.8" fill="none" /></pattern>
         <radialGradient id="mist" cx="50%" cy="45%" r="65%"><stop offset="0%" stopColor="#e4e9ee" /><stop offset="100%" stopColor="#8e9aa6" /></radialGradient>
@@ -139,10 +242,9 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           <polygon points={hexPts(h)} fill="url(#wave2)" opacity={0.5} />
         </g>
       ))}
-      {/* land: glow + sand rim (never around open sea) */}
-      <g strokeLinejoin="round">
-        {b.hexes.filter(h => h.terrain !== 'sea').map(h => <polygon key={'g' + h.id} points={hexPts(h)} fill="#7fe4ff" stroke="#7fe4ff" strokeWidth={30} filter="url(#glow)" opacity={h.terrain === 'fog' ? 0.35 : 0.8} />)}
-        {b.hexes.filter(h => h.terrain !== 'sea').map(h => <polygon key={'r' + h.id} points={hexPts(h)} fill={h.terrain === 'fog' ? '#c3ccd5' : '#ecc785'} stroke={h.terrain === 'fog' ? '#c3ccd5' : '#ecc785'} strokeWidth={20} />)}
+      {/* land: thin sandy coastline + soft shadow (no glow) */}
+      <g strokeLinejoin="round" filter="url(#landshadow)">
+        {b.hexes.filter(h => h.terrain !== 'sea').map(h => <polygon key={'r' + h.id} points={hexPts(h)} fill={h.terrain === 'fog' ? '#c3ccd5' : '#ecdcae'} stroke={h.terrain === 'fog' ? '#c3ccd5' : '#ecdcae'} strokeWidth={12} />)}
       </g>
       {b.hexes.map(h => {
         const { x: cx, y: cy } = center(h.id);
@@ -151,16 +253,15 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         const vil = h.village ? villageOf(h.id) : undefined;
         return (
           <g key={h.id} data-testid={`hex-${h.id}`} data-terrain={h.terrain} onClick={() => can && onHex(h.id)} style={{ cursor: can ? 'pointer' : 'default' }}>
-            {!sea && <polygon points={hexPts(h)} fill={fog ? 'url(#mist)' : h.terrain === 'gold' ? 'url(#goldgrad)' : TERRAIN_COLOR[h.terrain]} stroke={TERRAIN_DARK[h.terrain]} strokeWidth={2} strokeLinejoin="round" />}
-            {h.terrain === 'gold' && <g fill="#fff6c8" opacity={0.9} pointerEvents="none"><text x={cx - 34} y={cy - 18} fontSize={14}>✦</text><text x={cx + 24} y={cy - 4} fontSize={11}>✦</text><text x={cx - 24} y={cy + 36} fontSize={11}>✦</text><text x={cx + 20} y={cy + 40} fontSize={14}>✦</text></g>}
+            {!sea && <polygon points={hexPts(h)} fill={fog ? 'url(#mist)' : h.terrain === 'gold' ? 'url(#goldgrad)' : TERRAIN_COLOR[h.terrain]} stroke={fog ? '#8e9aa6' : TERRAIN_DARK[h.terrain]} strokeWidth={2.5} strokeLinejoin="round" />}
             {sea && <polygon points={hexPts(h)} fill="transparent" />}
             {fog && <g opacity={0.7} fill="#fff"><circle cx={cx - 22} cy={cy - 14} r={14} /><circle cx={cx + 20} cy={cy - 18} r={11} /><circle cx={cx - 8} cy={cy + 20} r={13} /><circle cx={cx + 26} cy={cy + 14} r={10} /></g>}
             {fog && <text x={cx} y={cy + 14} textAnchor="middle" fontSize={40} fontWeight={900} fill="#56626e" stroke="#fff" strokeWidth={1}>?</text>}
-            {!sea && !fog && <text x={cx} y={h.number ? cy - 21 : cy + 8} textAnchor="middle" fontSize={h.number ? 20 : 30} opacity={0.9}>{RES_ICON[h.terrain]}</text>}
+            {!sea && !fog && <TerrainArt terrain={h.terrain} x={cx} y={h.number ? cy - 22 : cy} scale={h.number ? 0.84 : 1.08} />}
             {h.number && (<g filter="url(#drop)">
-              <circle cx={cx} cy={cy + 8} r={18} fill="#f8f1dc" stroke="#cdbb8a" strokeWidth={1.5} />
-              <text x={cx} y={cy + 13} textAnchor="middle" fontSize={17} fontWeight={800} fill={hot ? '#c8202a' : '#2a2a2a'}>{h.number}</text>
-              <g fill={hot ? '#c8202a' : '#444'}>{Array.from({ length: PIPS[h.number!] }).map((_, i) => <circle key={i} cx={cx + (i - (PIPS[h.number!] - 1) / 2) * 4.4} cy={cy + 20} r={1.4} />)}</g>
+              <circle cx={cx} cy={cy + 15} r={19} fill="#fdf8e8" stroke="#b09c70" strokeWidth={1.6} />
+              <text x={cx} y={cy + 15.5} textAnchor="middle" fontSize={20} fontWeight={900} fill={hot ? '#c62828' : '#232323'}>{h.number}</text>
+              <g fill={hot ? '#c62828' : '#333'}>{Array.from({ length: PIPS[h.number!] }).map((_, i) => <circle key={i} cx={cx + (i - (PIPS[h.number!] - 1) / 2) * 4.8} cy={cy + 25.5} r={1.55} />)}</g>
             </g>)}
             {h.village && (
               <g data-testid={`village-${h.id}`} filter="url(#drop)">
@@ -190,22 +291,15 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         );
       })}
       {b.harbors.map((h, i) => {
-        const e = b.edges[h.edge]; const A = b.vertices[e.a], B = b.vertices[e.b];
-        const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
-        let dx = mx, dy = my; // base board: away from the board centre
-        if (!base) { // away from the land hex on this edge
-          const land = e.hexes.find(x => isLand(b.hexes[x].terrain)) ?? e.hexes[0]; const c = center(land);
-          dx = mx - c.x / S; dy = my - c.y / S;
-        }
-        const len = Math.hypot(dx, dy) || 1;
-        const hx = px(mx + (dx / len) * 0.8), hy = px(my + (dy / len) * 0.8);
+        const a = harborAnchor(b, i, base);
+        const hx = px(a.x), hy = px(a.y);
         return (
           <g key={i} filter="url(#drop)" data-testid={`harbor-${i}`}>
-            <line x1={px(A.x)} y1={px(A.y)} x2={hx} y2={hy} stroke="#8a5a2b" strokeWidth={4} strokeLinecap="round" />
-            <line x1={px(B.x)} y1={px(B.y)} x2={hx} y2={hy} stroke="#8a5a2b" strokeWidth={4} strokeLinecap="round" />
-            <circle cx={hx} cy={hy} r={19} fill={h.type === 'any' ? '#f4ead0' : TERRAIN_COLOR[h.type]} stroke="#fff" strokeWidth={2.5} />
-            {h.type !== 'any' && <text x={hx} y={hy - 3} textAnchor="middle" fontSize={13}>{RES_ICON[h.type]}</text>}
-            <text x={hx} y={hy + (h.type === 'any' ? 5 : 12)} textAnchor="middle" fontSize={h.type === 'any' ? 13 : 10} fontWeight={800} fill={h.type === 'any' ? '#333' : '#fff'} stroke={h.type === 'any' ? 'none' : '#0006'} strokeWidth={0.4}>{h.type === 'any' ? '3:1' : '2:1'}</text>
+            <line x1={px(b.vertices[b.edges[h.edge].a].x)} y1={px(b.vertices[b.edges[h.edge].a].y)} x2={hx} y2={hy} stroke="#8a5a2b" strokeWidth={4} strokeLinecap="round" />
+            <line x1={px(b.vertices[b.edges[h.edge].b].x)} y1={px(b.vertices[b.edges[h.edge].b].y)} x2={hx} y2={hy} stroke="#8a5a2b" strokeWidth={4} strokeLinecap="round" />
+            <circle cx={hx} cy={hy} r={HARBOR_R} fill={h.type === 'any' ? '#f6edd2' : TERRAIN_COLOR[h.type]} stroke="#fff" strokeWidth={2.5} />
+            {h.type !== 'any' && <TerrainArt terrain={h.type} x={hx} y={hy - 5} scale={0.46} />}
+            <text x={hx} y={hy + (h.type === 'any' ? 5 : 11.5)} textAnchor="middle" fontSize={h.type === 'any' ? 14 : 9} fontWeight={900} fill={h.type === 'any' ? '#3a2f18' : '#fff'} stroke={h.type === 'any' ? 'none' : '#0007'} strokeWidth={0.4}>{h.type === 'any' ? '3:1' : '2:1'}</text>
           </g>
         );
       })}
@@ -225,8 +319,8 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         }
         if (owner !== null) {
           return (
-            <g key={e.id} data-testid={`edge-${e.id}`}>
-              <line {...l} stroke="#000a" strokeWidth={11} strokeLinecap="round" /><line {...l} stroke={s.players[owner].color} strokeWidth={7} strokeLinecap="round" />
+            <g key={e.id} data-testid={`edge-${e.id}`} filter="url(#drop)">
+              <line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" /><line {...l} stroke={s.players[owner].color} strokeWidth={7.5} strokeLinecap="round" />
             </g>
           );
         }
@@ -276,12 +370,12 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         if (!bd && !can) return null;
         const x = px(v.x), y = px(v.y);
         const col = bd ? s.players[bd.owner].color : myColor;
-        const settle = `${x - 10},${y + 8} ${x - 10},${y - 3} ${x},${y - 13} ${x + 10},${y - 3} ${x + 10},${y + 8}`;
-        const city = `${x - 15},${y + 10} ${x - 15},${y - 5} ${x - 6},${y - 5} ${x - 6},${y - 13} ${x + 4},${y - 20} ${x + 14},${y - 13} ${x + 14},${y - 5} ${x + 15},${y - 5} ${x + 15},${y + 10}`;
+        const settle = `${x - 12},${y + 10} ${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4} ${x + 12},${y + 10}`;
+        const city = `${x - 17},${y + 11} ${x - 17},${y - 7} ${x - 7},${y - 7} ${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18} ${x + 16},${y - 7} ${x + 17},${y - 7} ${x + 17},${y + 11}`;
         return (
           <g key={v.id} data-testid={`vertex-${v.id}`} onClick={() => can && onVertex(v.id)} style={{ cursor: can ? 'pointer' : 'default' }} filter={bd ? 'url(#drop)' : undefined}>
-            {bd ? <polygon points={bd.kind === 'settlement' ? settle : city} fill={col} stroke="#000" strokeWidth={2} strokeLinejoin="round" />
-              : <><circle cx={x} cy={y} r={13} fill="#fff" fillOpacity={0.25} /><polygon points={settle} fill={col} fillOpacity={0.7} stroke="#fff" strokeWidth={1.5} className="pulse" /></>}
+            {bd ? <polygon points={bd.kind === 'settlement' ? settle : city} fill={col} stroke="#fff" strokeWidth={3} strokeLinejoin="round" />
+              : <><circle cx={x} cy={y} r={14} fill="#fff" fillOpacity={0.22} /><polygon points={settle} fill={col} fillOpacity={0.7} stroke="#fff" strokeWidth={2} strokeLinejoin="round" className="pulse" /></>}
             {can && <circle cx={x} cy={y - 3} r={vHit} fill="transparent" />}
             {can && bd && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
           </g>

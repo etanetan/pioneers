@@ -39,7 +39,7 @@ input:focus { outline: none; border-color: #f06a00; }
 
 /* game */
 .gv { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #1a7fd8 0%, #1266b6 55%, #0c4a8c 100%); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-.boardwrap { position: absolute; inset: 44px 250px 110px 330px; }
+.boardwrap { position: absolute; inset: 40px 244px 100px 300px; }
 .panzoom { position: absolute; inset: 0; touch-action: none; overflow: hidden; }
 .pzin { width: 100%; height: 100%; transform-origin: 0 0; }
 .board { width: 100%; height: 100%; display: block; }
