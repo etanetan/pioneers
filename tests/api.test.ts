@@ -182,4 +182,42 @@ describe('api rooms (serverless roomOp)', () => {
     const live = (await createRoomOp(b, host.u, {})).body.code;
     expect((await roomOp(b, live, null, { t: 'chat', text: 'x' })).body.error).toMatch(/Join/);
   });
+
+  it('lost guest cookie: an unseated guest with the same name can reclaim the offline guest seat; seated/online seats and accounts are protected', async () => {
+    const b = new MemoryBackend();
+    const host = await newUser(b, 'Jules');
+    const created = await createRoomOp(b, host.u, { maxPlayers: 3, bots: 2 });
+    const code = created.body.code as string;
+    await roomOp(b, code, host.u, { t: 'start' }, { now: 1_000_000 });
+
+    // a fresh guest with the same display name (simulates a lost cookie) is unseated but may rejoin
+    const t0 = 1_000_000;
+    const lost = await newUser(b, 'Jules');
+    // while the real owner is still polling, the seat is protected
+    let peek = await roomOp(b, code, lost.u, null, { now: t0 + 5000 });
+    expect(peek.body.room.mySeat).toBeNull();
+    expect(peek.body.room.canRejoin).toBe(false);
+    expect((await roomOp(b, code, lost.u, { t: 'rejoin' }, { now: t0 + 5000 })).body.error).toMatch(/No seat/);
+    // once the old session has gone quiet (no poll for ONLINE_MS) the seat can be taken back by name
+    peek = await roomOp(b, code, lost.u, null, { now: t0 + 21_000 });
+    expect(peek.body.room.canRejoin).toBe(true);
+    const rj = await roomOp(b, code, lost.u, { t: 'rejoin' }, { now: t0 + 21_000 });
+    expect(rj.body.error).toBeUndefined();
+    expect(rj.body.room.mySeat).toBe(0);
+    // idempotent afterwards, and the reclaimed seat works like a normal seat
+    expect((await roomOp(b, code, lost.u, { t: 'rejoin' }, { now: t0 + 21_500 })).body.room.mySeat).toBe(0);
+    expect((await roomOp(b, code, lost.u, { t: 'chat', text: 'back' }, { now: t0 + 22_000 })).body.error).toBeUndefined();
+    // the old guest id is now a bystander, not a seat
+    const oldView = await roomOp(b, code, host.u, null, { now: t0 + 22_000 });
+    expect(oldView.body.room.mySeat).toBeNull();
+
+    // account seats are never reclaimable by name
+    const acct = await b.register('AcctOwner', 'secret1');
+    const c2 = (await createRoomOp(b, acct as any, { maxPlayers: 3 })).body.code as string;
+    await roomOp(b, c2, acct as any, { t: 'start' }, { now: 2_000_000 });
+    const impostor = await newUser(b, 'AcctOwner');
+    const v2 = await roomOp(b, c2, impostor.u, null, { now: 2_100_000 });
+    expect(v2.body.room.canRejoin).toBe(false);
+    expect((await roomOp(b, c2, impostor.u, { t: 'rejoin' }, { now: 2_100_000 })).body.error).toMatch(/No seat/);
+  });
 });

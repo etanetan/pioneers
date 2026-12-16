@@ -34,9 +34,10 @@ export type RoomMsg =
   | { t: 'start' }
   | { t: 'settings'; settings: any }
   | { t: 'join' }
+  | { t: 'rejoin' }
   | { t: 'leave' };
 
-const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name first', chat: 'Join the game to chat', start: 'Sign in or pick a name first', settings: 'Sign in or pick a name first', join: 'Sign in or pick a name first' };
+const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name first', chat: 'Join the game to chat', start: 'Sign in or pick a name first', settings: 'Sign in or pick a name first', join: 'Sign in or pick a name first', rejoin: 'Sign in or pick a name first' };
 
 /**
  * One room request transaction: lock -> load -> apply message -> auto-advance (timers + bots) -> save -> view.
@@ -86,6 +87,7 @@ export async function roomOp(
           case 'start': err = hub.start(room, user!); break;
           case 'settings': err = hub.setSettings(room, user!, msg.settings); break;
           case 'join': { const r = hub.join(code, user!); err = typeof r === 'string' ? r : null; break; }
+          case 'rejoin': err = hub.rejoin(room, user!); break;
           case 'leave': hub.leave(room, user!); err = null; break;
           default: err = 'Unknown message';
         }

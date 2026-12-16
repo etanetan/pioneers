@@ -19,6 +19,7 @@ export interface Room {
 export interface RoomView {
   code: string; settings: Settings; status: Room['status']; hostSeat: number; mySeat: number | null;
   seats: { name: string; color: string; online: boolean; isGuest: boolean; bot?: BotLevel }[];
+  canRejoin: boolean; // viewer is an unseated guest who may take back an offline guest seat with their name (see Hub.rejoin)
   game: ClientState | null; chat: ChatMsg[]; deadline: number | null; now: number;
   botDue: number | null; botSeat: number | null; // bot pacing: due time of the next bot action + which bot is up
 }
@@ -103,6 +104,33 @@ export class Hub {
     if (r.status !== 'lobby') return 'Game already started';
     if (r.seats.length + r.settings.bots >= r.settings.maxPlayers) return 'Game is full';
     r.seats.push({ userId: u.id, name: u.name, isGuest: u.isGuest }); this.save(r); return r;
+  }
+
+  /** Guest seat an unseated guest may take back by display name after losing their cookie: the seat must be a guest seat,
+   *  not a bot, and its owner must not be polling right now (a sitting player is never displaced). */
+  reclaimSeat(r: Room, u: User | null): number | null {
+    if (!u || !u.isGuest || r.status === 'over') return null;
+    const on = this.online.get(r.code);
+    const nm = u.name.trim().toLowerCase();
+    for (let i = 0; i < r.seats.length; i++) {
+      const s = r.seats[i];
+      if (s.bot || !s.isGuest || s.userId === u.id) continue;
+      if (s.name.trim().toLowerCase() !== nm) continue;
+      if (s.userId > 0 && on?.get(s.userId)) continue; // that seat is still actively polling: don't steal it
+      return i;
+    }
+    return null;
+  }
+
+  /** Reclaim the offline guest seat that matches this guest's name (cookie lost -> new guest id). Null = ok / error. */
+  rejoin(r: Room, u: User): string | null {
+    if (this.seatOf(r, u) !== null) return null; // already seated
+    if (r.status === 'over') return 'This game is already over';
+    const i = this.reclaimSeat(r, u);
+    if (i === null) return 'No seat to rejoin — ask the host for a fresh invite';
+    r.seats[i].userId = u.id;
+    this.save(r);
+    return null;
   }
 
   leave(r: Room, u: User) {
@@ -285,6 +313,7 @@ export class Hub {
       code: r.code, settings: r.settings, status: r.status, mySeat: seat,
       hostSeat: r.seats.findIndex(s => s.userId === r.host),
       seats: r.seats.map((s, i) => ({ name: s.name, color: COLORS[i], online: s.bot ? true : !!on?.get(s.userId), isGuest: s.isGuest, bot: s.bot })),
+      canRejoin: this.reclaimSeat(r, u) !== null,
       game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
       botDue: r.status === 'playing' ? r.botDue ?? null : null, botSeat: this.botSeat(r),
     };

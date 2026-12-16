@@ -25,10 +25,9 @@ export function pickTap(px: number, py: number, cands: TapCand[], reach = 40, ma
 /** Initial pan/zoom for a board whose viewBox aspect is `aspect` (w/h) inside a w x h container. */
 export function fitTransform(aspect: number, w: number, h: number): { x: number; y: number; k: number } {
   if (!(w > 0) || !(h > 0) || !(aspect > 0)) return { x: 0, y: 0, k: 1 };
-  const boardH = Math.min(h, w / aspect); // 'meet' fit: rendered height of the board at k=1
-  // portrait box + wide map: zoom so the map fills more of the height, capped so it stays readable as a map
-  const k = w < h && aspect > 1.15 ? Math.min(1.8, Math.max(1, h / boardH * 0.85)) : 1;
-  return { x: (w - w * k) / 2, y: (h - h * k) / 2, k };
+  // Home view = whole board visible ('meet' fit is done by the SVG's own viewBox): no cropping on wide scenario maps in
+  // portrait. Players can still pinch / wheel / +- to zoom in, and ⤢ brings them back here.
+  return { x: 0, y: 0, k: 1 };
 }
 export const isWideMap = (aspect: number) => aspect > 1.15;
 
