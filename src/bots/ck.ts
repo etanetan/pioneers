@@ -113,7 +113,7 @@ export function ckRespondPick(s: GameState, p: number, level: 'greedy' | 'smart'
   const best = (score: (a: A<'ckRespond'>) => number) => rs.reduce((b, x) => (score(x) > score(b) ? x : b));
   const cardsScore = (a: A<'ckRespond'>) => Object.entries(a.cards ?? {}).reduce((n, [c, k]) => n + (CARD_VAL[c] ?? 1) * (k ?? 0), 0);
   switch (q.kind) {
-    case 'draw': return best(a => ck.improvements[p][a.deck!] + rnd() * 0.1);
+    case 'draw': return best(a => (a.deck === 'science' ? 3 : a.deck === 'politics' ? 1 : 0) + rnd() * 0.1);
     case 'discardCard': return best(a => -(CARD_KEEP[a.card!] ?? 3));
     case 'harbor': return best(a => s.players[p].comm[a.comm!] - (CARD_VAL[a.comm!] ?? 1) * 0.1);
     case 'wedding': return best(a => -cardsScore(a));

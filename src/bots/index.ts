@@ -6,6 +6,7 @@ import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, t
 import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
 import { ckPreMain, ckRespondPick, ckAlchemyPick } from './ck';
+import { ckSmartPre } from './cksmart';
 import { ACCEPT_WORTH, proposeTradeFor, tradeWorth } from './trade';
 
 export type BotLevel = 'random' | 'greedy' | 'smart';
@@ -344,7 +345,7 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
         return { type: 'roll' };
       }
       case 'main': {
-        if (s.ck && level !== 'random') { const a = ckPreMain(s, p, level, legal, rnd); if (a) return a; }
+        if (s.ck && level !== 'random') { const a = level === 'smart' ? ckSmartPre(s, p, legal, rnd) : ckPreMain(s, p, level, legal, rnd); if (a) return a; }
         return level === 'smart' ? smartMain(s, p, legal, rnd) : level === 'greedy' ? greedyMain(s, p, legal, rnd) : randomMain(legal, rnd);
       }
     }
