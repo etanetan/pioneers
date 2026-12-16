@@ -7,14 +7,14 @@ import AuthForm from './Auth';
 export default function Home() {
   const { me, loaded, refresh } = useMe();
   const router = useRouter();
-  const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false);
+  const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(0); const [botLevel, setBotLevel] = useState('smart');
   const [mine, setMine] = useState<any[]>([]); const [pubs, setPubs] = useState<any[]>([]); const [code, setCode] = useState('');
   useEffect(() => {
     const load = async () => { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
     load(); const t = setInterval(load, 4000); return () => clearInterval(t);
   }, [me]);
   const create = async () => {
-    const r = await api('/api/rooms', { maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub });
+    const r = await api('/api/rooms', { maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub, bots: Math.min(bots, maxPlayers - 1), botLevel });
     if (r.code) router.push(`/room/${r.code}`);
   };
   return (
@@ -33,7 +33,8 @@ export default function Home() {
             <label>Players <span className="seg">{[3, 4].map(n => <button key={n} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => setMax(n)}>{n}</button>)}</span></label>
             <label>Victory points <span className="seg">{[8, 10, 12].map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
             <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} className={timer === n ? 'tab on' : 'tab'} onClick={() => setTimer(n as number)}>{l}</button>)}</span></label>
-            <label>Bots <select disabled><option>0 (coming in M6)</option></select></label>
+            <label>Bots <span className="seg">{[0, 1, 2, 3].map(n => <button key={n} data-testid={`bots-${n}`} disabled={n > maxPlayers - 1} className={bots === n ? 'tab on' : 'tab'} onClick={() => setBots(n)}>{n}</button>)}</span></label>
+            {bots > 0 && <label>Bot level <span className="seg">{['random', 'greedy', 'smart'].map(l => <button key={l} className={botLevel === l ? 'tab on' : 'tab'} onClick={() => setBotLevel(l)}>{l}</button>)}</span></label>}
             <label className="chk"><input type="checkbox" checked={pub} onChange={e => setPub(e.target.checked)} /> Public (listed in lobby)</label>
             <button className="cta" data-testid="create-game" onClick={create}>Create game</button>
             <div className="joinrow"><input placeholder="Invite code" value={code} maxLength={6} onChange={e => setCode(e.target.value.toUpperCase())} /><button onClick={() => code.length === 6 && router.push(`/join/${code}`)}>Join</button></div>

@@ -225,7 +225,7 @@ function HandBar({ s, mine, act, myTurn, onDevPick }: { s: ClientState; mine: Cl
         {devKinds.length > 0 && <div className="sep" />}
         {devKinds.map(k => {
           const playable = dev[k as keyof typeof dev]; const fresh = nd[k as keyof typeof nd];
-          const can = canPlay && playable > 0 && k !== 'victoryPoint' && (k === 'knight' ? (s.phase === 'roll' || s.phase === 'main') : s.phase === 'main');
+          const can = canPlay && playable > 0 && k !== 'victoryPoint' && (s.phase === 'roll' || s.phase === 'main');
           return (
             <div key={k} className={'dev' + (can ? ' click' : '') + (playable === 0 ? ' dim' : '')} data-testid={`dev-${k}`} onClick={() => can && play(k)} title={`${DEV_LABEL[k]}${fresh ? ` (${fresh} new — playable next turn)` : ''}`}>
               <div className="ci">{DEV_ICON[k]}</div><div className="dl">{DEV_LABEL[k]}</div>

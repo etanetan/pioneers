@@ -26,3 +26,17 @@ better-sqlite3 is compiled for /usr/local/bin/node (v21). Run with that node fir
 - Guest identity is a cookie; losing it loses the seat. No rematch / spectate yet.
 - No rate limiting, no origin check on ws; fine for LAN/Tailscale, harden before public deploy.
 - QA tooling: scripts/autopilot.js (in-page bot), scripts/wsbot.ts (headless ws bot, builds + bank trades).
+
+## Rules job + dev-card QA + M6 bots (base game, local only, 2026-12-15)
+- Rules: official CN3081 (2025) text extracted (`docs/rules/src/*.txt`, PDFs gitignored) -> `docs/rules/base.md` (cited), `docs/rules/CHECKLIST.md` (159 base rows, 154 ticked with named passing tests via `docs/rules/gen-checklist.mjs`; 5 unticked: first-player roll, variable setup, trade-only-with-current-player (structural), hidden-hand view, dice distribution). Seafarers + C&K skeleton sections present, all unticked.
+- Engine fixes: dev cards (all kinds) playable before the roll (CN3081 p.9); Road Building returns to roll/main; win checked at turn start (Longest Route stolen on opp's turn); discard/playerTrade reject unknown keys; log uses card names.
+- Dev-card UI clicked through in real browser: Knight (robber + auto-victim + victim picker), Road Building (2 free roads), Year of Plenty, Monopoly (incl. pre-roll), VP card (not clickable; wins on reveal at target) on desktop and 390x844 touch emulation. Screenshots: `docs/screenshots/m6-*.png`. QA backdoor `/api/debug/patch` exists ONLY when server runs with `PIONEERS_DEBUG=1`.
+- Bots (`src/bots/`): `legalActions()` generator (exact; tested against engine), `decide()`/`nextBotStep()` with levels random / greedy / smart. Smart = pip+diversity+port spot scoring, road-toward-spot, goal-directed bank trades, city/settlement/dev tempo, knight timing (army / robbed hex), YoP to finish a build, monopoly from opp production, robber targeting (leader + production), discard keeping build costs, trade-offer eval. Every bot action is validated by `apply()`; failure -> random legal -> autoMove; Hub counts stalls and force-plays after 3. Lobby: Bots 0-3 + level (Home and Lobby), bot seats in game, bots answer human trade offers (never propose).
+- Benchmark (`npm run bench`, 500 seeded games/matchup, seats rotated, results in `docs/bench-results.txt`): smart vs 3 random 99.6% (fair 25%); greedy vs 3 random 93.6%; 2 smart vs 2 greedy 77.4% team share (target >60%); 1 smart vs 3 greedy 53.2% (fair 25%). 2000 games: 0 illegal moves, 0 stalls, 0 fallbacks, 4 hit the 300-turn cap.
+- Browser: human + 3 smart bots on 390x844 touch played to completion (110 turns, bot won), winner overlay screenshot.
+- Tests: 188 passing (engine 26, rules 129, bots 15, bot-stall 1, multiplayer 9, server 8).
+
+## Remaining gaps
+- Bots never propose player trades; no MCTS/tuning beyond heuristics; smart is ~even-ish vs 3 greedy at 53% (fair 25%) so there is headroom.
+- Hand tray overflows/wraps with many dev cards on desktop; chat unread badge counts log lines.
+- Not done (next job): Seafarers, Cities & Knights. Still no 5-6p, spectators, rematch; first-player roll-off not modelled.

@@ -50,6 +50,16 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {}, { 'set-cookie': 'pid=; Path=/; Max-Age=0' });
     }
     if (path === '/api/rooms/public') return send(res, 200, { rooms: hub.publicList() });
+    if (process.env.PIONEERS_DEBUG === '1' && path === '/api/debug/patch' && m === 'POST') { // QA only: never enabled by default
+      const b = await readJson(req); const r = hub.rooms.get(String(b.code).toUpperCase());
+      if (!r?.state) return send(res, 404, { error: 'no game' });
+      const st: any = r.state;
+      for (const k of ['phase', 'current', 'devPlayedThisTurn', 'dice', 'afterRobber', 'robber']) if (k in b.patch) st[k] = b.patch[k];
+      for (const [pid, h] of Object.entries(b.patch.hand ?? {})) Object.assign(st.players[Number(pid)].hand, h);
+      for (const [pid, d] of Object.entries(b.patch.dev ?? {})) Object.assign(st.players[Number(pid)].dev, d);
+      for (const [pid, d] of Object.entries(b.patch.newDev ?? {})) Object.assign(st.players[Number(pid)].newDev, d);
+      hub.onChange(r.code); return send(res, 200, { ok: true });
+    }
     if (path === '/api/rooms/mine') return send(res, 200, { rooms: me ? hub.mine(me) : [] });
     if (path === '/api/rooms' && m === 'POST') {
       if (!me) return send(res, 401, { error: 'Sign in or pick a name first' });
@@ -116,4 +126,5 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 setInterval(() => hub.tick(), 1000);
+setInterval(() => hub.tickBots(), 500);
 server.listen(PORT, '0.0.0.0', () => console.log(`[pioneers] server on :${PORT}`));

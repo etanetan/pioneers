@@ -1,11 +1,12 @@
 import { randomInt } from 'node:crypto';
 import { Action, GameState, ClientState, COLORS, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import { Store, User } from './db';
+import { BotLevel, BOT_LEVELS, nextBotStep } from '../src/bots';
 
 export interface Settings {
-  ruleset: 'base'; maxPlayers: 3 | 4; vpTarget: number; bots: number; isPublic: boolean; turnTimer: number; // seconds, 0 = off
+  ruleset: 'base'; maxPlayers: 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
 }
-export interface Seat { userId: number; name: string; isGuest: boolean }
+export interface Seat { userId: number; name: string; isGuest: boolean; bot?: BotLevel }
 export interface ChatMsg { name: string; seat: number; text: string; at: number; logIndex: number }
 export interface Room {
   code: string; host: number; settings: Settings; status: 'lobby' | 'playing' | 'over';
@@ -13,12 +14,12 @@ export interface Room {
 }
 export interface RoomView {
   code: string; settings: Settings; status: Room['status']; hostSeat: number; mySeat: number | null;
-  seats: { name: string; color: string; online: boolean; isGuest: boolean }[];
+  seats: { name: string; color: string; online: boolean; isGuest: boolean; bot?: BotLevel }[];
   game: ClientState | null; chat: ChatMsg[]; deadline: number | null; now: number;
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-export const DEFAULTS: Settings = { ruleset: 'base', maxPlayers: 4, vpTarget: 10, bots: 0, isPublic: false, turnTimer: 0 };
+export const DEFAULTS: Settings = { ruleset: 'base', maxPlayers: 4, vpTarget: 10, bots: 0, botLevel: 'smart', isPublic: false, turnTimer: 0 };
 
 export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
   const s = { ...base };
@@ -27,8 +28,11 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
     if (Number.isInteger(input.vpTarget) && input.vpTarget >= 5 && input.vpTarget <= 20) s.vpTarget = input.vpTarget;
     if (typeof input.isPublic === 'boolean') s.isPublic = input.isPublic;
     if (Number.isInteger(input.turnTimer) && input.turnTimer >= 0 && input.turnTimer <= 600) s.turnTimer = input.turnTimer;
+    if (Number.isInteger(input.bots) && input.bots >= 0 && input.bots <= 3) s.bots = input.bots;
+    if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
   }
-  return s; // ruleset fixed to base and bots fixed to 0 until M4/M6
+  if (s.bots > s.maxPlayers - 1) s.bots = s.maxPlayers - 1;
+  return s; // ruleset fixed to base until M4
 }
 
 export class Hub {
@@ -63,7 +67,7 @@ export class Hub {
     const r = this.rooms.get(code.toUpperCase()); if (!r) return 'No such game';
     if (this.seatOf(r, u) !== null) return r; // reconnect
     if (r.status !== 'lobby') return 'Game already started';
-    if (r.seats.length >= r.settings.maxPlayers) return 'Game is full';
+    if (r.seats.length + r.settings.bots >= r.settings.maxPlayers) return 'Game is full';
     r.seats.push({ userId: u.id, name: u.name, isGuest: u.isGuest }); this.save(r); return r;
   }
 
@@ -79,14 +83,16 @@ export class Hub {
     if (r.host !== u.id) return 'Only the host can change settings';
     if (r.status !== 'lobby') return 'Game already started';
     const s = cleanSettings(input, r.settings);
-    if (r.seats.length > s.maxPlayers) return 'Too many players seated for that size';
+    if (r.seats.length + s.bots > s.maxPlayers) return 'Too many players + bots for that size';
     r.settings = s; this.save(r); return null;
   }
 
   start(r: Room, u: User, seed = randomInt(1, 2 ** 31)): string | null {
     if (r.host !== u.id) return 'Only the host can start';
     if (r.status !== 'lobby') return 'Already started';
-    if (r.seats.length < 3) return 'Need at least 3 players';
+    if (r.seats.length + r.settings.bots < 3) return 'Need at least 3 players (add bots?)';
+    const BOT_NAMES = ['Ada', 'Bram', 'Cleo'];
+    for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.vpTarget });
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
   }
@@ -119,6 +125,27 @@ export class Hub {
     if (key !== r.timerKey) { r.timerKey = key; r.deadline = this.now() + r.settings.turnTimer * 1000; }
   }
 
+  /** One bot action per room (called on a short interval). Bots use the same apply() path as humans; any failure falls back to autoMove. */
+  botStalls = new Map<string, number>();
+  botStep(r: Room): boolean {
+    if (r.status !== 'playing' || !r.state) return false;
+    const levels: Record<number, BotLevel> = {}; r.seats.forEach((s, i) => { if (s.bot) levels[i] = s.bot; });
+    if (!Object.keys(levels).length) return false;
+    const st = r.state;
+    let step: { player: number; action: Action } | null = null;
+    try { step = nextBotStep(st, levels); } catch { step = null; }
+    if (step) {
+      if (!this.applyAction(r, step.action)) { this.botStalls.delete(r.code); return true; }
+    }
+    // no move / rejected: if a bot is the one we're waiting on, count a stall and eventually force an auto move
+    const waiting = st.phase === 'discard' ? Object.keys(st.discards).map(Number) : st.phase === 'setup' ? [actorFor(st, { type: 'roll' })] : [st.current];
+    if (!waiting.some(p => levels[p] !== undefined)) return false;
+    const n = (this.botStalls.get(r.code) ?? 0) + 1; this.botStalls.set(r.code, n);
+    if (n >= 3) { const a = autoMove(st); if (a && !this.applyAction(r, a)) { this.botStalls.delete(r.code); return true; } }
+    return false;
+  }
+  tickBots() { for (const r of this.rooms.values()) { try { this.botStep(r); } catch (e) { console.error('[bots]', e); } } }
+
   /** Called every second: auto-plays for whoever ran out of time. */
   tick() {
     for (const r of this.rooms.values()) {
@@ -145,13 +172,13 @@ export class Hub {
     return {
       code: r.code, settings: r.settings, status: r.status, mySeat: seat,
       hostSeat: r.seats.findIndex(s => s.userId === r.host),
-      seats: r.seats.map((s, i) => ({ name: s.name, color: COLORS[i], online: !!on?.get(s.userId), isGuest: s.isGuest })),
+      seats: r.seats.map((s, i) => ({ name: s.name, color: COLORS[i], online: s.bot ? true : !!on?.get(s.userId), isGuest: s.isGuest, bot: s.bot })),
       game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
     };
   }
 
   publicList() {
-    return [...this.rooms.values()].filter(r => r.settings.isPublic && r.status === 'lobby' && r.seats.length < r.settings.maxPlayers)
+    return [...this.rooms.values()].filter(r => r.settings.isPublic && r.status === 'lobby' && r.seats.length + r.settings.bots < r.settings.maxPlayers)
       .map(r => ({ code: r.code, host: r.seats[0].name, players: r.seats.length, maxPlayers: r.settings.maxPlayers, vpTarget: r.settings.vpTarget }));
   }
   mine(u: User) {

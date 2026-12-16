@@ -318,7 +318,7 @@ function step(s: GameState, a: Action): string | null {
       if (!(s.phase === 'roll' || s.phase === 'main')) return 'Cannot play that now'; // CN3081 p.9: any dev card may be played before the roll or in the Action phase
       if (me.dev[kind] < 1) return 'You do not have a playable card';
       me.dev[kind]--; s.devPlayedThisTurn = true;
-      s.log.push(`${name} plays ${kind}.`);
+      s.log.push(`${name} plays ${({ knight: 'Knight', roadBuilding: 'Road Building', yearOfPlenty: 'Year of Plenty', monopoly: 'Monopoly', victoryPoint: 'Victory Point' } as Record<string, string>)[kind]}.`);
       if (a.type === 'playKnight') {
         me.knightsPlayed++; updateLargestArmy(s);
         s.afterRobber = s.phase as 'roll' | 'main'; s.phase = 'robber';

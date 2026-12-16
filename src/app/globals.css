@@ -72,7 +72,7 @@ input:focus { outline: none; border-color: #f06a00; }
 .msg.chat { background: #ffffff10; padding: 3px 6px; border-radius: 6px; margin: 2px 0; }
 .chatin { margin: 0 8px 8px; padding: 6px 10px; }
 
-.hand { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: #0b3f78e6; border-radius: 14px; padding: 12px 18px 8px; min-width: 360px; max-width: calc(100vw - 920px); z-index: 6; }
+.hand { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: #0b3f78e6; border-radius: 14px; padding: 12px 18px 8px; min-width: 360px; max-width: calc(100vw - 700px); z-index: 6; }
 .cards { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; min-height: 84px; }
 .stack { position: relative; width: 62px; height: 84px; margin-right: 40px; flex: none; }
 .stk { position: absolute; top: 0; }

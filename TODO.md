@@ -1,4 +1,4 @@
 # TODO (next 3)
-1. Manual click-through of dev cards (Road Building, Year of Plenty, Monopoly, Knight) + 5-6 player prep; add e2e test script.
-2. M4 Seafarers (fetch official rules PDFs into docs/rules, checklist) — or M6 bots first if you want solo play sooner.
+1. M4 Seafarers: fill SF rows in docs/rules/CHECKLIST.md from CN3083, engine ships/pirate/gold/scenarios, tests first.
+2. Bot polish: propose player trades, strength tuning (bench headroom vs greedy), tidy hand tray overflow.
 3. Harden for deploy: ws origin check, rate limits, Fly/Railway server + Vercel front (needs your approval).

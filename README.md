@@ -26,3 +26,10 @@ Phone: open the site, Share, Add to Home Screen (PWA manifest included).
 - Player trades: propose, then each target accepts / declines / counters, then proposer confirms (`proposeTrade`, `respondTrade`, `confirmTrade`, `cancelTrade`). The atomic `playerTrade` is hot-seat only and blocked on the server.
 - Longest Road tie: holder keeps; if holder is overtaken by a tie of others, it goes unclaimed.
 - Guest identity = cookie. Lose the cookie, lose the seat (accounts don't have this problem).
+
+## Bots & benchmark
+Lobby/Home: pick 0-3 bots and a level (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator.
+    npm run bench                  # 4 matchups x 500 seeded games, writes a table (see docs/bench-results.txt)
+    npm run bench -- --games 50    # quick
+QA backdoor for browser testing (edits a live game's hands/phase): start the server with `PIONEERS_DEBUG=1`. Never set it in production.
+Rules docs: `docs/rules/base.md`, `docs/rules/CHECKLIST.md` (regenerate ticks with `node docs/rules/gen-checklist.mjs`).
