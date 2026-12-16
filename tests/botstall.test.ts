@@ -4,12 +4,12 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('../src/bots', async orig => ({ ...(await orig<typeof import('../src/bots')>()), nextBotStep: () => null }));
 
 import { Store } from '../server/db';
-import { Hub } from '../server/hub';
+import { FAST_PACE, Hub } from '../server/hub';
 import { autoMove, actorFor } from '../src/engine';
 
 describe('bot stall protection', () => {
   it('BOT-STALL hub falls back to autoMove after repeated bot stalls (never hangs)', () => {
-    const store = new Store(':memory:'); const hub = new Hub(store);
+    const store = new Store(':memory:'); const hub = new Hub(store, undefined, FAST_PACE);
     const host = store.createGuest('Hugh');
     const room = hub.create(host, { maxPlayers: 3, bots: 2, botLevel: 'smart' });
     expect(hub.start(room, host, 5)).toBeNull();

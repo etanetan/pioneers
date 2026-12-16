@@ -158,6 +158,9 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   })();
 
   const hint = nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc });
+  // bot pacing: server exposes the bot that is up and its due time -> show "<name> is thinking…" until it acts
+  const botThink = room.botSeat !== null && room.botDue !== null && s.phase !== 'over' && s.players[room.botSeat]
+    ? s.players[room.botSeat].name.replace(/ \(bot\)$/, '') : null;
   const endWarn = endTurnWarning(s, me);
   const victimList = victim ? (victim.kind === 'pirate' ? pirateVictims(victim.hex) : robberVictims(victim.hex)) : [];
   const stealable = s.players.filter(p => p.id !== s.current && p.handCount > 0);
@@ -191,7 +194,9 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       </div>
       <div className="promptbox">
         <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
-        {s.phase !== 'over' && <div className="hintline" data-testid="next-hint">{hint}</div>}
+        {s.phase !== 'over' && (botThink
+          ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
+          : <div className="hintline" data-testid="next-hint">{hint}</div>)}
       </div>
       {error && <div className="toast" data-testid="toast">{error}</div>}
 
@@ -223,7 +228,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} onDevPick={setDevPick} />}
       {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => setPanel('trade')} warnEnd={!!endWarn} />}
-      {s.dice && <Dice d={s.dice} />}
+      {s.dice && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} />}
 
       {panel && mine && hand && <TradeComposer s={s} me={me!} hand={hand} counter={panel === 'counter'} act={act} onClose={() => setPanel(null)} />}
       {iOweDiscard && hand && <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />}
@@ -309,7 +314,8 @@ function colorize(text: string, s: ClientState) {
     return p ? <b key={i} style={{ color: p.color }}>{part}</b> : <span key={i}>{part}</span>;
   });
 }
-const logIcon = (l: string) => /rolls/.test(l) ? '🎲'
+const logIcon = (l: string) => /^Production:/.test(l) ? '📦'
+  : /rolls/.test(l) ? '🎲'
   : /pirate fleet|raid|captur|fortress/i.test(l) ? '🏴‍☠️' : /pirate/i.test(l) ? '🏴‍☠️'
   : /gold/i.test(l) ? '🪙' : /discovers|fog/i.test(l) ? '🌫️' : /moves a ship|ship|warship/i.test(l) ? '⛵'
   : /token|port/i.test(l) ? '🎖️' : /cloth|village/i.test(l) ? '🧵' : /wonder/i.test(l) ? '🏛️' : /new island/i.test(l) ? '🏝️'
@@ -431,7 +437,7 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade,
 }
 
 function Dice({ d }: { d: [number, number] }) {
-  return <div className="dice" key={d.join('-') + Math.random()} data-testid="dice" title={`${d[0] + d[1]}`}><span className="die roll">{DICE[d[0]]}</span><span className="die roll">{DICE[d[1]]}</span><b>{d[0] + d[1]}</b></div>;
+  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`}><span className="die roll">{DICE[d[0]]}</span><span className="die roll">{DICE[d[1]]}</span><b>{d[0] + d[1]}</b></div>;
 }
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {

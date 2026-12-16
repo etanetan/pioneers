@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import type { AuthStore, User } from './store';
-import { BotLevel, BOT_LEVELS, nextBotStep } from '../src/bots';
+import { BotLevel, BOT_LEVELS, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
 
 export interface Settings {
   ruleset: 'base'; scenario: ScenarioId; maxPlayers: 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
@@ -13,11 +13,27 @@ export interface Room {
   seats: Seat[]; chat: ChatMsg[]; state: GameState | null; deadline: number | null; timerKey: string; recorded: boolean; created: number;
   v?: number; // bumps on every save; polling clients use it to skip unchanged payloads
   stalls?: number; // consecutive bot no-move count (persisted so serverless requests share it)
+  botDue?: number | null; // when the next bot action may run (ms epoch, hub clock); null = no bot pending
+  botKey?: string; // pending signature of the state the due time was computed for (a new key = a fresh "thinking" pause)
 }
 export interface RoomView {
   code: string; settings: Settings; status: Room['status']; hostSeat: number; mySeat: number | null;
   seats: { name: string; color: string; online: boolean; isGuest: boolean; bot?: BotLevel }[];
   game: ClientState | null; chat: ChatMsg[]; deadline: number | null; now: number;
+  botDue: number | null; botSeat: number | null; // bot pacing: due time of the next bot action + which bot is up
+}
+
+/** Human-paced bot timing (ms). think = pause before a bot starts its turn / reacts; roll = dice visible before the next action; step = gap between build/dev actions and before endTurn. */
+export interface BotPace { thinkMin: number; thinkMax: number; roll: number; stepMin: number; stepMax: number; }
+export const BOT_PACE: BotPace = { thinkMin: 1000, thinkMax: 1500, roll: 700, stepMin: 800, stepMax: 1500 };
+/** Delay-0 pace for tests and benchmarks: bots act immediately, one call per action. */
+export const FAST_PACE: BotPace = { thinkMin: 0, thinkMax: 0, roll: 0, stepMin: 0, stepMax: 0 };
+
+/** Signature of the decision point bots are waiting on. Changes whenever a new player/phase/offer/discard set is up. */
+function botTurnKey(s: GameState): string {
+  const t = s.trade;
+  const tr = t ? `${t.from}>${t.to.join(',')}|${Object.keys(t.responses).join(',')}` : '';
+  return `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${s.freeRoads}|${s.sf.portTurn}|${Object.keys(s.discards).join(',')}|${Object.keys(s.sf.gold).join(',')}|${tr}`;
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -42,8 +58,18 @@ export class Hub {
   rooms = new Map<string, Room>();
   online = new Map<string, Map<number, number>>(); // code -> userId -> connection count
   onChange: (code: string) => void = () => {};
-  constructor(public store: AuthStore, public now: () => number = Date.now) {
+  constructor(public store: AuthStore, public now: () => number = Date.now, public pace: BotPace = BOT_PACE) {
     for (const j of store.allRooms()) { const r: Room = JSON.parse(j); r.settings.scenario ??= 'base'; this.rooms.set(r.code, r); }
+  }
+
+  private fastMode() { return this.pace.thinkMax === 0 && this.pace.stepMax === 0 && this.pace.roll === 0; }
+  private thinkDelay() { const p = this.pace; return p.thinkMin + Math.floor(Math.random() * (p.thinkMax - p.thinkMin + 1)); }
+  private stepDelay() { const p = this.pace; return p.stepMin + Math.floor(Math.random() * (p.stepMax - p.stepMin + 1)); }
+  /** Pause after a bot action: after a roll the dice stay on screen; after endTurn the next bot starts thinking; else the normal action spacing. */
+  private delayAfter(a: Action): number {
+    if (a.type === 'roll') return this.pace.roll;
+    if (a.type === 'endTurn') return this.thinkDelay();
+    return this.stepDelay();
   }
 
   private save(r: Room) { r.v = (r.v ?? 0) + 1; this.store.saveRoom(r.code, JSON.stringify(r)); this.onChange(r.code); }
@@ -110,12 +136,12 @@ export class Hub {
     return this.applyAction(r, action);
   }
 
-  private applyAction(r: Room, action: Action): string | null {
+  private applyAction(r: Room, action: Action, deferSave = false): string | null {
     const res = apply(r.state!, action);
     if (!res.ok) return res.error;
     r.state = res.state;
     if (r.state.phase === 'over') this.finish(r);
-    this.touchTimer(r); this.save(r); return null;
+    this.touchTimer(r); if (!deferSave) this.save(r); return null;
   }
 
   private finish(r: Room) {
@@ -129,28 +155,77 @@ export class Hub {
     if (key !== r.timerKey) { r.timerKey = key; r.deadline = this.now() + r.settings.turnTimer * 1000; }
   }
 
-  /** One bot action per room (called on a short interval). Bots use the same apply() path as humans; any failure falls back to autoMove. */
+  private botLevels(r: Room): Record<number, BotLevel> {
+    const levels: Record<number, BotLevel> = {}; r.seats.forEach((s, i) => { if (s.bot) levels[i] = s.bot; }); return levels;
+  }
+
+  /** Which bot (if any) owes the next move — pending actor or a bot target of a human's trade offer. */
+  private botSeat(r: Room): number | null {
+    const st = r.state; if (!st || r.status !== 'playing') return null;
+    const levels = this.botLevels(r); if (!Object.keys(levels).length) return null;
+    for (const p of pendingActors(st)) if (levels[p] !== undefined) return p;
+    const t = st.trade;
+    if (t && st.phase === 'main' && levels[t.from] === undefined) {
+      for (const p of t.to) if (levels[p] !== undefined && tradeResponses(st, p).length > 0) return p;
+    }
+    return null;
+  }
+
+  /**
+   * One paced bot action per room. The room stores the due time of the next bot action (`botDue`) plus the decision
+   * point it belongs to (`botKey`): when a new bot decision point appears the bot "thinks" (thinkMin..thinkMax ms), and
+   * after each action the next due time is pushed by the action's spacing (roll: ~700 ms so the dice are seen, endTurn:
+   * next bot's thinking pause, everything else: stepMin..stepMax ms). Nothing happens before the due time, so polling
+   * clients observe each intermediate state. Bots use the same apply() path as humans; failures fall back to autoMove
+   * after 3 due attempts. FAST_PACE makes all delays 0 (tests/bench).
+   */
   botStep(r: Room): boolean {
     if (r.status !== 'playing' || !r.state) return false;
-    const levels: Record<number, BotLevel> = {}; r.seats.forEach((s, i) => { if (s.bot) levels[i] = s.bot; });
+    const levels = this.botLevels(r);
     if (!Object.keys(levels).length) return false;
     const st = r.state;
+    const key = botTurnKey(st);
+    const seat = this.botSeat(r);
+    if (seat === null) { // nobody bot-pending: drop any stale due time
+      if (r.botDue != null || (r.botKey !== undefined && r.botKey !== key)) { r.botKey = key; r.botDue = null; this.save(r); }
+      return false;
+    }
+    if (r.botKey !== key || r.botDue == null) { // a bot's turn/decision just started: think first
+      r.botKey = key; r.botDue = this.now() + this.thinkDelay(); r.stalls = 0;
+      if (!this.fastMode()) { this.save(r); return false; } // fast mode: delay 0 -> act immediately
+    }
+    if (this.now() < r.botDue) return false; // not due yet — clients keep seeing the current state
+
     let step: { player: number; action: Action } | null = null;
     try { step = nextBotStep(st, levels); } catch { step = null; }
     if (step) {
-      if (!this.applyAction(r, step.action)) { r.stalls = 0; return true; }
+      if (!this.applyAction(r, step.action, true)) {
+        r.stalls = 0;
+        r.botKey = botTurnKey(r.state!);
+        r.botDue = r.state!.phase === 'over' ? null : this.now() + this.delayAfter(step.action);
+        this.save(r); return true;
+      }
     }
-    // no move / rejected: if a bot is the one we're waiting on, count a stall and eventually force an auto move
-    const waiting = st.phase === 'discard' ? Object.keys(st.discards).map(Number) : st.phase === 'setup' || st.phase === 'ports' ? [actorFor(st, { type: 'roll' })] : [st.current];
-    if (!waiting.some(p => levels[p] !== undefined)) return false;
+    // due but no move / rejected: count a stall and eventually force an auto move
     r.stalls = (r.stalls ?? 0) + 1;
-    if (r.stalls >= 3) { const a = autoMove(st); if (a && !this.applyAction(r, a)) { r.stalls = 0; return true; } }
-    return false;
+    if (r.stalls >= 3) {
+      const a = autoMove(st);
+      if (a && !this.applyAction(r, a, true)) {
+        r.stalls = 0;
+        r.botKey = botTurnKey(r.state!);
+        r.botDue = r.state!.phase === 'over' ? null : this.now() + this.delayAfter(a);
+        this.save(r); return true;
+      }
+    }
+    r.botDue = this.now() + (this.fastMode() ? 0 : 300); // retry shortly (and don't spin inside advance)
+    this.save(r); return false;
   }
 
   /**
    * Serverless auto-advance: expire turn timers and let bots act until the next human decision
    * or a step/time budget runs out. Called on every API read/write for a room (no setInterval on Vercel).
+   * Paced mode performs at most ONE bot action per call so every step is returned to polling clients;
+   * fast mode (delay 0) keeps looping until a human must decide or the budget runs out.
    */
   advance(r: Room, opts: { budgetMs?: number; maxSteps?: number } = {}): number {
     const budget = opts.budgetMs ?? 1200, maxSteps = opts.maxSteps ?? 80;
@@ -166,7 +241,7 @@ export class Hub {
       }
       let moved = false;
       try { moved = this.botStep(r); } catch (e) { console.error('[bots]', e); }
-      if (moved) { n++; continue; }
+      if (moved) { n++; if (!this.fastMode()) break; continue; }
       break;
     }
     return n;
@@ -201,6 +276,7 @@ export class Hub {
       hostSeat: r.seats.findIndex(s => s.userId === r.host),
       seats: r.seats.map((s, i) => ({ name: s.name, color: COLORS[i], online: s.bot ? true : !!on?.get(s.userId), isGuest: s.isGuest, bot: s.bot })),
       game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
+      botDue: r.status === 'playing' ? r.botDue ?? null : null, botSeat: this.botSeat(r),
     };
   }
 

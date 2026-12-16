@@ -35,7 +35,7 @@ Phone: open the site, Share, Add to Home Screen (PWA manifest included).
 - Guest identity = cookie. Lose the cookie, lose the seat (accounts don't have this problem).
 
 ## Bots & benchmark
-Lobby/Home: pick 0-3 bots and a level (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator. On Vercel bots move during API requests (`hub.advance`), so they progress as clients poll.
+Lobby/Home: pick 0-3 bots and a level (random / greedy / smart). Bots live in `src/bots/` and use only the engine's `apply()` via a legal-move generator. On Vercel bots move during API requests (`hub.advance`), so they progress as clients poll. Bot turns are human-paced: room state stores a `botDue` due time + `botKey` decision point (`hub.ts` `BOT_PACE`): think 1.0-1.5s -> roll (dice shown ~700ms before anything else) -> production/robber -> build/dev actions 0.8-1.5s apart -> end turn (~1s). A poll before `botDue` changes nothing (`{unchanged:true}`); a poll at `botDue` applies exactly one bot action (fast mode with all delays 0 loops until a human must decide). `RoomView.botSeat`/`botDue` drive the "⏳ Ada is thinking…" indicator in `GameView`. Tests use `FAST_PACE` / `roomOp(..., { fast: true })`; pacing tests are in `tests/botpacing.test.ts`. Production is logged for everyone ("Production: … gets N …").
     npm run bench                  # 4 matchups x 500 seeded games, writes a table (see docs/bench-results.txt)
     npm run bench -- --games 50    # quick
 Rules docs: `docs/rules/base.md`, `docs/rules/CHECKLIST.md` (regenerate ticks with `node docs/rules/gen-checklist.mjs`).

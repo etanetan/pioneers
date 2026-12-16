@@ -899,11 +899,20 @@ function produce(s: GameState, sum: number) {
       else for (let i = 0; i < n; i++) owed[h.terrain as Resource].push(b.owner);
     }
   }
+  const got: Record<number, Partial<Record<Resource, number>>> = {};
+  const credit = (p: number, r: Resource, n: number) => {
+    if (n <= 0) return;
+    s.players[p].hand[r] += n; const g = (got[p] = got[p] ?? {}); g[r] = (g[r] ?? 0) + n;
+  };
   for (const r of RESOURCES) {
     const list = owed[r]; if (!list.length) continue;
-    if (list.length <= s.bank[r]) { for (const p of list) { s.players[p].hand[r]++; } s.bank[r] -= list.length; }
-    else if (new Set(list).size === 1) { const n = s.bank[r]; s.players[list[0]].hand[r] += n; s.bank[r] = 0; }
+    if (list.length <= s.bank[r]) { for (const p of list) credit(p, r, 1); s.bank[r] -= list.length; }
+    else if (new Set(list).size === 1) { const n = s.bank[r]; credit(list[0], r, n); s.bank[r] = 0; }
     // else: multiple players owed and bank short -> nobody gets any
   }
+  // Production results visible to everyone in the log (not just as hand-count changes)
+  const parts = Object.keys(got).map(Number).sort((a, b) => a - b)
+    .map(p => `${s.players[p].name} gets ${RESOURCES.filter(r => got[p][r]).map(r => `${got[p][r]} ${r}`).join(', ')}`);
+  if (parts.length) s.log.push(`Production: ${parts.join('; ')}.`);
   for (const k of Object.keys(s.sf.gold)) if (goldDue(s, Number(k)) === 0) delete s.sf.gold[Number(k)];
 }

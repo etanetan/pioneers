@@ -123,12 +123,13 @@ describe('api rooms (serverless roomOp)', () => {
 
   it('bots advance on polls without any timers; turn timer auto-plays when expired', async () => {
     const b = new MemoryBackend();
-    const host = await newUser(b, 'HostB');
+    const host = await newUser(b, 'HostB'); const fast = { fast: true }; // fast pace (delay 0): bots act right away
     const code = (await createRoomOp(b, host.u, { maxPlayers: 4, bots: 3, botLevel: 'smart' })).body.code;
-    const started = await roomOp(b, code, host.u, { t: 'start' });
+    const started = await roomOp(b, code, host.u, { t: 'start' }, fast);
     expect(started.body.room.settings.bots).toBe(3);
     // Seat 0 is the human; seats 1-3 are bots. Between human moves, bots must play on polls alone
     // (or in the same request as the human's action) — no setInterval anywhere.
+    const botActed = (state: GameState, from: number) => state.log.slice(from).some((l: string) => /\(bot\)/.test(l));
     let guard = 0, botProgress = false;
     while (guard++ < 60 && !botProgress) {
       const { state } = await stateOf(b, code);
@@ -137,16 +138,16 @@ describe('api rooms (serverless roomOp)', () => {
       const need = actorFor(state, action);
       const before = state.log.length;
       if (need === 0) {
-        const r = await roomOp(b, code, host.u, { t: 'action', action });
+        const r = await roomOp(b, code, host.u, { t: 'action', action }, fast);
         expect(r.body.error).toBeUndefined();
         const after = (await stateOf(b, code)).state;
-        if (after.log.length > before + 1) botProgress = true; // bots acted after the human move
+        if (botActed(after, before)) botProgress = true; // bots acted after the human move
       } else {
         // bot's turn: polling alone must advance the game
-        const r = await roomOp(b, code, host.u, null);
+        const r = await roomOp(b, code, host.u, null, fast);
         expect(r.body.error).toBeUndefined();
         const after = (await stateOf(b, code)).state;
-        if (after.log.length > before) botProgress = true;
+        if (botActed(after, before)) botProgress = true;
       }
     }
     expect(botProgress).toBe(true);

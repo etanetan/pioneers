@@ -1,4 +1,4 @@
-import { Hub, Room } from './hub';
+import { FAST_PACE, Hub, Room } from './hub';
 import type { AuthStore, User } from './store';
 import type { Backend } from './backend';
 
@@ -44,7 +44,7 @@ const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name fir
  */
 export async function roomOp(
   backend: Backend, codeRaw: string, user: User | null, msg: RoomMsg | null,
-  opts: { clientV?: number; clientP?: string; now?: number; budgetMs?: number; maxSteps?: number } = {},
+  opts: { clientV?: number; clientP?: string; now?: number; budgetMs?: number; maxSteps?: number; fast?: boolean } = {},
 ): Promise<RoomOpResult> {
   const code = String(codeRaw ?? '').toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return { status: 400, body: { error: 'Bad game code' } };
@@ -61,7 +61,7 @@ export async function roomOp(
     const { json, seen } = await backend.getRoomWithSeen(code);
     if (!json) return { status: 404, body: { error: 'No such game', gone: true } };
     const mem = new MemStore([json]);
-    const hub = new Hub(mem, () => now);
+    const hub = new Hub(mem, () => now, opts.fast ? FAST_PACE : undefined); // fast: bot delays 0 (tests/bench); default: human-paced
     const room: Room | undefined = hub.rooms.get(code);
     if (!room) return { status: 404, body: { error: 'No such game', gone: true } };
 

@@ -3,7 +3,7 @@ import { apply, newGame, actorFor, autoMove, totalVP } from '../src/engine';
 import { BotLevel, botRng, decide, decideTrade, legalActions, nextBotStep, pendingActors } from '../src/bots';
 import { playGame } from '../src/bots/sim';
 import { Store } from '../server/db';
-import { Hub } from '../server/hub';
+import { FAST_PACE, Hub } from '../server/hub';
 
 const L: BotLevel[] = ['random', 'greedy', 'smart'];
 
@@ -108,7 +108,7 @@ describe('bots: decisions', () => {
 
 describe('bots: hub integration', () => {
   it('BOT-HUB human + 3 bots: lobby settings, start, bots play, finish', () => {
-    const store = new Store(':memory:'); const hub = new Hub(store);
+    const store = new Store(':memory:'); const hub = new Hub(store, undefined, FAST_PACE); // fast pace: bot delays 0
     const host = store.createGuest('Hugh');
     const room = hub.create(host, { maxPlayers: 4, bots: 3, botLevel: 'smart' });
     expect(room.settings.bots).toBe(3);
