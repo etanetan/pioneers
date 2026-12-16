@@ -1,6 +1,8 @@
 import { playGame } from '../src/bots/sim';
 import { CKP } from '../src/bots/cksmart';
+import { CKG } from '../src/bots/ck';
 Object.assign(CKP, JSON.parse(process.argv[4] || '{}'));
+Object.assign(CKG, JSON.parse(process.argv[5] || '{}'));
 // First-attack defence + cities lost + trade offers, for a given lineup (default 4 greedy)
 const lineup: any[] = (process.argv[2] || 'greedy,greedy,greedy,greedy').split(',');
 const games = +(process.argv[3] || 40);

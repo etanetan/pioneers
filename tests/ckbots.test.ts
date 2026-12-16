@@ -4,6 +4,7 @@ import { apply, newGame, GameState } from '../src/engine';
 import { decide, nextBotStep, botRng } from '../src/bots';
 import { proposeCkTrade, commodityWorth, CK_PROPOSE_MIN_LEVEL } from '../src/bots/trade';
 import { playGame } from '../src/bots/sim';
+import { CKG } from '../src/bots/ck';
 
 /** C&K game, seat 0 to act in main with one city and an empty hand. */
 function ckMain(seed = 5): GameState {
@@ -31,15 +32,13 @@ describe('greedy C&K knight timing', () => {
     const a = decide(s, 0, 'greedy', () => 0.5);
     expect(a).toMatchObject({ type: 'bankTrade', give: 'brick', get: 'grain' });
   });
-  it('defends the first barbarian attack far more often than before (4 greedy, seeded)', () => {
-    let defended = 0, first = 0;
-    for (let g = 0; g < 12; g++) {
-      const r = playGame(2000 + g, ['greedy', 'greedy', 'greedy', 'greedy'], { ck: true });
-      const m = r.state.log.map(l => /Barbarians attack! Strength (\d+) vs defenders (\d+)/.exec(l)).find(Boolean);
-      if (m) { first++; if (+m[2] >= +m[1]) defended++; }
-    }
-    expect(first).toBeGreaterThan(8);
-    expect(defended / first).toBeGreaterThan(0.4); // was ~12% before the timing fix
+  it('loses far fewer cities to the barbarians than the old late timing (4 greedy, seeded)', () => {
+    const lost = () => { let n = 0; for (let g = 0; g < 10; g++) n += playGame(2000 + g, ['greedy', 'greedy', 'greedy', 'greedy'], { ck: true }).state.log.filter(l => /loses a city to the barbarians/.test(l)).length; return n; };
+    const now = lost();
+    const keep = { ...CKG }; Object.assign(CKG, { activateAt: 99, recruitAt: 99, knightTrade: 0 });
+    const before = lost(); Object.assign(CKG, keep);
+    expect(before).toBeGreaterThan(10);
+    expect(now).toBeLessThan(before * 0.7);
   });
 });
 
