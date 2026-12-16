@@ -12,11 +12,13 @@ interface MemState {
   seen: Map<string, Record<number, number>>;
   mine: Map<number, Set<string>>;
   pub: Set<string>;
+  hits: Map<string, { n: number; until: number }>;
+  idem: Map<string, number>;
 }
 
 const g = globalThis as any;
 function state(): MemState {
-  if (!g.__pioneersMemory) g.__pioneersMemory = { uid: 0, users: new Map(), passes: new Map(), unames: new Map(), sessions: new Map(), rooms: new Map(), seen: new Map(), mine: new Map(), pub: new Set() } as MemState;
+  if (!g.__pioneersMemory) g.__pioneersMemory = { uid: 0, users: new Map(), passes: new Map(), unames: new Map(), sessions: new Map(), rooms: new Map(), seen: new Map(), mine: new Map(), pub: new Set(), hits: new Map(), idem: new Map() } as MemState;
   return g.__pioneersMemory as MemState;
 }
 
@@ -72,6 +74,24 @@ export class MemoryBackend implements Backend {
   async touchSeen(code: string, userId: number, at: number): Promise<void> {
     let m = this.s.seen.get(code); if (!m) this.s.seen.set(code, m = {});
     m[userId] = at;
+  }
+  private listIndex(codes: string[], drop: (c: string) => void): string[] {
+    const out: string[] = [];
+    for (const c of codes) { const j = this.s.rooms.get(c); if (j) out.push(j); else drop(c); }
+    return out;
+  }
+  async listPublic(): Promise<string[]> { return this.listIndex([...this.s.pub], c => this.s.pub.delete(c)); }
+  async listMine(userId: number): Promise<string[]> { const set = this.s.mine.get(userId); return set ? this.listIndex([...set], c => set.delete(c)) : []; }
+  async hit(key: string, windowSec: number): Promise<number> {
+    const now = Date.now(); let h = this.s.hits.get(key);
+    if (!h || h.until <= now) { if (this.s.hits.size > 5000) for (const [k, v] of this.s.hits) if (v.until <= now) this.s.hits.delete(k); this.s.hits.set(key, h = { n: 0, until: now + windowSec * 1000 }); }
+    return ++h.n;
+  }
+  async claimRequest(code: string, rid: string): Promise<boolean> {
+    const now = Date.now(), k = `${code}:${rid}`;
+    if ((this.s.idem.get(k) ?? 0) > now) return false;
+    if (this.s.idem.size > 5000) for (const [x, t] of this.s.idem) if (t <= now) this.s.idem.delete(x);
+    this.s.idem.set(k, now + 120000); return true;
   }
   async acquireLock(_code: string, _ttlMs: number): Promise<boolean> { return true; }
   async releaseLock(_code: string): Promise<void> {}

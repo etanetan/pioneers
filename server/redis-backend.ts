@@ -24,6 +24,10 @@ export class RedisRest {
 
 const SESSION_TTL = 60 * 60 * 24 * 90; // 90 days
 const SEEN_TTL = 300;
+/** Room expiry (seconds), refreshed on every save. Idle lobbies and finished games go away sooner than active games. */
+export const ROOM_TTL = { lobby: 60 * 60 * 12, playing: 60 * 60 * 24 * 7, over: 60 * 60 * 24 } as const;
+const MINE_TTL = 60 * 60 * 24 * 30;
+const IDEM_TTL = 120;
 
 export class RedisBackend implements Backend {
   private r: RedisRest;
@@ -91,13 +95,14 @@ export class RedisBackend implements Backend {
     return { json: json ? String(json) : null, seen };
   }
   async saveRoom(code: string, json: string): Promise<void> {
-    const cmds: (string | number)[][] = [['SET', `p:room:${code}`, json]];
+    const cmds: (string | number)[][] = [['SET', `p:room:${code}`, json, 'EX', ROOM_TTL.playing]];
     try {
       const r = JSON.parse(json);
+      cmds[0][4] = ROOM_TTL[r.status as keyof typeof ROOM_TTL] ?? ROOM_TTL.playing;
       const open = r.settings?.isPublic && r.status === 'lobby' && r.seats.length + r.settings.bots < r.settings.maxPlayers;
       cmds.push(open ? ['SADD', 'p:pub', code] : ['SREM', 'p:pub', code]);
       const seenIds = new Set<number>();
-      for (const s of r.seats ?? []) if (s.userId > 0 && !seenIds.has(s.userId)) { seenIds.add(s.userId); cmds.push(['SADD', `p:mine:${s.userId}`, code]); }
+      for (const s of r.seats ?? []) if (s.userId > 0 && !seenIds.has(s.userId)) { seenIds.add(s.userId); cmds.push(['SADD', `p:mine:${s.userId}`, code], ['EXPIRE', `p:mine:${s.userId}`, MINE_TTL]); }
     } catch { /* malformed room json: still persist it */ }
     await this.r.pipeline(cmds);
   }
@@ -108,6 +113,24 @@ export class RedisBackend implements Backend {
       if (j) for (const s of JSON.parse(String(j)).seats ?? []) if (s.userId > 0) cmds.push(['SREM', `p:mine:${s.userId}`, code]);
     } catch { /* ignore */ }
     await this.r.pipeline(cmds);
+  }
+  /** GET every indexed room in one pipeline; SREM the entries whose room no longer exists. */
+  private async listIndex(indexKey: string): Promise<string[]> {
+    const codes = ((await this.r.cmd('SMEMBERS', indexKey)) as string[]) ?? [];
+    if (!codes.length) return [];
+    const vals = await this.r.pipeline(codes.map(c => ['GET', `p:room:${c}`]));
+    const stale = codes.filter((_, i) => typeof vals[i] !== 'string');
+    if (stale.length) await this.r.pipeline(stale.map(c => ['SREM', indexKey, c])).catch(() => {});
+    return vals.filter(v => typeof v === 'string') as string[];
+  }
+  async listPublic(): Promise<string[]> { return this.listIndex('p:pub'); }
+  async listMine(userId: number): Promise<string[]> { return this.listIndex(`p:mine:${userId}`); }
+  async hit(key: string, windowSec: number): Promise<number> {
+    const [n] = await this.r.pipeline([['INCR', `p:rl:${key}`], ['EXPIRE', `p:rl:${key}`, windowSec, 'NX']]);
+    return Number(n) || 0;
+  }
+  async claimRequest(code: string, rid: string): Promise<boolean> {
+    return (await this.r.cmd('SET', `p:idem:${code}:${rid}`, '1', 'NX', 'EX', IDEM_TTL)) === 'OK';
   }
   async publicCodes(): Promise<string[]> { return ((await this.r.cmd('SMEMBERS', 'p:pub')) as string[]) ?? []; }
   async getRooms(codes: string[]): Promise<string[]> {

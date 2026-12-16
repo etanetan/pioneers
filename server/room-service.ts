@@ -45,21 +45,17 @@ const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name fir
  * Serverless-safe: no timers, no module state; everything needed to advance the game lives in the room JSON.
  */
 export async function roomOp(
-  backend: Backend, codeRaw: string, user: User | null, msg: RoomMsg | null,
+  backend: Backend, codeRaw: string, user: User | null, msg: (RoomMsg & { rid?: string }) | null,
   opts: { clientV?: number; clientP?: string; now?: number; budgetMs?: number; maxSteps?: number; fast?: boolean } = {},
 ): Promise<RoomOpResult> {
   const code = String(codeRaw ?? '').toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return { status: 400, body: { error: 'Bad game code' } };
   const now = opts.now ?? Date.now();
+  const rid = msg && typeof msg.rid === 'string' && /^[\w-]{8,64}$/.test(msg.rid) ? msg.rid : null;
 
-  let locked = false;
-  for (let i = 0; i < 40 && !locked; i++) {
-    locked = await backend.acquireLock(code, 5000);
-    if (!locked) await sleep(40);
-  }
-  if (!locked) return { status: 503, body: { error: 'Server busy, try again' } };
-
-  try {
+  /** One load -> apply -> advance -> save -> view pass. `optimistic` (lock-free, read-only polls): returns null as soon as the pass
+   *  would have to write, so the caller redoes it under the lock. */
+  const pass = async (optimistic: boolean): Promise<RoomOpResult | null> => {
     const { json, seen } = await backend.getRoomWithSeen(code);
     if (!json) return { status: 404, body: { error: 'No such game', gone: true } };
     const mem = new MemStore([json]);
@@ -78,9 +74,12 @@ export async function roomOp(
     hub.online.set(code, on);
 
     let err: string | null = null;
+    let dup = false;
     if (msg) {
+      if (rid && !(await backend.claimRequest(code, rid))) dup = true; // retried/double-tapped request: already applied (or rejected) once
       const key: string = msg.t;
-      if (!user && NEEDS_USER[key]) err = NEEDS_USER[key];
+      if (dup) err = null;
+      else if (!user && NEEDS_USER[key]) err = NEEDS_USER[key];
       else {
         switch (msg.t) {
           case 'action': err = hub.act(room, user!, msg.action); break;
@@ -102,6 +101,7 @@ export async function roomOp(
       const timerDue = !!room.deadline && now >= room.deadline;
       if (hasBots || timerDue) hub.advance(room, { budgetMs: opts.budgetMs ?? 1500, maxSteps: opts.maxSteps ?? 80 });
     }
+    if (optimistic && (mem.dirty || mem.deleted)) return null;
 
     if (mem.deleted) {
       await backend.deleteRoom(code);
@@ -120,7 +120,24 @@ export async function roomOp(
     }
     const body: any = { v, p: pres, room: hub.view(room, user) };
     if (err) body.error = err;
+    if (dup) body.dup = true;
     return { status: 200, body };
+  };
+
+  // Read-only polls skip the lock (and its 2 extra round-trips) unless something has to be written.
+  if (!msg) {
+    const r = await pass(true);
+    if (r) return r;
+  }
+
+  let locked = false;
+  for (let i = 0; i < 40 && !locked; i++) {
+    locked = await backend.acquireLock(code, 5000);
+    if (!locked) await sleep(40);
+  }
+  if (!locked) return { status: 503, body: { error: 'Server busy, try again' } };
+  try {
+    return (await pass(false))!;
   } finally {
     await backend.releaseLock(code).catch(() => {});
   }
@@ -141,15 +158,13 @@ export async function createRoomOp(backend: Backend, user: User, input: any): Pr
 }
 
 export async function publicRoomsOp(backend: Backend): Promise<RoomOpResult> {
-  const codes = await backend.publicCodes();
-  const jsons = await backend.getRooms(codes);
+  const jsons = await backend.listPublic();
   const hub = new Hub(new MemStore(jsons));
   return { status: 200, body: { rooms: hub.publicList() } };
 }
 
 export async function myRoomsOp(backend: Backend, user: User): Promise<RoomOpResult> {
-  const codes = await backend.mineCodes(user.id);
-  const jsons = await backend.getRooms(codes);
+  const jsons = await backend.listMine(user.id);
   const hub = new Hub(new MemStore(jsons));
   return { status: 200, body: { rooms: hub.mine(user) } };
 }

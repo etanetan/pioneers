@@ -13,7 +13,7 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T & { 
       : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' };
     const r = await fetch(path, init);
     const j = await r.json().catch(() => ({}));
-    if (!r.ok && !j.error) j.error = `Error ${r.status}`;
+    if (!r.ok && !j.error) j.error = r.status === 429 ? 'Too many requests. Please wait a moment and try again.' : r.status === 403 ? 'Request blocked. Reload the page and try again.' : `Error ${r.status}`;
     return j;
   } catch {
     return { error: 'Network error' } as any;
@@ -31,8 +31,29 @@ export function useMe() {
   return { me, loaded, refresh };
 }
 
-/** Polling interval while the tab is visible. Hidden tabs pause the poll (resumes on visibilitychange). */
+/** Fast polling interval: used whenever a state change is likely soon (my turn, bots/timers running). Hidden tabs pause the poll. */
 export const POLL_MS = 700;
+
+/** Adaptive poll delay (ms). Fast while I'm up / a bot or turn timer is running; slower when waiting on another human, in a lobby, spectating or finished. */
+export function pollDelay(room: RoomView | null): number {
+  if (!room) return POLL_MS;
+  if (room.status === 'lobby') return 1500;
+  if (room.status === 'over') return 3000;
+  const g = room.game;
+  if (room.mySeat === null) return 2000; // spectator
+  if (!g || room.botDue !== null || room.deadline) return POLL_MS;
+  const quietPhase = g.phase === 'roll' || g.phase === 'main';
+  if (quietPhase && g.current !== room.mySeat && !g.trade) return 1200; // another human is acting; their move shows up within ~1.2s
+  return POLL_MS;
+}
+
+let ridSeq = 0;
+/** Unique request id for idempotent POSTs (the server ignores a repeat of the same id). */
+export function newRid(): string {
+  const c: any = typeof crypto !== 'undefined' ? crypto : null;
+  if (c?.randomUUID) return c.randomUUID();
+  return `r${Date.now().toString(36)}${(ridSeq++).toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function useRoom(code: string, enabled = true) {
   const [room, setRoom] = useState<RoomView | null>(null);
@@ -43,8 +64,12 @@ export function useRoom(code: string, enabled = true) {
   const pRef = useRef<string>(''); // last presence signature
   const errTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const aliveRef = useRef(false);
+  const roomRef = useRef<RoomView | null>(null);
+  const failRef = useRef(0); // consecutive failed polls -> exponential backoff
   const codeRef = useRef(code);
   codeRef.current = code;
+
+  roomRef.current = room;
 
   const showError = useCallback((msg: string) => {
     setError(msg); clearTimeout(errTimer.current);
@@ -72,6 +97,7 @@ export function useRoom(code: string, enabled = true) {
     const poll = async () => {
       if (!aliveRef.current) return;
       if (typeof document !== 'undefined' && document.hidden) { timer = setTimeout(poll, 1000); return; }
+      let retryMs = 0;
       const c = encodeURIComponent(codeRef.current);
       const qs = vRef.current >= 0 ? `?v=${vRef.current}&p=${encodeURIComponent(pRef.current)}` : '';
       try {
@@ -79,12 +105,19 @@ export function useRoom(code: string, enabled = true) {
         const j = await r.json().catch(() => ({}));
         if (!aliveRef.current) return;
         if (r.status === 404 || j.gone) { setGone(true); setConnected(true); return; }
-        if (!r.ok) setConnected(false);
-        else apply(j);
+        if (r.status === 429) {
+          failRef.current += 1; retryMs = Math.max(2000, (Number(j.retryAfter) || 5) * 1000);
+          showError('Too many requests. Slowing down for a moment.');
+        } else if (!r.ok) { failRef.current += 1; setConnected(false); }
+        else { failRef.current = 0; apply(j); }
       } catch {
+        failRef.current += 1;
         if (aliveRef.current) setConnected(false);
       }
-      if (aliveRef.current) timer = setTimeout(poll, POLL_MS);
+      if (aliveRef.current) {
+        const backoff = failRef.current ? Math.min(10000, POLL_MS * 2 ** Math.min(failRef.current, 4)) : 0;
+        timer = setTimeout(poll, Math.max(retryMs, backoff, pollDelay(roomRef.current)));
+      }
     };
     poll();
     const onVis = () => { if (!document.hidden && aliveRef.current) { clearTimeout(timer); poll(); } };
@@ -97,9 +130,13 @@ export function useRoom(code: string, enabled = true) {
 
   const send = useCallback(async (m: object) => {
     const c = encodeURIComponent(codeRef.current);
+    const body = JSON.stringify({ ...m, rid: newRid() });
+    const post = () => fetch(`/api/room/${c}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, cache: 'no-store' });
     try {
-      const r = await fetch(`/api/room/${c}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(m), cache: 'no-store' });
+      let r: Response;
+      try { r = await post(); } catch { r = await post(); } // one retry with the same request id: the server ignores it if the first one landed
       const j = await r.json().catch(() => ({}));
+      if (r.status === 429 && !j.error) j.error = 'Too many requests. Please wait a moment.';
       if (r.status === 404 || j.gone) { setGone(true); return; }
       if (j.error) showError(j.error);
       if (j.room) {

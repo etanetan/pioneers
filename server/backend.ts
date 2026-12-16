@@ -20,6 +20,15 @@ export interface Backend {
   mineCodes(userId: number): Promise<string[]>;
   touchSeen(code: string, userId: number, at: number): Promise<void>;
 
+  /** Public lobby / "your games" listings; also lazily drops index entries whose room has expired or been deleted. */
+  listPublic(): Promise<string[]>;
+  listMine(userId: number): Promise<string[]>;
+
+  /** Fixed-window counter: increments `key` and returns the new count; the window (seconds) starts at the first hit. */
+  hit(key: string, windowSec: number): Promise<number>;
+  /** Idempotency: true the first time (code, rid) is seen within ~2 min, false for a repeat. */
+  claimRequest(code: string, rid: string): Promise<boolean>;
+
   acquireLock(code: string, ttlMs: number): Promise<boolean>;
   releaseLock(code: string): Promise<void>;
 }

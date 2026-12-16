@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { guard, clientIp } from '@/../server/guard';
 import { fail, getBackend, jsonRes, readJson, userFrom } from '@/../server/http';
 import { roomOp, type RoomMsg } from '@/../server/room-service';
 
@@ -10,6 +11,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ code: strin
   try {
     const { code } = await ctx.params;
     const backend = getBackend();
+    const blocked = await guard(req, backend, [{ key: `poll:${clientIp(req)}:${code}`, max: 900, windowSec: 60 }]);
+    if (blocked) return blocked;
     const me = await userFrom(req, backend);
     const sp = req.nextUrl.searchParams;
     const vRaw = sp.get('v'); const p = sp.get('p') ?? undefined;
@@ -24,7 +27,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ code: stri
   try {
     const { code } = await ctx.params;
     const backend = getBackend();
+    const csrf = await guard(req, backend, [], true);
+    if (csrf) return csrf;
     const me = await userFrom(req, backend);
+    const blocked = await guard(req, backend, [{ key: `rpost:${me ? 'u' + me.id : clientIp(req)}`, max: 180, windowSec: 60 }], true);
+    if (blocked) return blocked;
     const body = await readJson(req);
     const t = String(body?.t ?? '');
     if (!['action', 'chat', 'start', 'settings', 'join', 'rejoin', 'rematch', 'leave'].includes(t)) return jsonRes({ error: 'Unknown message' }, 400);
