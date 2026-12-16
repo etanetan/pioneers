@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COMMODITIES, COSTS, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
+import { COMMODITIES, COSTS, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
@@ -53,6 +53,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const g = s as unknown as GameState; // engine helpers only read board/buildings/roads/sf/phase/bank/robber — all present in the client view
   const sc = s.scenario !== 'base';
   const setup = s.phase === 'setup';
+  const setupCity = setup && !!s.ck && setupRound(g) === 1; // C&K round 2 places a city
   const bp = s.phase === 'main' || s.phase === 'sbp'; // phases in which builds are placed (5-6 players: Special Building Phase)
   const portsPhase = s.phase === 'ports';
   const setupP = s.players.length ? setupPlayer(g) : 0;
@@ -228,8 +229,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       ? `Place a port — ${s.sf.portPool.length} port tile${s.sf.portPool.length === 1 ? '' : 's'} left to draw`
       : `${nm(portsP)} is placing a port…`;
     if (setup) return myTurn
-      ? (s.setup.step === 'settlement' ? 'Place your settlement' : sc ? 'Place a road or a ship next to it' : 'Place your road')
-      : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? 'settlement' : sc ? 'road or ship' : 'road'}…`;
+      ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement') : sc ? 'Place a road or a ship next to it' : 'Place your road')
+      : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? (setupCity ? 'city' : 'settlement') : sc ? 'road or ship' : 'road'}…`;
     if (s.phase === 'sbp') return myTurn ? 'Special Building Phase — build or skip' : `${nm(s.current)} may build (Special Building Phase)`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
     if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
