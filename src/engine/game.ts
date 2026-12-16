@@ -1,8 +1,9 @@
 import {
   Action, Building, Card, Cards, CkState, Commodity, COMMODITIES, DevHand, DevType, EVENT_FACES, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
 } from './types';
-import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRACK, emptyComm, initCk } from './ck';
+import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRACK, CK_PROGRESS_LIMIT, emptyComm, initCk } from './ck';
 import { ckAction, ckAqueductOwed } from './ckactions';
+import { ckEventDraws, ckInitDecks, ckPlayProgress, ckRespond, ckSettle } from './ckprogress';
 import { generateBoard } from './board';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
 import { randInt, shuffle } from './rng';
@@ -116,6 +117,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   if (sc === 'pirates') initPirates(s);
   if (sc === 'wonders') initWonders(s);
   if (sc === 'tribe') initTribe(s);
+  if (ck) ckInitDecks(s);
   return s;
 }
 
@@ -167,6 +169,7 @@ function initTribe(s: GameState) {
 export function actorFor(s: GameState, a: Action): number {
   if (a.type === 'discard' || a.type === 'respondTrade' || a.type === 'chooseGold') return a.player;
   if (a.type === 'moveDisplaced' && s.ck?.displaced) return s.ck.displaced.player;
+  if (a.type === 'ckRespond' && s.ck?.queue.length) return s.ck.queue[0].player;
   if (s.phase === 'ports') return portsPlayer(s);
   if (s.phase === 'setup') return setupPlayer(s);
   return s.current;
@@ -210,7 +213,7 @@ export function publicVP(s: GameState, p: number): number {
   return count(s, p, 'settlement') + 2 * count(s, p, 'city')
     + (s.longestRoad.holder === p ? 2 : 0) + (s.largestArmy.holder === p ? 2 : 0)
     + (s.sf.bonus[p] ?? 0) + clothVP(s, p) + (s.ck ? s.ck.defenderTokens[p] + (s.ck.merchant?.owner === p ? 1 : 0)
-      + 2 * s.buildings.filter(b => b && b.owner === p && b.metropolis).length : 0); // C&K: Defender tokens 1 VP, merchant 1 VP, each metropolis 2 VP (CN3087 p.7-8, p.11)
+      + 2 * s.buildings.filter(b => b && b.owner === p && b.metropolis).length + s.ck.vpCards[p].length : 0); // C&K: Defender tokens 1 VP, merchant 1 VP, each metropolis 2 VP, each VP progress card 1 VP (CN3087 p.7-8, p.10-11)
 }
 export function totalVP(s: GameState, p: number): number {
   const pl = s.players[p];
@@ -477,6 +480,13 @@ export function commodityTradeRatio(s: GameState, p: number): number {
   return 4;
 }
 
+/** Supply-trade ratio for giving `give` in Cities & Knights: resource ports / commodity rate / Merchant (2:1 on its hex) / Merchant Fleet (2:1 this turn). */
+export function ckBankRatio(s: GameState, p: number, give: Card): number {
+  let ratio = isCommKey(give) ? commodityTradeRatio(s, p) : tradeRatio(s, p, give);
+  if (s.ck?.fleet && s.ck.fleet.player === p && s.ck.fleet.card === give) ratio = Math.min(ratio, 2);
+  return ratio;
+}
+
 function pay(s: GameState, p: number, cost: Partial<Hand>) {
   for (const r of RESOURCES) { const n = cost[r] ?? 0; s.players[p].hand[r] -= n; s.bank[r] += n; }
 }
@@ -527,6 +537,7 @@ export function apply(state: GameState, action: Action): Result {
   try {
     const err = step(s, action);
     if (err) return { ok: false, error: err };
+    if (s.ck) ckSettle(s);
     return { ok: true, state: s };
   } catch (e) { return { ok: false, error: String(e) }; }
 }
@@ -641,7 +652,9 @@ function step(s: GameState, a: Action): string | null {
     if (Object.keys(s.discards).length === 0) {
       s.afterRobber = 'main';
       // CN3087 p.7: the robber is inactive until the first barbarian attack -> a 7 only discards, no robber move
-      s.phase = s.ck && !s.ck.robberActive ? 'main' : 'robber';
+      // (discards forced by the Sabotage card never move the robber)
+      s.phase = s.ck && (!s.ck.robberActive || s.ck.sabotage) ? 'main' : 'robber';
+      if (s.ck) s.ck.sabotage = false;
     }
     return null;
   }
@@ -922,7 +935,7 @@ function step(s: GameState, a: Action): string | null {
         // resources or other commodities. 2:1 resource harbors stay resource-only.
         const cards = cardsList(s);
         if (!cards.includes(a.give) || !cards.includes(a.get)) return 'Pick different resources';
-        const ratio = isCommKey(a.give) ? commodityTradeRatio(s, s.current) : tradeRatio(s, s.current, a.give);
+        const ratio = ckBankRatio(s, s.current, a.give);
         if (cardCount(s, s.current, a.give) < ratio) return `Need ${ratio} ${a.give}`;
         if (bankOf(s, a.get) < 1) return 'Bank is out of that resource';
         changeCards(s, s.current, { [a.give]: -ratio, [a.get]: 1 } as Partial<Cards>);
@@ -1022,9 +1035,16 @@ function step(s: GameState, a: Action): string | null {
       updateLongestRoad(s); checkWin(s);
       return null;
     }
+    case 'playProgress': return ckPlayProgress(s, a);
+    case 'ckRespond': return ckRespond(s, a);
     case 'endTurn': {
       s.trade = null;
       if (s.phase !== 'main') return 'Cannot end turn now';
+      if (s.ck && s.ck.hands[s.current].length > CK_PROGRESS_LIMIT) { // CN3087 p.10: play or discard down to 4 progress cards before the turn ends
+        s.ck.queue.push({ kind: 'discardCard', player: s.current });
+        return null;
+      }
+      if (s.ck) s.ck.fleet = null;
       if (s.scenario === 'pirates') { piratesEndOfAction(s, s.current); checkWin(s); if ((s.phase as string) === 'over') return null; }
       for (const k of Object.keys(me.newDev) as DevType[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; }
       if (s.scenario === 'cloth') { clothEndTurn(s); if ((s.phase as string) === 'over') return null; }
@@ -1043,7 +1063,9 @@ function step(s: GameState, a: Action): string | null {
 function ckRoll(s: GameState) {
   const ck = s.ck!;
   const name = s.players[s.current].name;
-  const red = randInt(s, 6) + 1, yellow = randInt(s, 6) + 1;
+  // Alchemy (CN3087 p.13): the player sets the production dice; the event die is still rolled
+  const red = ck.alchemy ? ck.alchemy[0] : randInt(s, 6) + 1, yellow = ck.alchemy ? ck.alchemy[1] : randInt(s, 6) + 1;
+  ck.alchemy = null;
   const face = EVENT_FACES[randInt(s, EVENT_FACES.length)];
   s.dice = [red, yellow]; ck.redDie = red; ck.eventDie = face;
   s.log.push(`${name} rolls ${red + yellow} (red ${red}, yellow ${yellow}); event die: ${face}.`);
@@ -1053,7 +1075,7 @@ function ckRoll(s: GameState) {
     s.log.push(`The barbarian ship advances to space ${ck.barbarian} of ${CK_BARBARIAN_TRACK}.`);
     if (ck.barbarian >= CK_BARBARIAN_TRACK) ckBarbarianAttack(s);
   }
-  // (science/trade/politics icons draw progress cards only for players with a city improvement on that track — later slice)
+  else ckEventDraws(s); // science/trade/politics icon: progress cards for players whose cube covers the red die (CN3087 p.6)
   // 2. production dice
   const sum = red + yellow;
   if (sum === 7) {

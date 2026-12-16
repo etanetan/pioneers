@@ -99,6 +99,15 @@ function moveRobberTo(s: GameState, hex: number, victim: number | undefined): st
   return null;
 }
 
+/** A knight (already taken off the board) was displaced from `at`: its owner now moves it along their routes, or it is removed (CN3087 p.10). */
+export function startDisplaced(s: GameState, v: Knight, at: number): void {
+  const ck = s.ck!;
+  const dests = knightReach(s, v.owner, at).empty;
+  if (!dests.length) { s.log.push(`${s.players[v.owner].name}'s knight has nowhere to go and is removed.`); return; }
+  ck.displaced = { player: v.owner, from: at, level: v.level, active: v.active, activatedTurn: v.activatedTurn, promotedTurn: v.promotedTurn };
+  s.trade = null; s.phase = 'displace';
+}
+
 export function ckAction(s: GameState, a: Action): string | null {
   const ck = s.ck; if (!ck) return 'Not a Cities & Knights game';
   const p = s.current; const me = s.players[p]; const name = me.name;
@@ -161,10 +170,7 @@ export function ckAction(s: GameState, a: Action): string | null {
       ck.knights = ck.knights.filter(x => x !== v);
       k.vertex = a.to; k.active = false;
       s.log.push(`${name} displaces ${s.players[v.owner].name}'s knight.`);
-      const dests = knightReach(s, v.owner, a.to).empty;
-      if (!dests.length) { s.log.push(`${s.players[v.owner].name}'s knight has nowhere to go and is removed.`); return null; }
-      ck.displaced = { player: v.owner, from: a.to, level: v.level, active: v.active, activatedTurn: v.activatedTurn, promotedTurn: v.promotedTurn };
-      s.trade = null; s.phase = 'displace';
+      startDisplaced(s, v, a.to);
       return null;
     }
     case 'chaseRobber': {
@@ -182,7 +188,7 @@ export function ckAction(s: GameState, a: Action): string | null {
       if (!ckHasCity(s, p)) return 'You need a city to make improvements';
       const lvl = ck.improvements[p][a.track];
       if (lvl >= CK_MAX_LEVEL) return 'That track is complete';
-      const next = lvl + 1, comm = CK_TRACK_COMMODITY[a.track], cost = ckImproveCost(next);
+      const next = lvl + 1, comm = CK_TRACK_COMMODITY[a.track], cost = Math.max(0, ckImproveCost(next) - (ck.discount === 'crane' ? 1 : 0));
       if (me.comm[comm] < cost) return `Need ${cost} ${comm}`;
       // metropolis (CN3087 p.8): first to level 4 takes it; a player reaching level 5 takes it over from a level-4 holder
       const mv = ckMetropolisAt(s, a.track);
@@ -211,8 +217,9 @@ export function ckAction(s: GameState, a: Action): string | null {
       if (!b || b.owner !== p || b.kind !== 'city') return 'Walls go under your own cities';
       if (b.wall) return 'That city already has a wall';
       if (ck.walls[p] >= CK_MAX_WALLS) return 'You may have at most 3 city walls';
-      if (!canPay(me.hand, CK_COSTS.wall)) return 'Cannot afford a city wall';
-      payRes(s, p, CK_COSTS.wall);
+      const free = ck.discount === 'engineering';
+      if (!free && !canPay(me.hand, CK_COSTS.wall)) return 'Cannot afford a city wall';
+      if (!free) payRes(s, p, CK_COSTS.wall);
       b.wall = true; ck.walls[p]++;
       s.log.push(`${name} builds a city wall.`);
       return null;

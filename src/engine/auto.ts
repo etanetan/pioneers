@@ -1,6 +1,6 @@
-import { Action, Cards, GameState, RESOURCES, Hand } from './types';
+import { Action, Cards, COMMODITIES, GameState, RESOURCES, Hand } from './types';
 import {
-  LIMITS, actorFor, cardCount, cardsList, goldDue, legalPortEdges, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
+  LIMITS, actorFor, cardCount, cardsList, goldDue, legalPortEdges, legalRoad, playerCardTotal, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
 } from './game';
 import { knightReach } from './ckactions';
 
@@ -65,6 +65,28 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
       return sh.length ? { type: 'placeShip', edge: pick(sh).id } : { type: 'endTurn' };
     }
     case 'main': return { type: 'endTurn' };
+    case 'respond': {
+      const ck = s.ck; const q = ck?.queue[0]; if (!ck || !q) return { type: 'endTurn' };
+      const greedy = (from: number): Partial<Cards> => { // up to 2 cards from `from`'s hand, biggest pile first
+        const have: Record<string, number> = {}; for (const c of cardsList(s)) have[c] = cardCount(s, from, c);
+        const out: Partial<Cards> = {};
+        for (let n = Math.min(2, playerCardTotal(s, from)); n > 0; n--) {
+          const c = cardsList(s).reduce((b, x) => (have[x] > have[b] ? x : b), cardsList(s)[0]); have[c]--; out[c] = (out[c] ?? 0) + 1;
+        }
+        return out;
+      };
+      switch (q.kind) {
+        case 'draw': return { type: 'ckRespond', deck: (['science', 'trade', 'politics'] as const).find(d => ck.decks[d].length) ?? 'science' };
+        case 'discardCard': return { type: 'ckRespond', card: ck.hands[q.player][0] };
+        case 'harbor': return { type: 'ckRespond', comm: COMMODITIES.find(c => s.players[q.player].comm[c] > 0) ?? 'paper' };
+        case 'wedding': return { type: 'ckRespond', cards: greedy(q.player) };
+        case 'guild': return { type: 'ckRespond', cards: greedy(q.target) };
+        case 'treason': return { type: 'ckRespond', vertex: ck.knights.find(k => k.owner === q.player)?.vertex };
+        case 'treasonPlace': return { type: 'ckRespond', vertex: -1 };
+        case 'spy': return { type: 'ckRespond', index: -1 };
+      }
+      return null;
+    }
     case 'displace': {
       const d = s.ck?.displaced; if (!d) return { type: 'endTurn' };
       const to = knightReach(s, d.player, d.from).empty;

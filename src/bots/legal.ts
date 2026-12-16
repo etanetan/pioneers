@@ -1,8 +1,9 @@
-import { Action, Cards, GameState, Hand, RESOURCES, Resource } from '../engine/types';
+import { Action, Cards, COMMODITIES, GameState, Hand, ProgressArgs, ProgressCard, RESOURCES, Resource } from '../engine/types';
 import {
-  COSTS, LIMITS, anyFreeRoute, cardCount, cardsList, commodityTradeRatio, count, goldDue, legalPortEdges, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
-  pirateHexes, pirateVictimsAt, portsPlayer, robberHexes, robberProtected, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
+  COSTS, LIMITS, anyFreeRoute, apply, cardCount, cardsList, ckBankRatio, commodityTradeRatio, count, goldDue, legalPortEdges, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
+  pirateHexes, pirateVictimsAt, playerCardTotal, portsPlayer, publicVP, robberHexes, robberProtected, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
 } from '../engine/game';
+import { ckRoadOpen, ckIntrigueTargets, ckInventionHexes, ckPlayableCards } from '../engine/ckprogress';
 import { CK_COSTS, CK_MAX_LEVEL, CK_TRACKS, CK_TRACK_COMMODITY, ckFreeCities, ckHasCity, ckImproveCost, ckKnightCanAct, ckKnightCount, ckMetropolisAt, knightReach, merchantSpotError, recruitSpots } from '../engine/ckactions';
 import { CK_KNIGHT_LIMITS, CK_MAX_WALLS } from '../engine/ck';
 import { clothPirateAllowed } from '../engine/sf/cloth';
@@ -19,6 +20,7 @@ export function pendingActors(s: GameState): number[] {
   if (s.phase === 'gold') return Object.keys(s.sf.gold).map(Number).filter(p => goldDue(s, p) > 0);
   if (s.phase === 'ports') return [portsPlayer(s)];
   if (s.phase === 'displace') return s.ck?.displaced ? [s.ck.displaced.player] : [];
+  if (s.phase === 'respond') return s.ck?.queue.length ? [s.ck.queue[0].player] : [];
   if (s.phase === 'setup') return [setupPlayer(s)];
   return [s.current];
 }
@@ -119,6 +121,93 @@ export function shipMoves(s: GameState, p: number): Action[] {
   return out;
 }
 
+/** Progress-card plays the current player may make now (one or a few representative argument sets per card; each is engine-valid). */
+export function ckProgressActions(s: GameState, p: number): Action[] {
+  const ck = s.ck; const out: Action[] = [];
+  if (!ck || p !== s.current) return out;
+  const me = s.players[p]; const others = s.players.filter(x => x.id !== p);
+  const mine = (h: { vertices: number[] }) => h.vertices.some(v => s.buildings[v]?.owner === p);
+  const play = (card: ProgressCard, args?: ProgressArgs): Action => ({ type: 'playProgress', card, args });
+  const valid = (a: Action) => apply(s, a).ok;
+  for (const card of ckPlayableCards(s, p)) {
+    switch (card) {
+      case 'alchemy': for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) out.push(play(card, { dice: [a, b] })); break;
+      case 'crane': for (const track of CK_TRACKS) { const a = play(card, { track }); if (valid(a)) out.push(a); } break;
+      case 'engineering': for (let v = 0; v < s.buildings.length; v++) { const b = s.buildings[v]; if (b && b.owner === p && b.kind === 'city' && !b.wall) { const a = play(card, { vertex: v }); if (valid(a)) out.push(a); } } break;
+      case 'medicine': if (me.hand.grain >= 1 && me.hand.ore >= 2) for (let v = 0; v < s.buildings.length; v++) { const b = s.buildings[v]; if (b && b.owner === p && b.kind === 'settlement') { const a = play(card, { vertex: v }); if (valid(a)) out.push(a); } } break;
+      case 'invention': {
+        const ok = new Set(ckInventionHexes(s)); const pip = (id: number) => 6 - Math.abs(7 - (s.board.hexes[id].number ?? 7));
+        const cands: { a: Action; gain: number }[] = [];
+        for (const x of s.board.hexes) {
+          if (!ok.has(x.id) || !mine(x)) continue;
+          for (const y of s.board.hexes) if (ok.has(y.id) && y.id !== x.id && y.number !== x.number && !mine(y)) cands.push({ a: play(card, { hexes: [x.id, y.id] }), gain: pip(y.id) - pip(x.id) });
+        }
+        cands.sort((u, w) => w.gain - u.gain); out.push(...cands.slice(0, 6).map(c => c.a)); break;
+      }
+      case 'irrigation': case 'mining': {
+        const t = card === 'irrigation' ? 'grain' : 'ore';
+        if (s.bank[t] > 0 && s.board.hexes.some(h => h.terrain === t && mine(h))) out.push(play(card));
+        break;
+      }
+      case 'roadBuilding': if (roadCount(s, p) < LIMITS.road && anyFreeRoute(s, p)) out.push(play(card)); break;
+      case 'smithing': {
+        const ks = ck.knights.filter(k => k.owner === p && valid(play(card, { vertices: [k.vertex] })));
+        for (const k of ks) out.push(play(card, { vertices: [k.vertex] }));
+        if (ks.length >= 2) { const a = play(card, { vertices: [ks[0].vertex, ks[1].vertex] }); if (valid(a)) out.push(a); }
+        break;
+      }
+      case 'commercialHarbor': {
+        const targets = others.filter(o => COMMODITIES.some(c => o.comm[c] > 0));
+        const left = { ...me.hand }; const offers: { to: number; give: Resource }[] = [];
+        for (const o of targets) { const r = RESOURCES.reduce((b, x) => (left[x] > left[b] ? x : b), RESOURCES[0]); if (left[r] < 1) break; left[r]--; offers.push({ to: o.id, give: r }); }
+        if (offers.length) out.push(play(card, { offers }));
+        break;
+      }
+      case 'guildDues': for (const o of others) if (publicVP(s, o.id) > publicVP(s, p) && playerCardTotal(s, o.id) > 0) out.push(play(card, { target: o.id })); break;
+      case 'merchant': for (const h of s.board.hexes) if (!merchantSpotError(s, p, h.id)) out.push(play(card, { hex: h.id })); break;
+      case 'merchantFleet': for (const c of cardsList(s)) if (cardCount(s, p, c) >= 2) out.push(play(card, { card: c })); break;
+      case 'resourceMonopoly': for (const r of RESOURCES) if (others.some(o => o.hand[r] > 0)) out.push(play(card, { resource: r })); break;
+      case 'tradeMonopoly': for (const c of COMMODITIES) if (others.some(o => o.comm[c] > 0)) out.push(play(card, { commodity: c })); break;
+      case 'diplomacy': for (let e = 0; e < s.roads.length; e++) if (ckRoadOpen(s, e)) out.push(play(card, { edge: e })); break;
+      case 'espionage': for (const o of others) if (ck.hands[o.id].length > 0) out.push(play(card, { target: o.id })); break;
+      case 'encouragement': if (ck.knights.some(k => k.owner === p && !k.active)) out.push(play(card)); break;
+      case 'intrigue': for (const v of ckIntrigueTargets(s, p)) out.push(play(card, { vertex: v })); break;
+      case 'taxation': if (ck.robberActive) for (const h of robberHexes(s)) out.push(play(card, { hex: h })); break;
+      case 'treason': for (const o of others) if (ck.knights.some(k => k.owner === o.id)) out.push(play(card, { target: o.id })); break;
+      case 'wedding': if (others.some(o => publicVP(s, o.id) > publicVP(s, p) && playerCardTotal(s, o.id) > 0)) out.push(play(card)); break;
+      case 'sabotage': if (others.some(o => publicVP(s, o.id) >= publicVP(s, p) && playerCardTotal(s, o.id) >= 2)) out.push(play(card)); break;
+    }
+  }
+  return out;
+}
+
+/** Answers to the first pending decision of phase 'respond' (C&K progress cards, CN3087 p.10-16). */
+export function ckRespondActions(s: GameState, p: number): Action[] {
+  const ck = s.ck; const q = ck?.queue[0]; const out: Action[] = [];
+  if (!ck || !q || q.player !== p) return out;
+  const r = (x: Omit<Extract<Action, { type: 'ckRespond' }>, 'type'>): Action => ({ type: 'ckRespond', ...x });
+  switch (q.kind) {
+    case 'draw': for (const deck of CK_TRACKS) if (ck.decks[deck].length) out.push(r({ deck })); break;
+    case 'discardCard': for (const card of new Set(ck.hands[p])) out.push(r({ card })); break;
+    case 'harbor': for (const comm of COMMODITIES) if (s.players[p].comm[comm] > 0) out.push(r({ comm })); break;
+    case 'treason': for (const k of ck.knights) if (k.owner === p) out.push(r({ vertex: k.vertex })); break;
+    case 'treasonPlace': out.push(r({ vertex: -1 })); for (const v of recruitSpots(s, p).slice(0, 8)) out.push(r({ vertex: v })); break;
+    case 'wedding': case 'guild': {
+      const from = q.kind === 'wedding' ? p : q.target; const need = Math.min(2, playerCardTotal(s, from));
+      const have = cardsList(s).filter(c => cardCount(s, from, c) > 0);
+      const seen = new Set<string>();
+      for (const a of have) for (const b of have) {
+        const cards: Partial<Cards> = {}; cards[a] = (cards[a] ?? 0) + 1; if (need === 2) cards[b] = (cards[b] ?? 0) + 1;
+        if (need === 2 && a === b && cardCount(s, from, a) < 2) continue;
+        const key = JSON.stringify(cards); if (seen.has(key)) continue; seen.add(key); out.push(r({ cards }));
+      }
+      break;
+    }
+    case 'spy': out.push(r({ index: -1 })); for (let i = 0; i < ck.hands[q.target].length; i++) out.push(r({ index: i })); break;
+  }
+  return out;
+}
+
 /** Cities & Knights main-phase options: supply trades (resources + commodities), knights, improvements, walls, merchant. */
 export function ckMainActions(s: GameState, p: number): Action[] {
   const ck = s.ck; const out: Action[] = []; if (!ck) return out;
@@ -126,7 +215,7 @@ export function ckMainActions(s: GameState, p: number): Action[] {
   const cards = cardsList(s);
   for (const give of cards) {
     const isComm = !(RESOURCES as string[]).includes(give);
-    const ratio = isComm ? commodityTradeRatio(s, p) : tradeRatio(s, p, give as Resource);
+    const ratio = ckBankRatio(s, p, give);
     if (cardCount(s, p, give) < ratio) continue;
     for (const get of cards) {
       if (get === give) continue;
@@ -200,7 +289,8 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
       return out;
     }
     case 'gold': return goldPicks(s, p);
-    case 'roll': if (p !== s.current) return out; out.push({ type: 'roll' }, ...devPlays(s, p)); return out;
+    case 'roll': if (p !== s.current) return out; out.push({ type: 'roll' }, ...devPlays(s, p), ...(s.ck ? ckProgressActions(s, p) : [])); return out;
+    case 'respond': return ckRespondActions(s, p);
     case 'robber': return p === s.current ? robberActions(s, p) : out;
     case 'roadBuilding': {
       if (p !== s.current) return out;
@@ -221,7 +311,7 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
       if (s.devDeck.length && afford(me.hand, COSTS.dev)) out.push({ type: 'buyDev' });
       out.push(...devPlays(s, p));
       if (sea && withMoves) out.push(...shipMoves(s, p));
-      if (s.ck) out.push(...ckMainActions(s, p));
+      if (s.ck) out.push(...ckMainActions(s, p), ...ckProgressActions(s, p));
       else for (const give of RESOURCES) {
         const ratio = tradeRatio(s, p, give);
         if (me.hand[give] < ratio) continue;

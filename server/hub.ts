@@ -5,6 +5,8 @@ import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeRe
 
 export interface Settings {
   ruleset: 'base'; scenario: ScenarioId; maxPlayers: 2 | 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
+  /** Cities & Knights (CN3087): base board, 3-4 players, 13 VP. Never combined with 2 players or a Seafarers scenario. */
+  ck?: boolean;
 }
 export interface Seat { userId: number; name: string; isGuest: boolean; bot?: BotLevel }
 export interface ChatMsg { name: string; seat: number; text: string; at: number; logIndex: number }
@@ -34,7 +36,7 @@ export const FAST_PACE: BotPace = { thinkMin: 0, thinkMax: 0, roll: 0, stepMin: 
 function botTurnKey(s: GameState): string {
   const t = s.trade;
   const tr = t ? `${t.from}>${t.to.join(',')}|${Object.keys(t.responses).join(',')}` : '';
-  return `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${s.freeRoads}|${s.sf.portTurn}|${Object.keys(s.discards).join(',')}|${Object.keys(s.sf.gold).join(',')}|${tr}`;
+  return `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${s.freeRoads}|${s.sf.portTurn}|${Object.keys(s.discards).join(',')}|${Object.keys(s.sf.gold).join(',')}|${tr}|${s.ck ? s.ck.queue.map(q => q.kind + q.player).join(',') + (s.ck.displaced ? 'd' : '') : ''}`;
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -54,7 +56,11 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
     if (Number.isInteger(input.turnTimer) && input.turnTimer >= 0 && input.turnTimer <= 600) s.turnTimer = input.turnTimer;
     if (Number.isInteger(input.bots) && input.bots >= 0 && input.bots <= 3) s.bots = input.bots;
     if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
+    if (typeof input.ck === 'boolean') s.ck = input.ck;
   }
+  if (s.maxPlayers === 2 || s.scenario !== 'base') s.ck = false; // C&K: 3-4 players, base board only (docs/rules/ck.md)
+  if (s.ck) s.vpTarget = 13; // C&K is played to 13 VP (CN3087 p.10)
+  else if (base.ck && s.vpTarget === 13 && !(input && Number.isInteger(input.vpTarget))) s.vpTarget = 10;
   if (s.maxPlayers === 2) s.scenario = 'base'; // 2-player variant is base game only
   if (s.bots > s.maxPlayers - 1) s.bots = s.maxPlayers - 1;
   return s;
@@ -156,7 +162,7 @@ export class Hub {
     const BOT_NAMES = ['Ada', 'Bram', 'Cleo'];
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
-    r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.scenario === 'base' ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, rollForFirst: true });
+    r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true });
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
   }
 
@@ -184,7 +190,7 @@ export class Hub {
 
   private touchTimer(r: Room) {
     const s = r.state; if (!s || r.status !== 'playing' || !r.settings.turnTimer) { r.deadline = null; return; }
-    const key = `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${Object.keys(s.discards).join(',')}|${s.sf.portTurn}`;
+    const key = `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${Object.keys(s.discards).join(',')}|${s.sf.portTurn}|${s.ck ? s.ck.queue.map(q => q.kind + q.player).join(',') : ''}`;
     if (key !== r.timerKey) { r.timerKey = key; r.deadline = this.now() + r.settings.turnTimer * 1000; }
   }
 
@@ -322,8 +328,8 @@ export class Hub {
   publicList() {
     return [...this.rooms.values()].filter(r => r.settings.isPublic && r.status === 'lobby' && r.seats.length + r.settings.bots < r.settings.maxPlayers)
       .map(r => ({ code: r.code, host: r.seats[0].name, players: r.seats.length, maxPlayers: r.settings.maxPlayers, scenario: r.settings.scenario,
-        scenarioName: r.settings.scenario === 'base' ? 'Base game' : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].name,
-        vpTarget: r.settings.scenario === 'base' ? r.settings.vpTarget : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].vp }));
+        scenarioName: r.settings.ck ? 'Cities & Knights' : r.settings.scenario === 'base' ? 'Base game' : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].name,
+        vpTarget: r.settings.ck ? 13 : r.settings.scenario === 'base' ? r.settings.vpTarget : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].vp }));
   }
   mine(u: User) {
     return [...this.rooms.values()].filter(r => this.seatOf(r, u) !== null && r.status !== 'over')

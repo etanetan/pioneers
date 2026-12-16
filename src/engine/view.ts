@@ -32,5 +32,14 @@ export function viewFor(s: GameState, viewer: number | null): ClientState {
   const tokens: Record<number, any> = {};
   for (const [e, t] of Object.entries(s.sf.tokens)) tokens[Number(e)] = t.kind === 'dev' ? { kind: 'dev', card: 'knight' } : t;
   const sf = { ...rest.sf, fog: s.sf.fog ? { hexes: [], numbers: [] } : null, tokens };
-  return structuredClone({ ...rest, sf, players: players.map(cp), devDeckCount: devDeck.length, me: viewer, fogLeft: s.sf.fog?.hexes.length ?? 0 }) as ClientState;
+  // C&K hidden info: progress decks and other players' progress cards (counts only); Guild Dues / Espionage peek for the player deciding
+  let ck = rest.ck;
+  if (ck) {
+    const q = ck.queue[0];
+    const peek = viewer !== null && q && (q.kind === 'guild' || q.kind === 'spy') && q.player === viewer
+      ? { target: q.target, hand: s.players[q.target].hand, comm: s.players[q.target].comm, progress: q.kind === 'spy' ? ck.hands[q.target] : [] }
+      : null;
+    ck = { ...ck, decks: { science: [], trade: [], politics: [] }, handCounts: ck.hands.map(h => h.length), hands: ck.hands.map((h, i) => (i === viewer || over ? h : [])), peek };
+  }
+  return structuredClone({ ...rest, ck, sf, players: players.map(cp), devDeckCount: devDeck.length, me: viewer, fogLeft: s.sf.fog?.hexes.length ?? 0 }) as ClientState;
 }

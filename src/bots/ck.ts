@@ -15,6 +15,9 @@ export function ckPreMain(s: GameState, p: number, level: 'greedy' | 'smart', le
   const of = <K extends Action['type']>(t: K) => legal.filter((a): a is A<K> => a.type === t);
   const me = s.players[p];
 
+  // 0. progress cards are free actions: play the best one first
+  const pc = ckProgressPlay(s, p, legal, rnd); if (pc) return pc;
+
   // 1. improvements cost commodities only: always take the cheapest-next track
   const imps = of('improveCity');
   if (imps.length) return imps.reduce((b, x) => (ck.improvements[p][x.track] < ck.improvements[p][b.track] ? x : b));
@@ -68,4 +71,56 @@ export function ckPreMain(s: GameState, p: number, level: 'greedy' | 'smart', le
     }
   }
   return null;
+}
+
+/** Rough value of keeping a progress card (higher = keep); used when a bot must discard or choose what to take. */
+const CARD_KEEP: Record<string, number> = {
+  crane: 9, medicine: 9, merchant: 8, mining: 7, irrigation: 7, resourceMonopoly: 7, wedding: 7, guildDues: 6, engineering: 6, smithing: 6, tradeMonopoly: 5,
+  espionage: 5, taxation: 5, roadBuilding: 5, sabotage: 4, commercialHarbor: 4, encouragement: 4, invention: 4, alchemy: 4, intrigue: 3, treason: 3, diplomacy: 2, merchantFleet: 1,
+};
+const CARD_VAL: Record<string, number> = { ore: 1.2, grain: 1.1, wool: 0.9, brick: 1, lumber: 1, coin: 1.3, paper: 1.3, cloth: 1.3 };
+
+/** Smart/greedy bots: play the most useful progress card (free action), or null. */
+export function ckProgressPlay(s: GameState, p: number, legal: Action[], rnd: Rnd): Action | null {
+  const plays = legal.filter((a): a is A<'playProgress'> => a.type === 'playProgress');
+  if (!plays.length) return null;
+  const total = cardsList(s).reduce((n, c) => n + cardCount(s, p, c), 0);
+  const scored = plays.filter(a => {
+    if (a.card === 'diplomacy') return s.roads[a.args!.edge!] !== p; // never cut my own network
+    if (a.card === 'merchantFleet') return total >= 8;
+    if (a.card === 'smithing' && a.args!.vertices!.length < 2 && plays.some(b => b.card === 'smithing' && b.args!.vertices!.length === 2)) return false;
+    return true;
+  }).map(a => ({ a, sc: (CARD_KEEP[a.card] ?? 3) + rnd() * 0.5 }));
+  if (!scored.length) return null;
+  return scored.reduce((b, x) => (x.sc > b.sc ? x : b)).a;
+}
+
+/** Alchemy: set the production dice to the sum that pays this bot the most (7 never). */
+export function ckAlchemyPick(s: GameState, p: number, legal: Action[]): Action | null {
+  const plays = legal.filter((a): a is A<'playProgress'> => a.type === 'playProgress' && a.card === 'alchemy');
+  if (!plays.length) return null;
+  const gain = (sum: number) => { let g = 0; for (const h of s.board.hexes) if (h.number === sum && h.id !== s.robber) for (const v of h.vertices) { const b = s.buildings[v]; if (b?.owner === p) g += b.kind === 'city' ? 2 : 1; else if (b) g -= 0.3; } return g; };
+  const best = plays.reduce((b, x) => { const sx = x.args!.dice![0] + x.args!.dice![1]; const sb = b.args!.dice![0] + b.args!.dice![1]; return sx !== 7 && gain(sx) > (sb === 7 ? -99 : gain(sb)) ? x : b; });
+  const bs = best.args!.dice![0] + best.args!.dice![1];
+  return bs !== 7 && gain(bs) >= 2 ? best : null;
+}
+
+/** Answer a pending progress-card decision (phase 'respond'). */
+export function ckRespondPick(s: GameState, p: number, level: 'greedy' | 'smart' | 'random', legal: Action[], rnd: Rnd): Action {
+  const ck = s.ck!; const q = ck.queue[0];
+  const rs = legal.filter((a): a is A<'ckRespond'> => a.type === 'ckRespond');
+  if (level === 'random' || !rs.length) return rs[Math.floor(rnd() * rs.length)] ?? legal[0];
+  const best = (score: (a: A<'ckRespond'>) => number) => rs.reduce((b, x) => (score(x) > score(b) ? x : b));
+  const cardsScore = (a: A<'ckRespond'>) => Object.entries(a.cards ?? {}).reduce((n, [c, k]) => n + (CARD_VAL[c] ?? 1) * (k ?? 0), 0);
+  switch (q.kind) {
+    case 'draw': return best(a => ck.improvements[p][a.deck!] + rnd() * 0.1);
+    case 'discardCard': return best(a => -(CARD_KEEP[a.card!] ?? 3));
+    case 'harbor': return best(a => s.players[p].comm[a.comm!] - (CARD_VAL[a.comm!] ?? 1) * 0.1);
+    case 'wedding': return best(a => -cardsScore(a));
+    case 'guild': return best(cardsScore);
+    case 'spy': return best(a => (a.index! < 0 ? -1 : CARD_KEEP[ck.hands[q.target][a.index!]] ?? 3));
+    case 'treason': return best(a => -(ck.knights.find(k => k.vertex === a.vertex)?.level ?? 0));
+    case 'treasonPlace': return rs.find(a => a.vertex! >= 0) ?? rs[0];
+  }
+  return rs[0];
 }

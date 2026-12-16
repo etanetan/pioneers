@@ -5,7 +5,7 @@ import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
 import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
-import { ckPreMain } from './ck';
+import { ckPreMain, ckRespondPick, ckAlchemyPick } from './ck';
 import { ACCEPT_WORTH, proposeTradeFor, tradeWorth } from './trade';
 
 export type BotLevel = 'random' | 'greedy' | 'smart';
@@ -330,9 +330,11 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
       case 'setup': return chooseSetup(s, p, level, rnd);
       case 'discard': return s.ck ? legal[0] : chooseDiscard(s, p, smart, rnd);
       case 'displace': return legal[Math.floor(rnd() * legal.length)];
+      case 'respond': return s.ck ? ckRespondPick(s, p, level, legal, rnd) : legal[0];
       case 'robber': return level === 'random' ? legal[Math.floor(rnd() * legal.length)] : chooseRobber(s, p, smart, rnd);
       case 'roadBuilding': return roadBuildingPick(s, p, legal, level, rnd);
       case 'roll': {
+        if (s.ck && level !== 'random') { const al = ckAlchemyPick(s, p, legal); if (al) return al; }
         if (smart) {
           const k = devPlays(s, p).find(a => a.type === 'playKnight');
           // pre-roll knight only if my own hex is robbed

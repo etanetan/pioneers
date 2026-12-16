@@ -117,7 +117,7 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   if (s.phase === 'discard') return o.iOweDiscard ? 'Pick cards to discard, then confirm' : 'Waiting for discards';
   if (s.phase === 'robber') return o.myTurn ? (sc === 'pirates' ? 'Choose who to steal from' : s.sf.pirateInPlay ? 'Tap a land hex (robber) or a sea hex (pirate)' : 'Tap a glowing hex') : 'Waiting for the robber';
   if (s.phase === 'roadBuilding') return o.myTurn ? 'Tap glowing spots for your free pieces' : 'Waiting';
-  if (s.phase === 'roll') return o.myTurn ? (sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : 'Roll the dice (you may also play a Knight first)') : 'Waiting for the roll';
+  if (s.phase === 'roll') return o.myTurn ? (s.ck ? 'Roll the dice (Alchemy can be played first)' : sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : 'Roll the dice (you may also play a Knight first)') : 'Waiting for the roll';
   if (!o.myTurn) return 'Watch the log — trade offers appear here';
   if (o.mode === 'moveShip') return o.selShip === null ? 'Tap one of your glowing ships' : 'Tap a destination for the ship';
   if (o.mode === 'ship') return 'Tap a ghost ship — near two ghosts? a chooser will appear';

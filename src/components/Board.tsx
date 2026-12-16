@@ -6,14 +6,14 @@ import { pickTap } from '@/lib/sfui';
 const S = 60;
 export const TERRAIN_COLOR: Record<string, string> = {
   lumber: '#2b8a3e', wool: '#9ed34f', grain: '#f6c42c', brick: '#e2662c', ore: '#93a7ba', desert: '#eddba4',
-  gold: '#f0b310', sea: '#1874c6', fog: '#aeb8c2',
+  gold: '#f0b310', sea: '#1874c6', fog: '#aeb8c2', paper: '#d9c9a2', cloth: '#a56ccf', coin: '#e7b61c',
 };
 export const TERRAIN_DARK: Record<string, string> = {
   lumber: '#135c28', wool: '#5f9620', grain: '#a9790a', brick: '#9c3a10', ore: '#4f6377', desert: '#b9a066',
-  gold: '#8a5a00', sea: '#4aa0e0', fog: '#7f8b97',
+  gold: '#8a5a00', sea: '#4aa0e0', fog: '#7f8b97', paper: '#8d7a4a', cloth: '#5a2f80', coin: '#8d6a00',
 };
-export const RES_ICON: Record<string, string> = { lumber: '🌲', wool: '🐑', grain: '🌾', brick: '🧱', ore: '⛰️', desert: '🌵', gold: '🪙' };
-export const RES_NAME: Record<string, string> = { lumber: 'Lumber', wool: 'Wool', grain: 'Grain', brick: 'Brick', ore: 'Ore', gold: 'Gold' };
+export const RES_ICON: Record<string, string> = { lumber: '🌲', wool: '🐑', grain: '🌾', brick: '🧱', ore: '⛰️', desert: '🌵', gold: '🪙', paper: '📜', cloth: '🧵', coin: '🪙' };
+export const RES_NAME: Record<string, string> = { lumber: 'Lumber', wool: 'Wool', grain: 'Grain', brick: 'Brick', ore: 'Ore', gold: 'Gold', paper: 'Paper', cloth: 'Cloth', coin: 'Coin' };
 /** Bold flat illustrated terrain icons drawn as SVG (no emoji on hexes). Centred on 0,0; roughly ±24 x ±20. */
 export function TerrainArt({ terrain, x, y, scale = 1 }: { terrain: string; x: number; y: number; scale?: number }) {
   let art: React.ReactNode = null;
@@ -92,6 +92,30 @@ export function TerrainArt({ terrain, x, y, scale = 1 }: { terrain: string; x: n
         <path d="M-6,-9 l4,-2 l1,4" stroke="#fff8c8" strokeWidth={2} fill="none" strokeLinecap="round" />
       </g>
     );
+  } else if (terrain === 'paper') { // Cities & Knights commodities: scroll / bolt of cloth / coin stack
+    art = (
+      <g stroke="#5b4a1e" strokeWidth={1.7} strokeLinejoin="round">
+        <rect x={-15} y={-15} width={30} height={30} rx={3} fill="#fff6dc" />
+        <rect x={-19} y={-18} width={38} height={9} rx={4.5} fill="#e8d6a0" /><rect x={-19} y={9} width={38} height={9} rx={4.5} fill="#e8d6a0" />
+        <path d="M-9,-3 H9 M-9,3 H9 M-9,-9 H3" stroke="#8a7440" fill="none" strokeLinecap="round" />
+      </g>
+    );
+  } else if (terrain === 'cloth') {
+    art = (
+      <g stroke="#3a1c58" strokeWidth={1.7} strokeLinejoin="round">
+        <rect x={-18} y={-12} width={36} height={24} rx={4} fill="#c18be6" />
+        <ellipse cx={-18} cy={0} rx={5} ry={12} fill="#8c52bd" /><ellipse cx={-18} cy={0} rx={2} ry={5} fill="#e8d3f8" stroke="none" />
+        <path d="M-10,-12 Q0,-5 10,-12 M-10,12 Q0,5 10,12 M-6,0 H14" stroke="#e8d3f8" fill="none" strokeLinecap="round" />
+      </g>
+    );
+  } else if (terrain === 'coin') {
+    art = (
+      <g stroke="#6d4a00" strokeWidth={1.7} strokeLinejoin="round">
+        <ellipse cx={0} cy={10} rx={16} ry={6} fill="#d79c0f" /><rect x={-16} y={2} width={32} height={8} fill="#e7b61c" stroke="none" /><ellipse cx={0} cy={2} rx={16} ry={6} fill="#f6d14a" />
+        <ellipse cx={0} cy={-6} rx={16} ry={6} fill="#f6d14a" /><rect x={-16} y={-6} width={32} height={8} fill="#e7b61c" stroke="none" /><ellipse cx={0} cy={-6} rx={16} ry={6} fill="#ffe27a" />
+        <text x={0} y={-3} textAnchor="middle" fontSize={9} fontWeight={900} fill="#8a5a00" stroke="none">$</text>
+      </g>
+    );
   }
   return <g transform={`translate(${x},${y}) scale(${scale})`} pointerEvents="none">{art}</g>;
 }
@@ -110,6 +134,30 @@ interface Props {
   movableShips?: Set<number>; selectedShip?: number | null; onShipPick?: (e: number) => void;
   /** edges the player must choose between after an ambiguous tap (drawn with A/B/C labels) + callback when a tap is ambiguous */
   choose?: number[]; onAmbiguous?: (x: number, y: number, ids: number[]) => void;
+  /** Cities & Knights: tap a knight (when it is not a highlighted target) and which own knight is currently selected */
+  onKnight?: (v: number) => void; selKnight?: number | null;
+  /** C&K: vertex targets are knight destinations (draw knight ghosts, not settlement ghosts) */
+  ghostKnight?: boolean;
+}
+
+export const TRACK_COLOR: Record<string, string> = { trade: '#e0a319', politics: '#2f72d0', science: '#2b9a58' };
+export const TRACK_LETTER: Record<string, string> = { trade: 'T', politics: 'P', science: 'S' };
+
+/** Knight piece: a shield in the owner's colour; 1-3 chevrons = basic / strong / mighty; active = bright with a gold ring, inactive = faded and laid back. */
+export function KnightPiece({ x, y, color, level, active, selected, ghost }: { x: number; y: number; color: string; level: number; active?: boolean; selected?: boolean; ghost?: boolean }) {
+  const shield = 'M-10,-13 L10,-13 L10,1 Q10,10 0,15 Q-10,10 -10,1 Z';
+  return (
+    <g transform={`translate(${x},${y - 4}) scale(1.3)`} opacity={ghost ? 0.8 : 1} className={ghost ? 'pulse' : undefined}>
+      <ellipse cx={0} cy={15} rx={11} ry={3.5} fill="#0004" />
+      {(active || selected) && !ghost && <circle cx={0} cy={0} r={19} fill="none" stroke={selected ? '#fff' : '#ffd23e'} strokeWidth={selected ? 3.5 : 3} strokeDasharray={selected ? '5 4' : undefined} />}
+      <g transform={active || ghost ? undefined : 'rotate(-24) scale(.92)'} opacity={active || ghost ? 1 : 0.62}>
+        <path d={shield} fill={color} stroke="#fff" strokeWidth={2.6} strokeLinejoin="round" />
+        <path d={shield} fill="none" stroke="#000" strokeOpacity={0.5} strokeWidth={1} strokeLinejoin="round" />
+        {Array.from({ length: level }).map((_, i) => <path key={i} d={`M-6,${-7 + i * 5.2} L0,${-11 + i * 5.2} L6,${-7 + i * 5.2}`} fill="none" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />)}
+      </g>
+      {!active && !ghost && <text x={13} y={-9} fontSize={11} fontWeight={900} fill="#fff" stroke="#000" strokeWidth={0.6}>z</text>}
+    </g>
+  );
 }
 
 const HARBOR_DIST = 0.72, HARBOR_R = 18;
@@ -176,7 +224,7 @@ function PiratePiece({ x, y, fleet }: { x: number; y: number; fleet?: boolean })
   );
 }
 
-export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot }: Props) {
+export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot, onKnight, selKnight, ghostKnight }: Props) {
   const b = s.board;
   const base = s.scenario === 'base';
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
@@ -273,6 +321,13 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
             )}
             {s.robber === h.id && <g filter="url(#drop)" transform={`translate(${cx + (h.number ? 22 : 0)},${cy + (h.number ? -2 : 4)})`}>
               <ellipse cx={0} cy={14} rx={9} ry={4} fill="#0004" /><path d="M-8 14 Q-8 0 0 -2 Q8 0 8 14 Z" fill="#222" stroke="#000" /><circle cx={0} cy={-8} r={6.5} fill="#2b2b2b" stroke="#000" /></g>}
+            {s.ck?.merchant?.hex === h.id && <g data-testid="merchant-piece" filter="url(#drop)" transform={`translate(${cx - (h.number ? 25 : 0)},${cy + (h.number ? -4 : 4)}) scale(1.35)`}>
+              <ellipse cx={0} cy={14} rx={10} ry={3.5} fill="#0004" />
+              <path d="M-9,13 Q-12,0 -4,-3 L4,-3 Q12,0 9,13 Z" fill="#c9923a" stroke="#4a2f0a" strokeWidth={1.6} strokeLinejoin="round" />
+              <path d="M-4,-3 Q0,-9 4,-3" fill="none" stroke="#4a2f0a" strokeWidth={1.8} /><circle cx={0} cy={-9} r={4.5} fill="#f6d9ae" stroke="#4a2f0a" strokeWidth={1.4} />
+              <circle cx={0} cy={6} r={4.6} fill="#ffe27a" stroke="#6d4a00" strokeWidth={1.2} /><text x={0} y={8.5} textAnchor="middle" fontSize={7} fontWeight={900} fill="#6d4a00">$</text>
+              <circle cx={10} cy={-6} r={4.2} fill={s.players[s.ck.merchant.owner].color} stroke="#fff" strokeWidth={1.4} />
+            </g>}
             {sf.pirate === h.id && <PiratePiece x={cx} y={cy - 6} />}
             {fleetHex === h.id && <PiratePiece x={cx} y={cy - 6} fleet />}
             {can && <polygon points={hexPts(h)} fill="#fff" fillOpacity={0.3} stroke="#fff" strokeOpacity={0.8} strokeWidth={2} className="pulse" />}
@@ -370,15 +425,38 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
       })}
       {b.vertices.map(v => {
         const bd = s.buildings[v.id]; const can = vertexSpots.has(v.id);
-        if (!bd && !can) return null;
+        const kn = s.ck?.knights.find(k => k.vertex === v.id);
+        if (!bd && !can && !kn) return null;
         const x = px(v.x), y = px(v.y);
         const col = bd ? s.players[bd.owner].color : myColor;
         const settle = `${x - 12},${y + 10} ${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4} ${x + 12},${y + 10}`;
         const city = `${x - 17},${y + 11} ${x - 17},${y - 7} ${x - 7},${y - 7} ${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18} ${x + 16},${y - 7} ${x + 17},${y - 7} ${x + 17},${y + 11}`;
+        if (kn || (can && ghostKnight && !bd)) {
+          // Cities & Knights: a knight stands here, or this is a destination for one
+          const own = kn ? kn.owner : -1;
+          return (
+            <g key={v.id} data-testid={`vertex-${v.id}`} data-knight={kn ? `${kn.owner}:${kn.level}:${kn.active ? 'on' : 'off'}` : undefined}
+              onClick={() => { if (can) onVertex(v.id); else if (kn) onKnight?.(v.id); }} style={{ cursor: can || kn ? 'pointer' : 'default' }} filter="url(#drop)">
+              {kn ? <KnightPiece x={x} y={y} color={s.players[own].color} level={kn.level} active={kn.active} selected={selKnight === v.id} />
+                : <><circle cx={x} cy={y} r={14} fill="#fff" fillOpacity={0.25} /><KnightPiece x={x} y={y} color={myColor} level={1} active ghost /></>}
+              {can && kn && <circle cx={x} cy={y - 4} r={22} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
+              <circle cx={x} cy={y - 4} r={can ? vHit : 20} fill="transparent" />
+            </g>
+          );
+        }
         return (
-          <g key={v.id} data-testid={`vertex-${v.id}`} onClick={() => can && onVertex(v.id)} style={{ cursor: can ? 'pointer' : 'default' }} filter={bd ? 'url(#drop)' : undefined}>
+          <g key={v.id} data-testid={`vertex-${v.id}`} data-metropolis={bd?.metropolis} data-wall={bd?.wall ? '1' : undefined} onClick={() => can && onVertex(v.id)} style={{ cursor: can ? 'pointer' : 'default' }} filter={bd ? 'url(#drop)' : undefined}>
+            {bd?.wall && <g data-testid={`wall-${v.id}`}>
+              <rect x={x - 22} y={y + 9} width={44} height={9} rx={2.5} fill="#9a958b" stroke="#3f3b34" strokeWidth={2} />
+              <path d={`M${x - 11},${y + 9} v9 M${x},${y + 9} v9 M${x + 11},${y + 9} v9 M${x - 22},${y + 13.5} h44`} stroke="#3f3b34" strokeWidth={1.1} fill="none" />
+            </g>}
             {bd ? <polygon points={bd.kind === 'settlement' ? settle : city} fill={col} stroke="#fff" strokeWidth={3} strokeLinejoin="round" />
               : <><circle cx={x} cy={y} r={14} fill="#fff" fillOpacity={0.22} /><polygon points={settle} fill={col} fillOpacity={0.7} stroke="#fff" strokeWidth={2} strokeLinejoin="round" className="pulse" /></>}
+            {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x},${y - 26}) scale(1.45) translate(${-x},${-(y - 26)})`}>
+              <path d={`M${x - 11},${y - 29} l4,-9 l7,6 l7,-6 l4,9 Z`} fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={2} strokeLinejoin="round" />
+              <circle cx={x} cy={y - 24} r={0.1} />
+              <text x={x} y={y - 29.5} textAnchor="middle" fontSize={8} fontWeight={900} fill="#fff" stroke="#0006" strokeWidth={0.5}>{TRACK_LETTER[bd.metropolis]}</text>
+            </g>}
             {can && <circle cx={x} cy={y - 3} r={vHit} fill="transparent" />}
             {can && bd && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
           </g>

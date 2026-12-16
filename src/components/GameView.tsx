@@ -1,19 +1,26 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COSTS, RESOURCES, SCENARIOS, goldDue, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
-import type { Action, ClientState, GameState, Hand, Resource } from '@/engine';
+import { COMMODITIES, COSTS, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
+import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
 import PanZoom from './PanZoom';
 import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
+import { CardFlow, CkDiscardModal, CkHud, CkSheet, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
+import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
+import type { CkPick } from '@/lib/ckui';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
-type Victim = { hex: number; kind: 'robber' | 'pirate' };
-const sum = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
+type Victim = { hex: number; kind: 'robber' | 'pirate'; via?: number };
+const sum = (h: Partial<Cards>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const afford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
+/** Card kinds in play: resources, plus commodities in Cities & Knights. */
+const kindsOf = (s: ClientState): CardKind[] => (s.ck ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
+/** The viewer's resources + commodities as one hand. */
+const allCards = (p: ClientState['players'][number]): Cards => ({ brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0, paper: 0, cloth: 0, coin: 0, ...(p.hand ?? {}), ...(p.comm ?? {}) });
 const DEV_LABEL: Record<string, string> = { knight: 'Knight', victoryPoint: 'Victory Point', roadBuilding: 'Road Building', yearOfPlenty: 'Year of Plenty', monopoly: 'Monopoly' };
 const DEV_ICON: Record<string, string> = { knight: '⚔️', victoryPoint: '🏆', roadBuilding: '🛤️', yearOfPlenty: '🎁', monopoly: '💰' };
 const DICE = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
@@ -26,8 +33,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const mine = me !== null ? s.players[me] : null;
   const [mode, setMode] = useState<Mode>(null);
   const [panel, setPanel] = useState<null | 'trade' | 'counter'>(null);
-  const [tradeGive, setTradeGive] = useState<Resource | null>(null);
-  const openTrade = (r?: Resource) => { setTradeGive(r ?? null); setPanel('trade'); };
+  const [tradeGive, setTradeGive] = useState<CardKind | null>(null);
+  const openTrade = (r?: CardKind) => { setTradeGive(r ?? null); setPanel('trade'); };
   const closeTrade = () => { setPanel(null); setTradeGive(null); };
   const [victim, setVictim] = useState<Victim | null>(null);
   const [devPick, setDevPick] = useState<null | 'yearOfPlenty' | 'monopoly'>(null);
@@ -36,6 +43,12 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const [selShip, setSelShip] = useState<number | null>(null);
   const [choose, setChoose] = useState<{ x: number; y: number; ids: number[] } | null>(null);
   const [rotDismissed, setRotDismissed] = useState(false);
+  // Cities & Knights UI state: an active board pick, the sheet tab, a card needing arguments, the knight selected on the board
+  const [ckPick, setCkPick] = useState<CkPick | null>(null);
+  const [ckTab, setCkTab] = useState<null | 'knights' | 'city' | 'cards'>(null);
+  const [flow, setFlow] = useState<ProgressCard | null>(null);
+  const [selKnight, setSelKnight] = useState<number | null>(null);
+  const ck = s.ck;
   const g = s as unknown as GameState; // engine helpers only read board/buildings/roads/sf/phase/bank/robber — all present in the client view
   const sc = s.scenario !== 'base';
   const setup = s.phase === 'setup';
@@ -54,7 +67,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const unread = unreadChat(room.chat, me, seen.current);
 
   // reset local mode whenever phase/turn changes
-  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
+  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); setCkPick(null); setFlow(null); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
   useEffect(() => { setChoose(null); }, [mode, placeKind, selShip]);
 
   // roads vs ships: during setup / Road Building the player picks which piece to place (default road; ship if no road fits)
@@ -104,6 +117,23 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   }, [s, myTurn, robberFree]);
 
   const cardsOf = (p: number) => s.players[p].handCount;
+  // ---- Cities & Knights: board picks (knights, walls, metropolis, board-target cards) and forced decisions (displaced knight, treason)
+  const q0 = ck?.queue[0];
+  const iDisplace = !!ck && me !== null && s.phase === 'displace' && ck.displaced?.player === me;
+  const iRespondBoard = !!ck && me !== null && s.phase === 'respond' && q0?.player === me && (q0.kind === 'treason' || q0.kind === 'treasonPlace');
+  const ckS = useMemo(() => (ck && myTurn && s.phase === 'main' && ckPick ? ckSpots(g, me!, ckPick) : null), [s, ckPick, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ckForced = useMemo(() => {
+    const v = new Set<number>(); let ghost = false;
+    if (!ck || me === null) return { v, ghost };
+    if (iDisplace) { knightReach(g, me, ck.displaced!.from).empty.forEach(x => v.add(x)); ghost = true; }
+    if (iRespondBoard && q0!.kind === 'treason') ck.knights.forEach(k => { if (k.owner === me) v.add(k.vertex); });
+    if (iRespondBoard && q0!.kind === 'treasonPlace') { recruitSpots(g, me).forEach(x => v.add(x)); ghost = true; }
+    return { v, ghost };
+  }, [s, iDisplace, iRespondBoard]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vertexAll = useMemo(() => (ckS || ckForced.v.size ? new Set([...vertexSpots, ...(ckS?.vertex ?? []), ...ckForced.v]) : vertexSpots), [vertexSpots, ckS, ckForced]);
+  const edgeAll = useMemo(() => (ckS?.edge.size ? new Set([...edgeSpots, ...ckS.edge]) : edgeSpots), [edgeSpots, ckS]);
+  const hexAll = useMemo(() => (ckS?.hex.size ? new Set([...hexSpots, ...ckS.hex]) : hexSpots), [hexSpots, ckS]);
+  const ghostKnight = !!(ckS?.ghostKnight || ckForced.ghost);
   const robberVictims = (hex: number) => {
     const set = new Set<number>();
     s.board.hexes[hex].vertices.forEach(v => { const b = s.buildings[v]; if (b && b.owner !== s.current && cardsOf(b.owner) > 0) set.add(b.owner); });
@@ -115,14 +145,43 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     return [...set];
   };
   const onHex = (h: number) => {
+    if (ckPick && ckS?.hex.has(h)) {
+      const r = ckTap(g, me!, ckPick, { h });
+      if (r.victimHex) {
+        const vs = robberVictims(h);
+        if (vs.length > 1) setVictim({ hex: h, kind: 'robber', via: r.victimHex.from });
+        else act({ type: 'chaseRobber', from: r.victimHex.from!, hex: h, victim: vs[0] });
+        setCkPick(null); return;
+      }
+      if (r.act) act(r.act); setCkPick(r.pick ?? null); return;
+    }
     const sea = s.board.hexes[h].terrain === 'sea';
     const v = sea ? pirateVictims(h) : robberVictims(h);
     const cloth = sea && s.scenario === 'cloth' && v.some(x => (s.sf.cloth?.held[x] ?? 0) > 0);
     if (v.length > 1 || cloth) setVictim({ hex: h, kind: sea ? 'pirate' : 'robber' });
     else act(sea ? { type: 'movePirate', hex: h, victim: v[0] } : { type: 'moveRobber', hex: h, victim: v[0] });
   };
-  const onVertex = (v: number) => { act(effMode === 'city' ? { type: 'buildCity', vertex: v } : { type: 'placeSettlement', vertex: v }); setMode(null); };
-  const onEdge = (e: number) => { act({ type: 'placeRoad', edge: e }); if (s.phase === 'main') setMode(null); };
+  const onVertex = (v: number) => {
+    if (iDisplace) { act({ type: 'moveDisplaced', to: v }); return; }
+    if (iRespondBoard) { act({ type: 'ckRespond', vertex: v }); return; }
+    if (ckPick && ckS?.vertex.has(v)) { const r = ckTap(g, me!, ckPick, { v }); if (r.act) act(r.act); setCkPick(r.pick ?? null); setSelKnight(null); return; }
+    act(effMode === 'city' ? { type: 'buildCity', vertex: v } : { type: 'placeSettlement', vertex: v }); setMode(null);
+  };
+  const onEdge = (e: number) => {
+    if (ckPick && ckS?.edge.has(e)) { const r = ckTap(g, me!, ckPick, { e }); if (r.act) act(r.act); setCkPick(r.pick ?? null); return; }
+    act({ type: 'placeRoad', edge: e }); if (s.phase === 'main') setMode(null);
+  };
+  const onKnight = (v: number) => {
+    const k = ck?.knights.find(x => x.vertex === v);
+    if (!k || k.owner !== me || ckPick) return;
+    setSelKnight(v); setCkTab('knights');
+  };
+  const playCard = (card: ProgressCard) => {
+    setCkTab(null);
+    if (NO_ARG_CARDS.includes(card)) act({ type: 'playProgress', card });
+    else if (BOARD_CARDS.includes(card)) setCkPick({ kind: 'card', card });
+    else setFlow(card);
+  };
   const onShipSpot = (e: number) => {
     if (effMode === 'moveShip' && selShip !== null) { act({ type: 'moveShip', from: selShip, to: e }); setSelShip(null); setMode(null); return; }
     act({ type: 'placeShip', edge: e }); if (s.phase === 'main') setMode(null);
@@ -144,6 +203,13 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const prompt = (() => {
     const nm = (i: number) => s.players[i].name;
     if (s.phase === 'over') return `🏆 ${nm(s.winner!)} wins!`;
+    if (ckPick) return ckPickText(ckPick);
+    if (ck && s.phase === 'displace' && ck.displaced) return ck.displaced.player === me ? 'Your knight was displaced — tap where it goes' : `${nm(ck.displaced.player)} is moving a displaced knight…`;
+    if (ck && s.phase === 'respond' && q0) {
+      if (q0.player !== me) return respondWaiting(s) ?? 'Waiting…';
+      return ({ draw: 'Choose a deck to draw from', discardCard: `Discard down to ${4} progress cards`, harbor: 'Give a commodity', wedding: 'Give cards (wedding)', treason: 'Tap a knight to remove',
+        treasonPlace: 'Place your free knight', guild: 'Take cards (Guild Dues)', spy: 'Take a progress card' } as Record<string, string>)[q0.kind];
+    }
     if (portsPhase) return myTurn
       ? `Place a port — ${s.sf.portPool.length} port tile${s.sf.portPool.length === 1 ? '' : 's'} left to draw`
       : `${nm(portsP)} is placing a port…`;
@@ -170,9 +236,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const stealable = s.players.filter(p => p.id !== s.current && p.handCount > 0);
 
   return (
-    <div className="gv" data-testid="game-view" data-scenario={s.scenario}>
+    <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined}>
       <div className="boardwrap">
-        <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
+        <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
+          onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight}
           shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick}
           portSpots={portSpots} onPortSpot={onPortSpot}
           choose={choose?.ids} onAmbiguous={(x, y, ids) => setChoose({ x, y, ids })} /></PanZoom>
@@ -191,6 +258,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <div className="topbar">
         <div className="chip">Game <b>{room.code}</b></div>
         <div className="chip">🏆 {s.vpTarget} VP</div>
+        {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
         {!connected && <div className="chip warn">Reconnecting…</div>}
@@ -227,22 +295,29 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <Players s={s} room={room} />
+      {ck && <CkHud s={s} onOpen={() => me !== null && setCkTab('knights')} />}
       <Feed s={s} room={room} send={send} open={feedOpen} setOpen={setFeedOpen} />
       <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
 
-      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} />}
-      {s.dice && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} />}
+      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
+      {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
+        <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
+      )}
+      {s.dice && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={ck ? ck.eventDie : undefined} />}
 
-      {panel && mine && hand && <TradeComposer s={s} me={me!} hand={hand} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
-      {iOweDiscard && hand && <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />}
+      {panel && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
+      {iOweDiscard && hand && (ck ? <CkDiscardModal owe={s.discards[me!]} s={s} me={me!} act={act} /> : <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />)}
+      {ck && ckTab && mine && me !== null && <CkSheet s={s} me={me} myTurn={myTurn} act={act} tab={ckTab} setTab={setCkTab} onPick={p => { setCkPick(p); setCkTab(null); }} onPlay={playCard} sel={selKnight} onClose={() => { setCkTab(null); setSelKnight(null); }} />}
+      {ck && flow && me !== null && <CardFlow card={flow} s={s} me={me} act={act} onClose={() => setFlow(null)} />}
+      {ck && me !== null && s.phase === 'respond' && <RespondModal s={s} me={me} act={act} onSkipPlace={() => act({ type: 'ckRespond', vertex: -1 })} />}
       {iOweGold && hand && <GoldModal owe={goldDue(g, me!)} bank={s.bank} act={act} me={me!} />}
       {victim && (
         <div className="modal" data-testid="victim-modal"><div className="panel">
           <div className="mh"><h3>{victim.kind === 'pirate' ? '🏴‍☠️ Steal from…' : 'Steal from…'}</h3><button className="link" onClick={() => setVictim(null)}>✕</button></div>
           <div className="row">{victimList.flatMap(v => {
             const pl = s.players[v]; const cloth = s.sf.cloth?.held[v] ?? 0;
-            const go = (c: boolean) => { act(victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
+            const go = (c: boolean) => { act(victim.via !== undefined ? { type: 'chaseRobber', from: victim.via, hex: victim.hex, victim: v } : victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
             const out = [];
             if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="cta" data-testid={`victim-${v}`} style={{ background: pl.color }} onClick={() => go(false)}>{pl.name} ({pl.handCount} cards)</button>);
             if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="cta" data-testid={`victim-${v}-cloth`} style={{ background: pl.color }} onClick={() => go(true)}>{pl.name} 🧵 cloth ({cloth})</button>);
@@ -290,8 +365,15 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
               <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}</div>
               <div className="ps">
                 <span title="Cards in hand">🃏 {p.handCount}</span>
-                <span title="Development cards">📜 {p.devCount}</span>
-                <span title="Knights played">⚔️ {p.knightsPlayed}</span>
+                {s.ck ? <>
+                  <span title="Progress cards" data-testid={`pc-${p.id}`}>🂠 {ckPlayerBits(s, p.id).progress}</span>
+                  <span title="Active knight strength / total" data-testid={`ks-${p.id}`}>🛡 {ckPlayerBits(s, p.id).active}/{ckPlayerBits(s, p.id).total}</span>
+                  {ckPlayerBits(s, p.id).tokens > 0 && <span title="Defender of Catan tokens">⭐{ckPlayerBits(s, p.id).tokens}</span>}
+                  {s.ck.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
+                </> : <>
+                  <span title="Development cards">📜 {p.devCount}</span>
+                  <span title="Knights played">⚔️ {p.knightsPlayed}</span>
+                </>}
                 {s.longestRoad.holder === p.id && <span title="Longest Road">🛣️</span>}
                 {s.largestArmy.holder === p.id && <span title="Largest Army">🛡️</span>}
                 {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`}>⛵ {ships}</span>}
@@ -320,6 +402,8 @@ function colorize(text: string, s: ClientState) {
 }
 const logIcon = (l: string) => /^Production:/.test(l) ? '📦'
   : /rolls/.test(l) ? '🎲'
+  : /barbarian|Barbarians|pillage|loses a city/i.test(l) ? '🏴‍☠️' : /recruits a knight|promotes a knight|activates a knight|moves a knight|displaces|chases away|knight has nowhere|loses a knight|moves the displaced|deserter|Defender of Catan|share the defence/.test(l) ? '🛡️' : /improves|metropolis|Aqueduct|Trading House|Fortress/.test(l) ? '🏙️'
+  : /progress card|face up|(Constitution|Printing)/.test(l) ? '🃏' : /takes the merchant|merchant/.test(l) ? '💰' : /city wall/.test(l) ? '🧱'
   : /pirate fleet|raid|captur|fortress/i.test(l) ? '🏴‍☠️' : /pirate/i.test(l) ? '🏴‍☠️'
   : /gold/i.test(l) ? '🪙' : /discovers|fog/i.test(l) ? '🌫️' : /moves a ship|ship|warship/i.test(l) ? '⛵'
   : /token|port/i.test(l) ? '🎖️' : /cloth|village/i.test(l) ? '🧵' : /wonder/i.test(l) ? '🏛️' : /new island/i.test(l) ? '🏝️'
@@ -349,7 +433,7 @@ function Feed({ s, room, send, open, setOpen }: { s: ClientState; room: RoomView
   );
 }
 
-function Card({ r, n, dim, onClick, small }: { r: Resource; n?: number; dim?: boolean; onClick?: () => void; small?: boolean }) {
+function Card({ r, n, dim, onClick, small }: { r: CardKind; n?: number; dim?: boolean; onClick?: () => void; small?: boolean }) {
   return (
     <div className={'card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (onClick ? ' click' : '')} onClick={onClick} data-testid={`card-${r}`}
       style={{ background: `linear-gradient(165deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }} title={RES_NAME[r]}>
@@ -359,10 +443,11 @@ function Card({ r, n, dim, onClick, small }: { r: Resource; n?: number; dim?: bo
     </div>
   );
 }
-const CardRow = ({ h, small }: { h: Partial<Hand>; small?: boolean }) => <span className="cardrow">{RESOURCES.filter(r => (h[r] ?? 0) > 0).map(r => <span key={r} className="cardx"><Card r={r} small={small} />{(h[r] ?? 0) > 1 && <i>×{h[r]}</i>}</span>)}</span>;
+const CardRow = ({ h, small }: { h: Partial<Cards>; small?: boolean }) => <span className="cardrow">{[...RESOURCES, ...COMMODITIES].filter(r => (h[r] ?? 0) > 0).map(r => <span key={r} className="cardx"><Card r={r} small={small} />{(h[r] ?? 0) > 1 && <i>×{h[r]}</i>}</span>)}</span>;
 
-function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick }: { s: ClientState; mine: ClientState['players'][number]; act: (a: Action) => void; myTurn: boolean; canTrade?: boolean; onTrade?: (r: Resource) => void; onDevPick: (k: 'yearOfPlenty' | 'monopoly') => void }) {
-  const hand = mine.hand!; const dev = mine.dev!; const nd = mine.newDev!;
+function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }: { s: ClientState; mine: ClientState['players'][number]; act: (a: Action) => void; myTurn: boolean; canTrade?: boolean; onTrade?: (r: CardKind) => void; onDevPick: (k: 'yearOfPlenty' | 'monopoly') => void; onCards?: () => void }) {
+  const hand = allCards(mine); const dev = mine.dev!; const nd = mine.newDev!;
+  const ck = s.ck; const nProg = ck ? (ck.hands[mine.id]?.length ?? 0) : 0; const nVp = ck ? (ck.vpCards[mine.id]?.length ?? 0) : 0;
   const gained = useHandDiff(hand);
   const canPlay = myTurn && !s.devPlayedThisTurn;
   const play = (k: string) => {
@@ -370,14 +455,15 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick }: { s: Cl
     else if (k === 'roadBuilding') act({ type: 'playRoadBuilding' });
     else if (k === 'yearOfPlenty' || k === 'monopoly') onDevPick(k);
   };
-  const devKinds = Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
-  const kinds = RESOURCES.filter(r => hand[r] > 0).length + devKinds.length;
+  const devKinds = ck ? [] : Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
+  const kindList = kindsOf(s);
+  const kinds = kindList.filter(r => hand[r] > 0).length + devKinds.length + (ck ? 1 : 0);
   return (
     <div className={'hand' + (handDensity(kinds) ? ' ' + handDensity(kinds) : '')} data-testid="hand">
       <div className="gains">{gained.map(g => <span key={g.id} className={'gain ' + (g.n > 0 ? 'plus' : 'minus')}>{g.n > 0 ? '+' : ''}{g.n} {RES_ICON[g.r]}</span>)}</div>
       <div className="handscroll" data-testid="hand-scroll">
         <div className="cards">
-          {RESOURCES.map(r => hand[r] > 0 ? (
+          {kindList.map(r => hand[r] > 0 ? (
             <div key={r}
               className={'stack' + (canTrade && onTrade ? ' click' : '')}
               data-testid={`hand-${r}`} data-n={hand[r]} data-tradeable={canTrade && onTrade ? '1' : '0'}
@@ -392,6 +478,14 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick }: { s: Cl
             </div>
           ) : null)}
           {sum(hand) === 0 && <div className="hint">No resource cards yet</div>}
+          {ck && <div className="sep" />}
+          {ck && (
+            <div className={'dev pcbtn' + (nProg > 0 ? ' click' : '')} data-testid="open-cards" role="button" tabIndex={0} onClick={() => onCards?.()} title={`Progress cards (${nProg}/4)${nVp ? ` · ${nVp} VP card${nVp > 1 ? 's' : ''} played` : ''}`}>
+              <div className="ci">🃏</div><div className="dl">Progress</div>
+              <div className="badge-n" data-testid="progress-count">{nProg}</div>
+              {nVp > 0 && <div className="vpb" title="Victory point cards played">🏆{nVp}</div>}
+            </div>
+          )}
           {devKinds.length > 0 && <div className="sep" />}
           {devKinds.map(k => {
             const playable = dev[k as keyof typeof dev]; const fresh = nd[k as keyof typeof nd];
@@ -409,13 +503,13 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick }: { s: Cl
   );
 }
 
-function useHandDiff(hand: Hand) {
-  const prev = useRef<Hand | null>(null);
-  const [items, setItems] = useState<{ id: number; r: Resource; n: number }[]>([]);
+function useHandDiff(hand: Cards) {
+  const prev = useRef<Cards | null>(null);
+  const [items, setItems] = useState<{ id: number; r: CardKind; n: number }[]>([]);
   const id = useRef(0);
   useEffect(() => {
     if (prev.current) {
-      const add = RESOURCES.map(r => ({ r, n: hand[r] - prev.current![r] })).filter(d => d.n !== 0).map(d => ({ ...d, id: ++id.current }));
+      const add = ([...RESOURCES, ...COMMODITIES] as CardKind[]).map(r => ({ r, n: hand[r] - prev.current![r] })).filter(d => d.n !== 0).map(d => ({ ...d, id: ++id.current }));
       if (add.length) {
         setItems(x => [...x, ...add]);
         setTimeout(() => setItems(x => x.filter(i => !add.some(a => a.id === i.id))), 2600);
@@ -426,8 +520,8 @@ function useHandDiff(hand: Hand) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade, warnEnd }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean;
+function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade, warnEnd, onCk }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
 }) {
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const Cost = ({ c }: { c: Partial<Hand> }) => (
@@ -446,14 +540,16 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade,
       {s.scenario !== 'base' && <B k="ship" label="Ship" icon="⛵" c={COSTS.ship} />}
       <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />
       <B k="city" label="City" icon="🏙️" c={COSTS.city} />
-      <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span><Cost c={COSTS.dev} /></button>
+      {s.ck
+        ? <button className="act" data-testid="open-ck" disabled={!onCk} onClick={onCk} title="Knights, city improvements, city walls and progress cards"><span className="ai">⚔️</span><span className="al">Knights</span></button>
+        : <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span><Cost c={COSTS.dev} /></button>}
       <button className="act" data-testid="open-trade" disabled={s.phase !== 'main'} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
     </div>
   );
 }
 
-function Dice({ d }: { d: [number, number] }) {
-  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`}><span className="die roll">{DICE[d[0]]}</span><span className="die roll">{DICE[d[1]]}</span><b>{d[0] + d[1]}</b></div>;
+function Dice({ d, ev }: { d: [number, number]; ev?: string | null }) {
+  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`}><span className={'die roll' + (ev !== undefined ? ' redd' : '')}>{DICE[d[0]]}</span><span className="die roll">{DICE[d[1]]}</span><b>{d[0] + d[1]}</b>{ev ? <EventDie face={ev} red={d[0]} /> : null}</div>;
 }
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {
@@ -482,8 +578,8 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
     );
   }
   if (!t.to.includes(me)) return <div className="tradeban"><b>{from.name}</b> is trading with others.</div>;
-  const r = t.responses[me]; const hand = s.players[me].hand!;
-  const need = RESOURCES.filter(k => hand[k] < (t.get[k] ?? 0));
+  const r = t.responses[me]; const hand = allCards(s.players[me]);
+  const need = kindsOf(s).filter(k => hand[k] < (t.get[k] ?? 0));
   const can = need.length === 0;
   return (
     <div className="tradeban incoming" data-testid="trade-incoming">
@@ -507,11 +603,11 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
 }
 
 /** One side of a player offer: every resource as a row with your hand count and 44px −/+ buttons. */
-function TradeStepper({ label, slug, h, set, max }: { label: string; slug: string; h: Partial<Hand>; set: (h: Partial<Hand>) => void; max?: Hand }) {
+function TradeStepper({ label, slug, h, set, max, kinds }: { label: string; slug: string; h: Partial<Cards>; set: (h: Partial<Cards>) => void; max?: Cards; kinds: CardKind[] }) {
   return (
     <div className="tr-step" data-testid={`step-${slug}`}>
       <div className="tr-step-h"><span className="lbl">{label}</span>{max && <span className="sub">Your hand</span>}</div>
-      {RESOURCES.map(r => {
+      {kinds.map(r => {
         const n = h[r] ?? 0; const have = max ? max[r] : undefined;
         return (
           <div key={r} className={'tr-row' + (n > 0 ? ' on' : '')} data-testid={`step-${slug}-${r}`} data-count={n}>
@@ -529,27 +625,29 @@ function TradeStepper({ label, slug, h, set, max }: { label: string; slug: strin
   );
 }
 
-function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: ClientState; me: number; hand: Hand; counter: boolean; preset?: Resource | null; act: (a: Action) => void; onClose: () => void }) {
+function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: ClientState; me: number; hand: Cards; counter: boolean; preset?: CardKind | null; act: (a: Action) => void; onClose: () => void }) {
   const t = s.trade;
   const myTurn = s.current === me;
+  const kinds = kindsOf(s);
   const [tab, setTab] = useState<'players' | 'bank'>('players');
   // counter mode: I give what the proposer asked for (t.get) and get what they offered (t.give) by default.
   // opened from a hand card: that resource is preselected as the give side (players: 1 card; bank: give resource; get starts on a different resource).
-  const [give, setGive] = useState<Partial<Hand>>(counter && t ? t.get : preset ? { [preset]: 1 } : {});
-  const [get, setGet] = useState<Partial<Hand>>(counter && t ? t.give : {});
+  const [give, setGive] = useState<Partial<Cards>>(counter && t ? t.get : preset ? { [preset]: 1 } : {});
+  const [get, setGet] = useState<Partial<Cards>>(counter && t ? t.give : {});
   const [to, setTo] = useState<number[]>([]);
-  const [bg, setBg] = useState<Resource>(preset ?? 'brick');
-  const [bt, setBt] = useState<Resource>(preset === 'ore' ? 'brick' : 'ore');
+  const [bg, setBg] = useState<CardKind>(preset ?? 'brick');
+  const [bt, setBt] = useState<CardKind>(preset === 'ore' ? 'brick' : 'ore');
   const others = s.players.filter(p => p.id !== me);
-  const rates = {} as Record<Resource, number>;
-  for (const r of RESOURCES) rates[r] = tradeRatio(s, me, r);
+  const rates = {} as Record<CardKind, number>;
+  for (const r of kinds) rates[r] = s.ck ? ckBankRatio(s as unknown as GameState, me, r) : tradeRatio(s, me, r as Resource);
+  const bankLeft = (r: CardKind) => ((COMMODITIES as string[]).includes(r) ? s.ck?.supply[r as 'paper'] ?? 0 : s.bank[r as Resource]);
   const ratio = rates[bg];
   const pending = !counter && t && t.from === me ? t : null;
 
   // --- players tab ---
   const giveTotal = sum(give), getTotal = sum(get);
-  const short = RESOURCES.filter(r => (give[r] ?? 0) > hand[r]);
-  const overlap = RESOURCES.find(r => (give[r] ?? 0) > 0 && (get[r] ?? 0) > 0);
+  const short = kinds.filter(r => (give[r] ?? 0) > hand[r]);
+  const overlap = kinds.find(r => (give[r] ?? 0) > 0 && (get[r] ?? 0) > 0);
   let reason = '';
   if (counter && !t) reason = 'That offer is no longer open';
   else if (!counter && !myTurn) reason = 'You can only trade on your turn';
@@ -569,10 +667,10 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
   else if (s.phase !== 'main') bankReason = 'Trade after rolling (Action phase)';
   else if (bg === bt) bankReason = 'Pick two different resources';
   else if (hand[bg] < ratio) bankReason = `You need ${ratio} ${RES_NAME[bg]} to trade at ${ratio}:1 (you have ${hand[bg]})`;
-  else if (s.bank[bt] < 1) bankReason = `The bank is out of ${RES_NAME[bt]}`;
+  else if (bankLeft(bt) < 1) bankReason = `The bank is out of ${RES_NAME[bt]}`;
   // pick a resource: if it was the other side, swap the two sides instead of leaving give === get
-  const pickGive = (r: Resource) => { if (r === bt) setBt(bg); setBg(r); };
-  const pickGet = (r: Resource) => { if (r === bg) setBg(bt); setBt(r); };
+  const pickGive = (r: CardKind) => { if (r === bt) setBt(bg); setBg(r); };
+  const pickGet = (r: CardKind) => { if (r === bg) setBg(bt); setBt(r); };
 
   return (
     <div className="modal" data-testid="trade-modal"><div className="trade-panel" data-tab={counter ? 'counter' : tab}>
@@ -611,8 +709,8 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
         )}
         {counter && t && <div className="tr-info" data-testid="counter-info">{s.players[t.from].name} offers <CardRow h={t.give} small /> for your <CardRow h={t.get} small /></div>}
         <div className="tr-cols">
-          <TradeStepper label="You give" slug="give" h={give} set={setGive} max={hand} />
-          <TradeStepper label="You get" slug="get" h={get} set={setGet} />
+          <TradeStepper label="You give" slug="give" h={give} set={setGive} max={hand} kinds={kinds} />
+          <TradeStepper label="You get" slug="get" h={get} set={setGet} kinds={kinds} />
         </div>
         {!counter && (
           <div className="tr-target" data-testid="trade-targets">
@@ -636,7 +734,7 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
       {!counter && myTurn && tab === 'bank' && (<>
         <div className="tr-sec"><span className="lbl">1 · You give</span><span className="sub">your rate at your ports</span></div>
         <div className="tr-grid" role="radiogroup" aria-label="Give resource">
-          {RESOURCES.map(r => (
+          {kinds.map(r => (
             <button type="button" key={r} role="radio" aria-checked={bg === r} className={'tr-res' + (bg === r ? ' on' : '') + (hand[r] < rates[r] ? ' short' : '')} data-testid={`bank-give-${r}`} data-rate={rates[r]} data-on={bg === r ? '1' : '0'} onClick={() => pickGive(r)}>
               <Card r={r} small />
               <span className="tr-name">{RES_NAME[r]}</span>
@@ -647,11 +745,11 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
         </div>
         <div className="tr-sec"><span className="lbl">2 · You get</span><span className="sub">1 resource from the bank</span></div>
         <div className="tr-grid" role="radiogroup" aria-label="Get resource">
-          {RESOURCES.map(r => (
-            <button type="button" key={r} role="radio" aria-checked={bt === r} className={'tr-res' + (bt === r ? ' on' : '') + (s.bank[r] === 0 ? ' short' : '')} data-testid={`bank-get-${r}`} data-on={bt === r ? '1' : '0'} onClick={() => pickGet(r)}>
+          {kinds.map(r => (
+            <button type="button" key={r} role="radio" aria-checked={bt === r} className={'tr-res' + (bt === r ? ' on' : '') + (bankLeft(r) === 0 ? ' short' : '')} data-testid={`bank-get-${r}`} data-on={bt === r ? '1' : '0'} onClick={() => pickGet(r)}>
               <Card r={r} small />
               <span className="tr-name">{RES_NAME[r]}</span>
-              <span className="tr-have" data-testid={`bank-left-${r}`}>{s.bank[r] === 0 ? 'Bank empty' : `Bank ${s.bank[r]}`}</span>
+              <span className="tr-have" data-testid={`bank-left-${r}`}>{bankLeft(r) === 0 ? 'Bank empty' : `Bank ${bankLeft(r)}`}</span>
             </button>
           ))}
         </div>
@@ -662,7 +760,7 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
           {bankReason ? <div className="tr-reason" data-testid="bank-reason">{bankReason}</div> : <div className="tr-ok" data-testid="bank-ready">Ready: give {ratio} {RES_NAME[bg]}, get 1 {RES_NAME[bt]}.</div>}
         </div>
         <div className="tr-foot" data-testid="bank-your-rates">
-          Your rates: {RESOURCES.map(r => <span key={r} className={'tr-pill r' + rates[r]}>{RES_ICON[r]} {rates[r]}:1</span>)}
+          Your rates: {kinds.map(r => <span key={r} className={'tr-pill r' + rates[r]}>{RES_ICON[r]} {rates[r]}:1</span>)}
           <span className="tr-foot-note">No port? Always 4:1 with the bank.</span>
         </div>
       </>)}

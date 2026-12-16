@@ -2,7 +2,28 @@
  * Cities & Knights (CN3087) — slice 1: setup, event die, barbarian track/attack, commodity production.
  * Pure helpers called from the reducer in game.ts. See docs/rules/ck.md for rule citations and decisions.
  */
-import { CkState, CommHand, Commodity, GameState, Hand, Resource } from './types';
+import { CkState, CommHand, Commodity, GameState, Hand, Improvement, ProgressCard, Resource } from './types';
+
+/** CN3087 p.13-16: the three progress decks (18 cards each) with the number of copies of each card. */
+export const CK_DECK_LISTS: Record<Improvement, [ProgressCard, number][]> = {
+  science: [['alchemy', 2], ['crane', 2], ['engineering', 1], ['invention', 2], ['irrigation', 2], ['medicine', 2], ['mining', 2], ['printing', 1], ['roadBuilding', 2], ['smithing', 2]],
+  trade: [['commercialHarbor', 2], ['guildDues', 2], ['merchant', 6], ['merchantFleet', 2], ['resourceMonopoly', 4], ['tradeMonopoly', 2]],
+  politics: [['diplomacy', 2], ['espionage', 3], ['encouragement', 2], ['intrigue', 2], ['taxation', 2], ['treason', 2], ['wedding', 2], ['sabotage', 2], ['constitution', 1]],
+};
+/** Which deck a card belongs to (discards go to the bottom of that deck). */
+export const CK_CARD_DECK: Record<ProgressCard, Improvement> = Object.fromEntries(
+  (Object.entries(CK_DECK_LISTS) as [Improvement, [ProgressCard, number][]][]).flatMap(([d, l]) => l.map(([c]) => [c, d])),
+) as Record<ProgressCard, Improvement>;
+/** Victory Point progress cards: played immediately, face up, 1 VP each (CN3087 p.10). */
+export const CK_VP_CARDS: ProgressCard[] = ['printing', 'constitution'];
+/** Hand limit for non-VP progress cards (CN3087 p.6, p.10). */
+export const CK_PROGRESS_LIMIT = 4;
+export const CK_PROGRESS_NAMES: Record<ProgressCard, string> = {
+  alchemy: 'Alchemy', crane: 'Crane', engineering: 'Engineering', invention: 'Invention', irrigation: 'Irrigation', medicine: 'Medicine', mining: 'Mining',
+  printing: 'Printing', roadBuilding: 'Road Building', smithing: 'Smithing', commercialHarbor: 'Commercial Harbor', guildDues: 'Guild Dues', merchant: 'Merchant',
+  merchantFleet: 'Merchant Fleet', resourceMonopoly: 'Resource Monopoly', tradeMonopoly: 'Trade Monopoly', diplomacy: 'Diplomacy', espionage: 'Espionage',
+  encouragement: 'Encouragement', intrigue: 'Intrigue', taxation: 'Taxation', treason: 'Treason', wedding: 'Wedding', sabotage: 'Sabotage', constitution: 'Constitution',
+};
 
 /** Barbarian track: ship starts at 0, reaches the last space (attack) on the 7th advance. Track drawing is not in the extracted text; 7 is the standard track. */
 export const CK_BARBARIAN_TRACK = 7;
@@ -36,7 +57,15 @@ export function initCk(players: number): CkState {
     improvements: Array.from({ length: players }, () => ({ trade: 0, politics: 0, science: 0 })),
     walls: Array(players).fill(0),
     defenderTokens: Array(players).fill(0),
-    pendingDraws: [],
+    decks: { science: [], trade: [], politics: [] },
+    hands: Array.from({ length: players }, () => []),
+    vpCards: Array.from({ length: players }, () => []),
+    queue: [],
+    alchemy: null,
+    fleet: null,
+    discount: null,
+    sabotage: false,
+    played: 0,
     merchant: null,
     merchantPlays: Array(players).fill(0),
     displaced: null,
@@ -117,11 +146,9 @@ export function ckBarbarianAttack(s: GameState): void {
       s.log.push(`${s.players[winners[0]].name} is Defender of Catan (+1 VP).`);
     } else {
       // tied top: no VP token; each tied player draws a progress card of their choice (starting with the current player).
-      // Progress-card decks arrive in a later slice; record who is owed a draw.
+      // Resolved in phase 'respond' (queue order = turn order from the current player).
       const n = s.players.length;
-      const order: number[] = [];
-      for (let i = 0; i < n; i++) { const id = (s.current + i) % n; if (winners.includes(id)) order.push(id); }
-      ck.pendingDraws.push(...order);
+      for (let i = 0; i < n; i++) { const id = (s.current + i) % n; if (winners.includes(id)) ck.queue.push({ kind: 'draw', player: id }); }
       s.log.push(`${winners.map(i => s.players[i].name).join(', ')} share the defence; each draws a progress card.`);
     }
   }

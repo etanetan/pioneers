@@ -197,5 +197,34 @@ counts only (`commCount`). `actorFor` routes `moveDisplaced` to the victim; `pen
 improve, walls, merchant) and `src/bots/ck.ts` (`ckPreMain`: improve → build → chase → defend → walls → convert a big hand); robber victim selection counts
 commodities. Seeded sims: 48 mixed games + random-legal fuzz: 0 illegal, 0 stalls, 0 fallbacks, resources 19×5 + commodities 12×3 conserved.
 
-**Not in 2a:** progress cards (decks, draws, the 19 effects, hand limit), Merchant card (grants `merchantPlays`), CK-011/017/034/041-047/051/052, UI/lobby, 5-6 players,
-Seafarers combination (ships as knight routes), knight reach over ships.
+**Not in 2a (done in 2b, §10):** progress cards, Merchant card, CK-011/017/034/041-047, UI/lobby. Still out: CK-051/052 (Seafarers combination, knight reach over ships), 5-6 players.
+
+## 10. Slice 2b — progress cards, UI, lobby
+
+**State.** `ck.decks` (per track, 18 cards each, 54 total, seeded shuffle; hidden in views), `ck.hands[p]` (non-VP, max 4), `ck.vpCards[p]` (Printing /
+Constitution, face up, +1 VP each, unstealable), `ck.queue` (pending decisions), plus per-turn effects `alchemy`, `fleet`, `discount` (`crane`/`engineering`), `sabotage`.
+Deck lists (copies): Science alchemy 2, crane 2, engineering 1, invention 2, irrigation 2, medicine 2, mining 2, printing 1, roadBuilding 2, smithing 2;
+Trade commercialHarbor 2, guildDues 2, merchant 6, merchantFleet 2, resourceMonopoly 4, tradeMonopoly 2; Politics diplomacy 2, espionage 3, encouragement 2, intrigue 2, taxation 2, treason 2, wedding 2, sabotage 2, constitution 1.
+
+**Flow.** Event die science/trade/politics: each player whose track covers the red die draws one card from that deck, in turn order from the roller. Tied top
+defenders (CK-017) each queue a `draw` decision (deck of choice), current player first. Phase `'respond'` holds the queue head's decision; `ckRespond` answers it
+(only the named player may act); `ckSettle` runs after every `apply` and restores the phase. Over 4 cards: at end of turn the player gets a `discardCard` decision.
+Played / discarded cards go to the **bottom** of their deck. Alchemy only in phase `roll`; every other card in `main` (playable the turn drawn, no per-turn limit);
+Taxation (any robber-moving card) only after the first barbarian attack (`ck.robberActive`). A card with no possible effect is still spent.
+
+**Readings where the extracted text is thin (flagged).**
+- Alchemy: you name both production dice; the event die is still rolled. A 7 may be named.
+- Crane: next improvement costs 1 commodity less. Engineering: one free wall. Medicine: settlement -> city for 1 grain + 2 ore.
+- Invention: swap two number discs (not 2/6/8/12). Irrigation / Mining: 2 of the resource per matching hex next to your buildings.
+- Smithing: up to 2 knights promoted free (once each per turn; mighty still needs Fortress). Road Building: 2 free roads. Diplomacy: remove an **open** road; if it is yours, build one free road.
+- Commercial Harbor: you offer each other player 1 resource; they answer with a commodity of their choice (`harbor` decision); a player with none is skipped and keeps your card.
+- Guild Dues: only against a player with more VP and cards; you see their hand (`peek`) and take any 2. Espionage: see their progress cards, take 1 (never a VP card) or none.
+- Merchant: grants a placement (`merchantPlays`). Merchant Fleet: one named card kind trades 2:1 with the supply for the rest of the turn. Resource Monopoly: each other player gives 2 (or their only 1); Trade Monopoly: 1 commodity each.
+- Encouragement: activate all your knights free. Intrigue: displace an opposing knight adjacent to your routes. Treason: target removes one knight (`treason`), you may place a free inactive knight of that strength (`treasonPlace`).
+- Wedding: every player with more VP than you gives you 2 cards of their choice. Sabotage: every player with VP >= yours discards half (rounded down), no robber move.
+- **Flag:** the extracted text is thin for Treason / Wedding / Sabotage / Taxation; the readings above follow the published C&K card list. Each is one function in `src/engine/ckprogress.ts`.
+
+**Bots.** `legalActions` generates engine-validated plays (`ckProgressActions`) and `ckRespond` answers; `autoMove` answers every queue kind; `ckProgressPlay` in `src/bots/ck.ts` scores plays.
+
+**UI / lobby.** Event die + barbarian track HUD, knights / city / cards sheet, board pieces (knights, walls, metropolis flags, merchant), pick flows for board-target
+cards, `respond` modals. Lobby: Cities & Knights option on Home + Lobby (host only), disabled for 2 players and Seafarers scenarios, forces 13 VP; `Settings.ck` -> `newGame({ck:true})`.

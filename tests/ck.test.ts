@@ -512,14 +512,15 @@ describe('Cities & Knights (CN3087) slice 1', () => {
     const r = rollSum(s, 5, 'ship'); // defenders 2 >= barbarians 2; unique top = player 0
     expect(r.ck!.defenderTokens[0]).toBe(1);
     expect(publicVP(r, 0)).toBe(before + 1);
-    // tied top contributors: no VP token; each tied player is recorded as owed a progress card of choice (current player first)
+    // tied top contributors: no VP token; each tied player is owed a progress card of choice (current player first), decided in phase 'respond'
     const t = blank(123);
     bld(t, 0, land[0].id, 'city'); bld(t, 1, land[1].id, 'city');
     knight(t, 0, 2, true); knight(t, 1, 2, true);
     t.ck!.barbarian = CK_BARBARIAN_TRACK - 1;
     const tie = rollSum(t, 5, 'ship');
     expect(tie.ck!.defenderTokens).toEqual([0, 0, 0, 0]);
-    expect(tie.ck!.pendingDraws).toEqual([0, 1]);
+    expect(tie.ck!.queue.map(q => q.kind + q.player)).toEqual(['draw0', 'draw1']);
+    expect(tie.phase).toBe('respond');
   });
 
   it('helper sanity: playerCardTotal counts resources + commodities and conservation holds through a roll', () => {

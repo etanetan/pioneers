@@ -18,6 +18,22 @@ export type EventFace = 'ship' | 'science' | 'trade' | 'politics';
 export const EVENT_FACES: EventFace[] = ['ship', 'science', 'trade', 'politics'];
 export type Improvement = 'trade' | 'politics' | 'science';
 
+/** Cities & Knights progress cards (CN3087 p.13-16): 18 per deck, three decks matching the improvement tracks. */
+export type ProgressCard =
+  | 'alchemy' | 'crane' | 'engineering' | 'invention' | 'irrigation' | 'medicine' | 'mining' | 'printing' | 'roadBuilding' | 'smithing'
+  | 'commercialHarbor' | 'guildDues' | 'merchant' | 'merchantFleet' | 'resourceMonopoly' | 'tradeMonopoly'
+  | 'diplomacy' | 'espionage' | 'encouragement' | 'intrigue' | 'taxation' | 'treason' | 'wedding' | 'sabotage' | 'constitution';
+/** A pending decision for one player during phase 'respond' (CN3087 p.10-16); the first entry of `ck.queue` is resolved by `ckRespond`. */
+export type CkPending =
+  | { kind: 'draw'; player: number }                                    // tied top defenders: choose a deck to draw from
+  | { kind: 'discardCard'; player: number }                             // over the progress-card limit: choose a card to discard
+  | { kind: 'harbor'; player: number; from: number; give: Resource }    // Commercial Harbor: `player` gives `from` 1 commodity of their choice for `give`
+  | { kind: 'wedding'; player: number; to: number }                     // Wedding: `player` gives `to` 2 cards of their choice
+  | { kind: 'treason'; player: number; to: number }                     // Treason: `player` removes one of their knights
+  | { kind: 'treasonPlace'; player: number; level: 1 | 2 | 3 }          // Treason: `player` may place a free inactive knight of that level
+  | { kind: 'guild'; player: number; target: number }                   // Guild Dues: `player` (having seen target's hand) takes 2 cards
+  | { kind: 'spy'; player: number; target: number };                    // Espionage: `player` may take 1 of target's progress cards
+
 /** `region`: island id for Seafarers (0 = main/first island, -1 = sea/fog). `village`: Cloth for Catan village hex. */
 export interface Hex { id: number; q: number; r: number; terrain: Terrain; number: number | null; vertices: number[]; region: number; village?: boolean }
 export interface Vertex { id: number; x: number; y: number; hexes: number[]; neighbors: number[]; edges: number[] }
@@ -65,8 +81,27 @@ export interface CkState {
   walls: number[];
   /** Defender of Catan VP tokens per player (1 VP each, CN3087 p.11) */
   defenderTokens: number[];
-  /** players owed one progress card of choice (tied top defenders, CN3087 p.11) — cards arrive with the progress-card slice */
-  pendingDraws: number[];
+  /** progress card draw piles (index 0 = top; played/discarded cards go to the bottom). Hidden from clients. */
+  decks: Record<Improvement, ProgressCard[]>;
+  /** progress cards in each player's hand (hidden; clients see their own + `handCounts`) */
+  hands: ProgressCard[][];
+  /** Victory Point progress cards played face up (1 VP each, unstealable) */
+  vpCards: ProgressCard[][];
+  /** pending decisions, resolved in order during phase 'respond' */
+  queue: CkPending[];
+  /** Alchemy: production dice chosen before the roll (consumed by the next roll) */
+  alchemy: [number, number] | null;
+  /** Merchant Fleet: the card type the current player may trade 2:1 with the supply for the rest of this turn */
+  fleet: { player: number; card: Card } | null;
+  /** transient: cost reduction applied while a progress card calls improveCity (crane) / buildWall (engineering) */
+  discount: 'crane' | 'engineering' | null;
+  /** Sabotage: the discards under way come from a progress card (a 7 would otherwise move the robber afterwards) */
+  sabotage: boolean;
+  /** progress cards played so far (stats / tests) */
+  played: number;
+  /** view-only: progress-card counts per player and what the viewer is currently looking at (Guild Dues / Espionage) */
+  handCounts?: number[];
+  peek?: { target: number; hand: Hand; comm: CommHand; progress: ProgressCard[] } | null;
   /** the merchant piece (CN3087 p.7): hex it stands on and who controls it (1 VP, 2:1 trade for that hex's resource) */
   merchant: { hex: number; owner: number } | null;
   /** Merchant plays owed per player (granted by the Merchant progress card, slice 2b); `placeMerchant` consumes one */
@@ -78,7 +113,7 @@ export interface CkState {
 export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; auto?: boolean; give?: Partial<Cards>; get?: Partial<Cards> }
 /** give/get are from the proposer's perspective (proposer gives `give`, receives `get`). */
 export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Cards>; get: Partial<Cards>; responses: Record<number, TradeResponse> }
-export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'displace' | 'over';
+export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'displace' | 'respond' | 'over';
 
 /** Forgotten Tribe: token lying on an edge, taken by the first ship/road placed there. */
 export type EdgeToken = { kind: 'vp' } | { kind: 'dev'; card: DevType } | { kind: 'port'; port: Harbor['type'] };
@@ -232,6 +267,26 @@ export type Action =
   | { type: 'improveCity'; track: Improvement; vertex?: number }
   | { type: 'buildWall'; vertex: number }
   | { type: 'placeMerchant'; hex: number }
+  /** play a progress card (CN3087 p.10-16); `args` depends on the card (see ckprogress.ts) */
+  | { type: 'playProgress'; card: ProgressCard; args?: ProgressArgs }
+  /** answer the first pending decision of phase 'respond' */
+  | { type: 'ckRespond'; deck?: Improvement; comm?: Commodity; cards?: Partial<Cards>; vertex?: number; index?: number; card?: ProgressCard }
   | { type: 'endTurn' };
+
+/** Arguments of `playProgress` (only the fields a card needs). */
+export interface ProgressArgs {
+  dice?: [number, number];          // alchemy
+  track?: Improvement;              // crane
+  vertex?: number;                  // engineering (city), medicine (settlement), intrigue (knight)
+  vertices?: number[];              // smithing (1-2 knights)
+  hexes?: [number, number];         // invention
+  hex?: number;                     // merchant, taxation
+  resource?: Resource;              // resource monopoly
+  commodity?: Commodity;            // trade monopoly
+  card?: Card;                      // merchant fleet
+  edge?: number;                    // diplomacy
+  target?: number;                  // guild dues, espionage, treason
+  offers?: { to: number; give: Resource }[]; // commercial harbor
+}
 
 export type Result = { ok: true; state: GameState } | { ok: false; error: string };

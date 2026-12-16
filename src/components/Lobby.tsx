@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type { RoomView } from '@/lib/api';
-import ScenarioPicker, { scenarioVp } from './ScenarioPicker';
+import ScenarioPicker, { CkOption, scenarioVp } from './ScenarioPicker';
 
 export default function Lobby({ room, send, error }: { room: RoomView; send: (m: object) => void; error: string }) {
   const host = room.mySeat === room.hostSeat;
@@ -12,7 +12,7 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
   const choosePlayers = (n: number) => {
     const patch: Record<string, unknown> = { maxPlayers: n, bots: Math.min(room.settings.bots, n - 1) };
     if (n === 2) {
-      patch.scenario = 'base';
+      patch.scenario = 'base'; patch.ck = false;
       if (![10, 12, 15].includes(room.settings.vpTarget)) patch.vpTarget = 15;
       else if (room.settings.maxPlayers !== 2 && room.settings.vpTarget === 10) patch.vpTarget = 15;
     } else if (room.settings.vpTarget === 15) patch.vpTarget = 10;
@@ -41,10 +41,14 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
         <div className="panel">
           <h2>Settings</h2>
           <div className="sl">Game</div>
-          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} onChange={s => set({ scenario: s })} />
+          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} onChange={s => set(s === 'base' ? { scenario: s } : { scenario: s, ck: false })} />
+          <CkOption host={host} value={!!room.settings.ck} onChange={v => set({ ck: v })} disabled={room.settings.maxPlayers === 2 || (room.settings.scenario ?? 'base') !== 'base'}
+            why={room.settings.maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Not available with Seafarers scenarios yet — pick the base game.'} />
           <label>Players <span className="seg">{[2, 3, 4].map(n => <button key={n} data-testid={`lobby-players-${n}`} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
           {room.settings.maxPlayers === 2 && <p className="hint" data-testid="lobby-two-player-note">2-player variant: base board, Friendly Robber, 9-card hand limit, 15 VP to win by default.</p>}
-          {(room.settings.scenario ?? 'base') === 'base'
+          {room.settings.ck
+            ? <label>Victory points <b data-testid="lobby-ck-vp">13 (Cities &amp; Knights)</b></label>
+            : (room.settings.scenario ?? 'base') === 'base'
             ? <label>Victory points <span className="seg">{vpOpts.map(n => <button key={n} disabled={!host} className={room.settings.vpTarget === n ? 'tab on' : 'tab'} onClick={() => set({ vpTarget: n })}>{n}</button>)}</span></label>
             : <label>Victory points <b>{scenarioVp(room.settings.scenario)} (set by scenario)</b></label>}
           <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} disabled={!host} className={room.settings.turnTimer === n ? 'tab on' : 'tab'} onClick={() => set({ turnTimer: n })}>{l}</button>)}</span></label>

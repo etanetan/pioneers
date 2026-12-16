@@ -27,3 +27,21 @@ export default function ScenarioPicker({ value, onChange, disabled }: { value: S
     </div>
   );
 }
+
+/** Cities & Knights switch (3-4 players, base board, 13 VP). Disabled for 2 players and for Seafarers scenarios. */
+export function CkOption({ value, onChange, disabled, why, host = true }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; why?: string; host?: boolean }) {
+  return (
+    <div className={'scard ckopt' + (value ? ' on' : '')} data-testid="ck-option" data-on={value ? '1' : '0'}>
+      <label className="chk ckrow">
+        <input type="checkbox" data-testid="ck-toggle" checked={value} disabled={disabled || !host} onChange={e => onChange(e.target.checked)} />
+        <span className="sh"><span className="si">🏰</span><b>Cities &amp; Knights</b><span className="svp">13 VP</span></span>
+      </label>
+      <span className="sb" data-testid="ck-note">{disabled && why ? why : 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 3–4 players, 13 VP.'}</span>
+      {value && <ul className="sr" data-testid="ck-rules">
+        <li>Cities pay a resource + a commodity (paper / cloth / coin) from forest, pasture and mountains.</li>
+        <li>The event die moves the barbarian ship; when it lands, knights defend or cities fall.</li>
+        <li>Build knights, city walls and improvements (3 tracks, 5 levels) to win progress cards and metropolises.</li>
+      </ul>}
+    </div>
+  );
+}

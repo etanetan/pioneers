@@ -267,7 +267,7 @@ const CK = {
     ['Barbarians attack all islands at once; gold fields give resources only; knights move along road/ship routes', 12],
   ],
 };
-md += '\n## Cities & Knights (CN3087) — slices 1-2a implemented (setup, turn phases, commodities, event die, barbarians, knights, improvements, metropolises, walls, merchant)\n\nA row is ticked only when a test whose title starts with the row ID exists in tests/ck*.test.ts and passed. Rules: see docs/rules/ck.md.\n';
+md += '\n## Cities & Knights (CN3087) — slices 1-2b implemented (setup, turn phases, commodities, event die, barbarians, knights, improvements, metropolises, walls, merchant, progress cards)\n\nA row is ticked only when a test whose title starts with the row ID exists in tests/ck*.test.ts and passed. Rules: see docs/rules/ck.md.\n';
 n = 0; // reused variable from the Seafarers table above
 const ckTests = tests.filter(t => /^tests\/ck.*\.test\.ts$/.test(t.file) && /^CK-\d+ /.test(t.title));
 for (const [sec, rules] of Object.entries(CK)) {
