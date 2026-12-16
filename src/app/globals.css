@@ -400,3 +400,7 @@ input:focus { outline: none; border-color: #e8720c; }
   .tr-step { padding: 4px 6px 2px; }
   .tr-row { min-height: 44px; }
 }
+
+.chip.spectating { background: #e8eefc; border-color: #9fb4e6; box-shadow: 0 3px 0 #7f95c9; }
+.chip.specsignin { position: fixed; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 30; cursor: pointer; }
+.win .panel .link { display: block; margin: 8px auto 0; }
