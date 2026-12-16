@@ -238,3 +238,127 @@ input:focus { outline: none; border-color: #f06a00; }
   .promptbox { top: 4px; max-width: 40vw; } .promptbox .prompt { font-size: 13px; padding: 4px 14px; } .hintline { font-size: 11px; }
   .sctop { top: 36px; left: 4px; width: 230px; } .sctop .modebar { max-width: 100%; }
 }
+
+/* ---- trading: cream trade panel, clickable hand cards, incoming-offer banner ---- */
+.stack.click { cursor: pointer; border-radius: 12px; min-width: 44px; min-height: 44px; transition: transform .12s ease; }
+.stack.click:hover, .stack.click:focus-visible { transform: translateY(-4px); outline: none; }
+.stack.click:focus-visible { box-shadow: 0 0 0 3px #ffd75e; }
+.stack.click:active { transform: translateY(-1px); }
+.trade-hint { position: absolute; left: -6px; top: -7px; width: 22px; height: 22px; border-radius: 50%; background: #ffd75e; color: #3a2c15; display: grid; place-items: center; font-weight: 900; font-size: 12px; z-index: 7; box-shadow: 0 1px 3px #0007; pointer-events: none; border: 2px solid #fff; }
+
+.tradeban { background: #f8efd9; color: #2f2618; border: 2px solid #cdb98c; border-radius: 14px; padding: 10px 14px; box-shadow: 0 8px 24px #0006; gap: 6px; max-width: 560px; }
+.tradeban.incoming { border-color: #e0741c; box-shadow: 0 0 0 2px #f0a24a66, 0 8px 24px #0006; }
+.tradeban .tb-title { font-weight: 800; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.tradeban .dot { width: 11px; height: 11px; border: 0; }
+.tradeban .tb-terms { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.tradeban .tb-arrow { font-weight: 900; color: #a8742f; }
+.tradeban .tb-resps { display: flex; flex-direction: column; gap: 5px; }
+.tradeban .resp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tradeban .resp b { display: inline-flex; align-items: center; gap: 4px; }
+.tradeban .hint { color: #7a6542; margin: 0; }
+.tradeban .yes { color: #17683a; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.tradeban .no { color: #a3381f; font-weight: 700; }
+.tradeban .tb-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tradeban .sm { min-height: 40px; padding: 6px 12px; }
+.tradeban .tb-no { background: #ead9b4; color: #3a2c15; }
+.tradeban .tb-counter { background: #1c5d9c; color: #fff; }
+.tradeban .link { color: #7a3b12; }
+.tradeban .tb-cancel { align-self: flex-start; }
+.tradeban .tb-need { background: #fbe3d8; color: #a3381f; border-radius: 8px; padding: 4px 8px; font-size: 12.5px; font-weight: 600; }
+.tradeban .tb-wait { color: #5b4523; font-size: 13px; }
+
+.trade-panel { width: min(620px, 94vw); max-height: 94vh; overflow-y: auto; background: #f8efd9; color: #2f2618; border: 2px solid #cdb98c; border-radius: 18px; padding: 14px 16px 16px; box-shadow: 0 14px 40px #0009; display: flex; flex-direction: column; gap: 9px; }
+.trade-panel h3 { margin: 0; font-size: 20px; color: #2f2618; }
+.tr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.tr-sub { font-size: 12.5px; color: #7a6542; margin-top: 1px; }
+.tr-close { background: #ead9b4; color: #5b4523; width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 16px; flex: none; }
+.tr-tabs { display: flex; gap: 4px; background: #ead9b4; padding: 4px; border-radius: 12px; }
+.tr-tab { flex: 1; background: transparent; color: #5b4523; padding: 8px 10px; min-height: 44px; border-radius: 9px; font-weight: 800; font-size: 14px; }
+.tr-tab.on { background: #fffaf0; color: #2f2618; box-shadow: 0 1px 3px #0003; }
+.tr-tabs .tr-tab:hover:not(.on) { filter: none; background: #f2e4c8; color: #3a2c15; }
+
+.tr-sec { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.tr-sec .lbl { font-weight: 800; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: #7a6542; }
+.tr-sec .sub { font-size: 12px; color: #8a7550; }
+
+.tr-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.tr-res { display: flex; flex-direction: column; align-items: center; gap: 3px; background: #fffaf0; color: #2f2618; border: 2px solid #e2d3b1; border-radius: 12px; padding: 6px 2px 5px; min-height: 112px; min-width: 0; font-weight: 600; }
+.tr-res:hover:not(:disabled) { filter: none; border-color: #d9a25a; }
+.tr-res.on { border-color: #e0741c; background: #fff3dc; box-shadow: 0 0 0 2px #f0a24a inset, 0 2px 8px #0002; }
+.tr-res.short .card { opacity: .5; }
+.tr-res.short .tr-have { color: #a3381f; font-weight: 700; }
+.tr-res .card { pointer-events: none; }
+.tr-name { font-size: 11.5px; font-weight: 800; line-height: 1.1; }
+.tr-rate { font-size: 11px; font-weight: 900; padding: 1px 5px; border-radius: 8px; background: #e7dcc3; color: #5b4523; white-space: nowrap; }
+.tr-rate.r2 { background: #1f7a43; color: #fff; }
+.tr-rate.r3 { background: #1c6aa8; color: #fff; }
+.tr-rate.r4 { background: #e7dcc3; color: #6b5838; }
+.tr-have { font-size: 10.5px; color: #7a6542; line-height: 1; white-space: nowrap; }
+
+.tr-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.tr-step { background: #fffaf0; border: 2px solid #e2d3b1; border-radius: 12px; padding: 6px 8px 4px; }
+.tr-step-h { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 2px 4px; }
+.tr-step-h .lbl { font-weight: 800; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: #7a6542; }
+.tr-step-h .sub { font-size: 11px; color: #8a7550; }
+.tr-row { display: flex; align-items: center; gap: 6px; min-height: 46px; border-top: 1px solid #f0e4c8; }
+.tr-row.on { background: #fff3dc33; }
+.tr-row .tr-ic { width: 34px; display: grid; place-items: center; flex: none; }
+.tr-row .tr-ic .card.small { width: 32px; height: 42px; border-width: 2px; border-radius: 6px; }
+.tr-row .tr-ic .card.small .ci { font-size: 17px; }
+.tr-row .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.tr-row .nm b { font-size: 13px; color: #2f2618; }
+.tr-row .nm span { font-size: 11px; color: #7a6542; white-space: nowrap; }
+.tr-row .pm { display: flex; align-items: center; gap: 2px; flex: none; }
+.tr-row .pm button { width: 44px; height: 44px; padding: 0; border-radius: 10px; background: #ead9b4; color: #3a2c15; font-size: 22px; font-weight: 900; line-height: 1; }
+.tr-row .pm button:hover:not(:disabled) { background: #e0cba0; filter: none; }
+.tr-row .pm b { min-width: 20px; text-align: center; font-size: 16px; color: #2f2618; }
+
+.tr-target { display: flex; flex-direction: column; gap: 4px; }
+.tr-target-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.tr-chip { display: inline-flex; align-items: center; gap: 6px; background: #fffaf0; color: #3a2c15; border: 2px solid #e2d3b1; border-radius: 999px; padding: 6px 12px; min-height: 44px; font-weight: 700; font-size: 13px; }
+.tr-chip:hover:not(:disabled) { filter: none; border-color: #d9a25a; }
+.tr-chip.on { background: #e0741c; border-color: #c75f0e; color: #fff; }
+.tr-chip .dot { width: 10px; height: 10px; border: 0; flex: none; }
+.tr-chip .tr-cnt { font-size: 11px; opacity: .8; font-weight: 600; }
+
+.tr-submit { display: flex; flex-direction: column; gap: 5px; position: sticky; bottom: -16px; background: #f8efd9; padding: 6px 0 0; z-index: 3; }
+.trade-panel .tr-cta { width: 100%; background: #e0741c; color: #fff; font-size: 17px; font-weight: 900; padding: 13px 14px; border-radius: 12px; box-shadow: 0 3px 0 #a84a00; min-height: 52px; }
+.trade-panel .tr-cta:hover:not(:disabled) { filter: brightness(1.06); }
+.trade-panel .tr-cta:disabled { background: #cfc0a2; box-shadow: 0 3px 0 #b7a68a; color: #fff; opacity: 1; }
+.tr-reason { font-size: 12.5px; font-weight: 600; color: #a3381f; background: #fbe3d8; border-radius: 8px; padding: 5px 9px; }
+.tr-ok { font-size: 12.5px; font-weight: 600; color: #17683a; background: #e2f3e5; border-radius: 8px; padding: 5px 9px; }
+
+.tr-foot { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 12px; color: #7a6542; }
+.tr-pill { font-weight: 800; padding: 1px 6px; border-radius: 8px; background: #e7dcc3; color: #5b4523; white-space: nowrap; }
+.tr-pill.r2 { background: #1f7a43; color: #fff; }
+.tr-pill.r3 { background: #1c6aa8; color: #fff; }
+.tr-foot-note { font-size: 11.5px; color: #8a7550; }
+
+.tr-pending { background: #fffaf0; border: 2px solid #e2d3b1; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+.tr-pending-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.tr-pending-h b { font-size: 13px; }
+.tr-pending-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; min-height: 36px; }
+.tr-pending-row > b { min-width: 64px; }
+.tr-wait { color: #7a6542; }
+.tr-yes { color: #17683a; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.tr-no { color: #a3381f; font-weight: 700; }
+.tr-cancel { align-self: flex-start; background: transparent; color: #7a3b12; text-decoration: underline; padding: 6px 4px; min-height: 36px; }
+.tr-info { background: #fffaf0; border: 2px solid #e2d3b1; border-radius: 12px; padding: 7px 10px; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.trade-panel .cardrow { gap: 3px; }
+
+@media (max-width: 820px) {
+  .trade-panel { width: 100%; max-width: 100%; max-height: 90vh; border-radius: 18px 18px 0 0; border-bottom: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .tr-cols { grid-template-columns: 1fr; gap: 8px; }
+  .trade-panel h3 { font-size: 18px; }
+  .tr-close { width: 44px; height: 44px; }
+  .tr-submit { bottom: calc(-12px - env(safe-area-inset-bottom)); padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .tr-name { font-size: 10.5px; }
+  .tr-have { font-size: 10px; }
+  .tr-rate { font-size: 10.5px; padding: 1px 4px; }
+  .tr-res { min-height: 104px; padding: 5px 1px 4px; border-radius: 10px; }
+  .tr-grid { gap: 4px; }
+  .tr-chip { padding: 6px 10px; font-size: 12.5px; }
+  .trade-panel { gap: 7px; }
+  .tr-step { padding: 4px 6px 2px; }
+  .tr-row { min-height: 44px; }
+}
