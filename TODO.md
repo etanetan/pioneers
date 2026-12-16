@@ -7,7 +7,7 @@
 - Greedy C&K bots (knight timing only fixed for smart); bots proposing trades in C&K.
 - End-game stats screen (dice histogram, resources gained, VP breakdown).
 - Browser click-through: SBP building, knight move/displace, Treason/Guild/Espionage modals.
-- Seafarers 5-6p; more C&K+Seafarers scenarios in lobby (only New Shores + Through the Desert now).
-- Vercel auto-deploy on push (needs Ethan's OK); animations/sounds; replays.
+- Seafarers 5-6p and more C&K+Seafarers lobby scenarios: BLOCKED on rulebook text (see docs/rules/p56.md, ck.md §11).
+- Vercel auto-deploy on push (needs Ethan's OK); (replays, animations, sounds: done.)
 - Browser click-through still open: knight displace, Treason (now same-or-lower strength), Guild Dues / Commercial Harbor / Invention pickers, 6p SBP building a piece, rematch from a bot's win overlay, spectator on phone.
 - Paired Players 5-6 rule (official replacement for the SBP) not implemented; official 5-6 harbor frame positions / lettered number spiral not reproduced.

@@ -13,6 +13,7 @@ import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
+import GameFx, { SoundToggle, useDiceShuffle } from './Fx';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
 type Victim = { hex: number; kind: 'robber' | 'pirate'; via?: number };
@@ -271,6 +272,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         </div>
       )}
 
+      <GameFx s={s} me={me} />
       <div className="topbar">
         <div className="chip">Game <b>{room.code}</b></div>
         <div className="chip">🏆 {s.vpTarget} VP</div>
@@ -279,6 +281,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
+        <SoundToggle />
         {!connected && <div className="chip warn">Reconnecting…</div>}
         <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread" data-testid="unread">{unread}</i> : null}</button>
       </div>
@@ -572,7 +575,8 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, mode, setMode, act, op
 }
 
 function Dice({ d, ev }: { d: [number, number]; ev?: string | null }) {
-  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`}><span className={'die roll' + (ev !== undefined ? ' redd' : '')}>{DICE[d[0]]}</span><span className="die roll">{DICE[d[1]]}</span><b>{d[0] + d[1]}</b>{ev ? <EventDie face={ev} red={d[0]} /> : null}</div>;
+  const f = useDiceShuffle(d); // rattles through random faces for ~0.5 s, then shows the real roll (the total below is always the real one)
+  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`}><span className={'die roll' + (ev !== undefined ? ' redd' : '')}>{DICE[f[0]]}</span><span className="die roll">{DICE[f[1]]}</span><b>{d[0] + d[1]}</b>{ev ? <EventDie face={ev} red={d[0]} /> : null}</div>;
 }
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {

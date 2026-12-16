@@ -9,3 +9,21 @@
 .rpcount { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 64px; text-align: center; }
 .rpend { text-align: center; font-weight: 700; margin-top: 6px; }
 @media (max-width: 480px) { .rpb { min-width: 36px; height: 44px; padding: 0 4px; font-size: 15px; } .rpbtns { gap: 3px; flex-wrap: nowrap; } .rpcount { min-width: 46px; font-size: 12px; } .rpbar { padding: 6px 6px; } }
+
+/* ---- game feedback (src/components/Fx.tsx): all one-shot, all disabled by prefers-reduced-motion ---- */
+.sndtoggle { min-width: 36px; text-align: center; }
+@keyframes fxpop { 0% { transform: scale(.2); opacity: 0; } 55% { transform: scale(1.35); opacity: 1; } 78% { transform: scale(.92); } 100% { transform: scale(1); } }
+.fx-pop { transform-box: fill-box; transform-origin: 50% 85%; animation: fxpop .55s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes fxrobber { 0% { transform: translateY(-26px); opacity: 0; } 55% { transform: translateY(0); opacity: 1; } 72% { transform: translateY(-7px); } 100% { transform: translateY(0); } }
+.fx-robber > g:not([data-testid]) > * { transform-box: fill-box; transform-origin: 50% 100%; animation: fxrobber .8s ease-in both; }
+@keyframes fxnudge { 0%, 100% { transform: scale(1); } 25% { transform: scale(1.08); } 50% { transform: scale(1); } 75% { transform: scale(1.05); } }
+.fx-nudge { animation: fxnudge .9s ease-in-out 1; }
+@media (prefers-reduced-motion: reduce) {
+  .fx-pop, .fx-robber > g:not([data-testid]) > *, .fx-nudge, .die.roll { animation: none !important; }
+}
+/* phones: keep the topbar (now with the sound chip) inside 390px even while spectating */
+@media (max-width: 480px) {
+  .topbar { gap: 5px; left: 6px; }
+  .topbar .chip { padding-left: 8px; padding-right: 8px; }
+  .topbar .sndtoggle { padding-left: 6px; padding-right: 6px; min-width: 30px; }
+}
