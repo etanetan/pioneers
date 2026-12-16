@@ -233,7 +233,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement') : sc ? 'Place a road or a ship next to it' : 'Place your road')
       : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? (setupCity ? 'city' : 'settlement') : sc ? 'road or ship' : 'road'}…`;
     if (s.pp && s.phase === 'main') return s.pp.part === 2
-      ? (myTurn ? 'You are player 2 — build, trade with the bank, or end' : `${nm(s.current)} is player 2 — building…`)
+      ? (myTurn ? 'Player 2: build, bank-trade or end' : `${nm(s.current)} is player 2 — building…`)
       : (myTurn ? 'You are player 1 — your turn' : `${nm(s.current)}'s turn (player 1)`);
     if (s.phase === 'sbp') return myTurn ? 'Special Building Phase — build or skip' : `${nm(s.current)} may build (Special Building Phase)`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
