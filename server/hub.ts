@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import type { AuthStore, User } from './store';
-import { BotLevel, BOT_LEVELS, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
+import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
 
 export interface Settings {
   ruleset: 'base'; scenario: ScenarioId; maxPlayers: 2 | 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
@@ -63,7 +63,7 @@ export class Hub {
   rooms = new Map<string, Room>();
   online = new Map<string, Map<number, number>>(); // code -> userId -> connection count
   onChange: (code: string) => void = () => {};
-  constructor(public store: AuthStore, public now: () => number = Date.now, public pace: BotPace = BOT_PACE) {
+  constructor(public store: AuthStore, public now: () => number = Date.now, public pace: BotPace = BOT_PACE, public botRnd: () => number = Math.random) {
     for (const j of store.allRooms()) { const r: Room = JSON.parse(j); r.settings.scenario ??= 'base'; this.rooms.set(r.code, r); }
   }
 
@@ -164,10 +164,14 @@ export class Hub {
     const levels: Record<number, BotLevel> = {}; r.seats.forEach((s, i) => { if (s.bot) levels[i] = s.bot; }); return levels;
   }
 
-  /** Which bot (if any) owes the next move — pending actor or a bot target of a human's trade offer. */
+  /** Which bot (if any) owes the next move — pending actor, a bot target of a human's trade offer, or the responder/
+   * proposer side of a bot's own open offer. null while a human target still has to answer a bot's offer (the human
+   * sees the incoming-offer banner; no bot is "thinking" and no stall fallback may fire). */
   private botSeat(r: Room): number | null {
     const st = r.state; if (!st || r.status !== 'playing') return null;
     const levels = this.botLevels(r); if (!Object.keys(levels).length) return null;
+    // an open offer proposed by a bot: bot targets answer first, then the proposer confirms/cancels
+    if (st.trade && st.phase === 'main' && levels[st.trade.from] !== undefined) return botTradeSeat(st, levels);
     for (const p of pendingActors(st)) if (levels[p] !== undefined) return p;
     const t = st.trade;
     if (t && st.phase === 'main' && levels[t.from] === undefined) {
@@ -202,12 +206,13 @@ export class Hub {
     if (this.now() < r.botDue) return false; // not due yet — clients keep seeing the current state
 
     let step: { player: number; action: Action } | null = null;
-    try { step = nextBotStep(st, levels); } catch { step = null; }
+    try { step = nextBotStep(st, levels, this.botRnd); } catch { step = null; }
     if (step) {
       if (!this.applyAction(r, step.action, true)) {
         r.stalls = 0;
         r.botKey = botTurnKey(r.state!);
-        r.botDue = r.state!.phase === 'over' ? null : this.now() + this.delayAfter(step.action);
+        // no due time when the action leaves nobody bot-pending (e.g. a bot offer now waits on a human target)
+        r.botDue = r.state!.phase === 'over' || this.botSeat(r) === null ? null : this.now() + this.delayAfter(step.action);
         this.save(r); return true;
       }
     }

@@ -393,6 +393,8 @@ describe('2p hub + room service', () => {
     while (room.status === 'playing' && guard++ < 20000) {
       const s = room.state!;
       if (hub.botStep(room)) continue;
+      const t = s.trade; // bot offer waiting on the human seat: decline it like a human would
+      if (t && t.to.includes(0) && !t.responses[0]) { expect(hub.act(room, host, { type: 'respondTrade', player: 0, response: 'reject' })).toBeNull(); continue; }
       const a = autoMove(s); expect(a).not.toBeNull();
       expect(actorFor(s, a!)).toBe(0);
       expect(hub.act(room, host, a!)).toBeNull();

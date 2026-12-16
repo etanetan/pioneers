@@ -30,7 +30,7 @@ Phone: open the site, Share, Add to Home Screen (PWA manifest included).
 - `tests/` vitest. `docs/screenshots/` QA screenshots. `tests/api.test.ts` covers the serverless room-service layer against the in-memory backend.
 
 ## Rules notes
-- Player trades: propose, then each target accepts / declines / counters, then proposer confirms (`proposeTrade`, `respondTrade`, `confirmTrade`, `cancelTrade`). The atomic `playerTrade` is hot-seat only and blocked on the server.
+- Player trades: propose, then each target accepts / declines / counters, then proposer confirms (`proposeTrade`, `respondTrade`, `confirmTrade`, `cancelTrade`). The atomic `playerTrade` is hot-seat only and blocked on the server. Smart bots also *initiate* trades: on their own turn they offer a fair 1:1 (or 2:1) swap of a surplus card for the card their next build is missing, to the players who produce it (max one proposal per bot turn, none while an offer is open). A bot's open offer waits for human targets to accept/decline/counter; bot targets answer on their own (accept when the deal is worth it, else decline) and the proposing bot then confirms a good acceptance/counter or cancels. Tests: `tests/bottrades.test.ts`.
 - Longest Road tie: holder keeps; if holder is overtaken by a tie of others, it goes unclaimed.
 - Guest identity = cookie. Lose the cookie, lose the seat (accounts don't have this problem).
 

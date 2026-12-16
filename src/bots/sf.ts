@@ -13,6 +13,7 @@ import { WONDER_COST, WONDER_LEVELS, wonderOf } from '../engine/sf/wonders';
 import { devPlays, shipMoves } from './legal';
 import type { BotLevel } from './index';
 import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total } from './common';
+import { proposeTradeFor } from './trade';
 
 type A<K extends Action['type']> = Extract<Action, { type: K }>;
 const of = <K extends Action['type']>(legal: Action[], t: K) => legal.filter((a): a is A<K> => a.type === t);
@@ -520,6 +521,12 @@ function mainSf(s: GameState, p: number, level: BotLevel, rnd: Rnd, legal: Actio
     if (((noSpot && bestSc > cur + 0.2 && hand.brick >= 1 && !farShip) || lr || exploring) && !pirates) return best;
     if (pirates && noSpot && bestSc > cur + 0.2) return best;
     if (noSpot && bestSc > cur + 0.2 && g?.goal === 'road') return best;
+  }
+
+  // player trade: fair swap for the card the next build is missing (max 1 per turn; skipped while an offer is open)
+  if (smart && !s.trade) {
+    const offer = proposeTradeFor(s, p, g?.cost ?? null, rnd);
+    if (offer) return offer;
   }
 
   const t = bankTradeSf(s, p, legal, g, rnd);
