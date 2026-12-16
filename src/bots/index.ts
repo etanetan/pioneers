@@ -4,9 +4,10 @@ import { autoMove } from '../engine/auto';
 import { SBP_ACTIONS } from '../engine/p56';
 import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
-import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
+import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, SPOT_W, TRADE_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
 import { ckPreMain, ckRespondPick, ckAlchemyPick } from './ck';
+import { ckSmartPre } from './cksmart';
 import { ACCEPT_WORTH, proposeTradeFor, tradeWorth } from './trade';
 
 export type BotLevel = 'random' | 'greedy' | 'smart';
@@ -28,7 +29,7 @@ export function spotValue(s: GameState, p: number, v: number, smart: boolean): n
   if (!smart) return sumP(vp);
   const have = production(s, p);
   let val = 0;
-  for (const r of RESOURCES) val += RES_W[r] * vp[r] * (have[r] === 0 && vp[r] > 0 ? 1.35 : 1);
+  for (const r of RESOURCES) val += SPOT_W[r] * vp[r] * (have[r] === 0 && vp[r] > 0 ? 1.35 : 1);
   const kinds = RESOURCES.filter(r => vp[r] > 0).length;
   val += kinds * 0.6;
   for (const h of portsAt(s, v)) {
@@ -352,7 +353,7 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
         return SBP_ACTIONS.has(a.type) ? a : { type: 'endTurn' };
       }
       case 'main': {
-        if (s.ck && level !== 'random') { const a = ckPreMain(s, p, level, legal, rnd); if (a) return a; }
+        if (s.ck && level !== 'random') { const a = level === 'smart' ? ckSmartPre(s, p, legal, rnd) : ckPreMain(s, p, level, legal, rnd); if (a) return a; }
         return level === 'smart' ? smartMain(s, p, legal, rnd) : level === 'greedy' ? greedyMain(s, p, legal, rnd) : randomMain(legal, rnd);
       }
     }
@@ -409,7 +410,7 @@ function botProposerReply(s: GameState, p: number, level: BotLevel, rnd: Rnd): A
     for (const x of counters) {
       const r = t.responses[x]!;
       // a counter swaps the terms: the proposer now gives r.give and receives r.get (engine `confirmTrade` semantics)
-      const w = tradeWorth(s, p, r.get ?? {}, r.give ?? {}, cost);
+      const w = tradeWorth(s, p, r.get ?? {}, r.give ?? {}, cost, level === 'smart' ? TRADE_W : undefined);
       if (w > bestW) { bestW = w; best = x; }
     }
     const ok = level === 'smart' ? bestW >= ACCEPT_WORTH : level === 'greedy' ? bestW >= 0 : rnd() < 0.5;

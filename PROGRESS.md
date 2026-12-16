@@ -169,3 +169,22 @@ better-sqlite3 is compiled for /usr/local/bin/node (v21). Run with that node fir
 - Bots: `legalActions`/`decide`/`autoMove` handle `sbp`; `scripts/p56sim.ts`; 30 seeded games each for 5p/6p × base/C&K all finish, 0 illegal, 0 fallbacks.
 - Server: `maxPlayers` 2..6, bots ≤5, 5-6 rooms need ≥5 players, scenario forced to base. UI: Home/Lobby 5/6 buttons + notes, SBP prompt/chip/"Skip building", compact 6-player strip on phones. Screenshots `docs/screenshots/p56-{phone-lobby,phone-sbp,desktop-sbp}.png`.
 - Tests: `tests/p56.test.ts` (P56-*), existing "5 players rejected" assertions now reject 7. Not done: Seafarers 5-6, Paired Players variant, official fixed harbor/number layout.
+## Bot AI pass — C&K smart planner + base strength (branch `wt/botai`, local only, 2026-12-16)
+- **C&K smart bot** (`src/bots/cksmart.ts`, used by `smart` only; greedy keeps the old `ckPreMain`): science-first improvement plan with a metropolis focus (`trackPlan`); resource -> commodity bank trades toward the planned track (needs a city; keeps city/settlement/knight reserves); knights: activate (highest level first) from ship space 2, promote before recruiting, aim at fair share + margin and at out-muscling the strongest rival (Defender token), recruit spots that do not block own expansion; walls when the hand is within 1 of the 7-limit; chase the robber off own hex; argument-aware progress-card play (Crane/Engineering/Encouragement/Smithing/monopolies/Taxation etc. scored, clutter guard for the 4-card limit); draw choice prefers the science deck.
+- Biggest C&K lever found: the old "big hand -> trade for wool/ore/grain" branch was actively harmful (smart-vs-3-greedy 61% -> 79% when removed), then commodity conversion (+7 pts) and science-first (+9 pts). Ablations (1500 games): no improvements 3%, no progress cards 10%, no knights 37% (before the final tuning).
+- **Base smart**: `PROPOSE_CHANCE` 0.25 -> 0.8 (still max 1 proposal per turn, BOT-TRADE-PROP-05), separate `SPOT_W` (ore/grain 1.25, wool 1.0) for spot value and `TRADE_W` (wool 1.0) for the smart bot's own trade proposals/counter judgement. Greedy/random behaviour and `RES_W` (Seafarers) untouched. Part of the gain is smart proposing more trades that greedy bots accept (they accept anything worth >= 0), so human-vs-bot gains will be smaller.
+- Rollout/MCTS search was **not** built: games cost ~10 ms each, 16 rollouts per candidate would be ~0.2 s/decision with SD ~12% per estimate, i.e. noise bigger than the differences between candidate spots; heuristic tuning against the parallel bench was the better use of the time. No change to levels/UI (`BotLevel` untouched).
+- Tooling: `npm run bench -- --ck` (C&K matchups), `scripts/benchpar.sh "<--ck|''>" "<matchup>" <games/proc> <procs>` (parallel A/B, distinct seed ranges), `scripts/ckdiag.ts` (C&K VP/knight/improvement stats), `scripts/ckpost.ts` (why attacks beat the defence), `scripts/ckcapped.ts` (finds capped/illegal games).
+- Tests: `tests/botai.test.ts` BOTAI-01..17 (20 tests): recruit/activate/promote/chase, improvements + conversion + plan, progress play + 4-limit discard + draw pick, wall, decide-is-legal sweep, 20 seeded games x 4 lineups C&K + base (0 illegal / 0 fallbacks / 0 capped), determinism, strength thresholds. `npm test` = 557 passed (537 + 20), `npm run typecheck` clean.
+
+| matchup (seats rotated) | games / seeds | before | after |
+|---|---|---|---|
+| base smart vs 3 greedy (fair 25%) | 1000 / 1000-1999 | 62.1% | **72.3%** (fresh seeds 50000+, 500: 71.2%) |
+| base 2 smart vs 2 greedy (fair 50%) | 1000 / 1000-1999 (before: 200) | 81.5% | **89.4%** (fresh 500: 92.2%) |
+| base smart vs 3 random | 1000 / 1000-1999 | 99.8% | **100.0%** (fresh 500: 100%) |
+| C&K smart vs 3 greedy | 400 / 1000-1399 | 47.5% | **84.5%** (fresh seeds 50000+, 300: 82.3%) |
+| C&K 2 smart vs 2 greedy | 400 / 1000-1399 | 68.8% | **93.3%** (fresh 300: 96.3%) |
+| C&K smart vs 3 random | 400 / 1000-1399 | 97.3% (3 capped) | **100.0%** (0 capped) |
+| C&K 4 smart (stall check) | 400 / 1000-1399 | 400/400 finished | 400/400 finished, ~81 turns (was ~111) |
+
+Legality (C&K, 4 lineups combined): 1600 games seeds 1000-1399 and 1200 games seeds 50000-50299 -> **0 illegal / stall, 0 fallbacks, 0 capped**. Base: 4000 games seeds 1000-1999 -> 0 illegal, 0 fallbacks; the only capped base games (11/1000) are `greedy vs 3 random` (pre-existing, not smart). CPU: a full 4-smart C&K game ~30 ms, so per-move cost is negligible for `hub.advance`.

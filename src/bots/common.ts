@@ -4,6 +4,10 @@ export type Rnd = () => number;
 
 export const pipOf = (n: number | null) => (n ? 6 - Math.abs(7 - n) : 0);
 export const RES_W: Record<Resource, number> = { brick: 1.0, lumber: 1.0, wool: 0.8, grain: 1.05, ore: 1.0 };
+/** Card values used when judging player trades (wool counts as a full card: it is part of every settlement/dev buy). */
+export const TRADE_W: Record<Resource, number> = { brick: 1.0, lumber: 1.0, wool: 1.0, grain: 1.05, ore: 1.0 };
+/** Spot-quality weights for the base-game smart bot (city engines ore/grain, wool feeds dev cards/settlements); tuned with scripts/benchpar.sh. */
+export const SPOT_W: Record<Resource, number> = { brick: 1.0, lumber: 1.0, wool: 1.0, grain: 1.25, ore: 1.25 };
 export const emptyRes = (): Record<Resource, number> => ({ brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 });
 export const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 export const sumP = (o: Record<Resource, number>) => RESOURCES.reduce((a, r) => a + o[r], 0);
