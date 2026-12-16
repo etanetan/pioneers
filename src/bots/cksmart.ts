@@ -23,12 +23,11 @@ export const CKP = {
   knightCap: 6,         // never chase more strength than this
   noImp: 0, noWall: 0, noKnights: 0, noCards: 0,
   convert: 1, resOre: 3,
-  bias: { science: 4, politics: 0.4, trade: 0 },
+  bias: { science: 6, politics: 0.4, trade: 0 },
   recruitAt: 3,         // below this ship position knights are bought only after cities
-  ...(process.env.CKP ? JSON.parse(process.env.CKP) : {}),
 };
 
-const COMM_TERRAIN: Record<Commodity, string> = { paper: 'forest', cloth: 'pasture', coin: 'mountain' };
+const COMM_TERRAIN: Record<Commodity, string> = { paper: 'lumber', cloth: 'wool', coin: 'ore' };
 
 function commProduction(s: GameState, p: number): Record<Commodity, number> {
   const out: Record<Commodity, number> = { paper: 0, cloth: 0, coin: 0 };
