@@ -144,7 +144,7 @@ export function ckSmartPre(s: GameState, p: number, legal: Action[], rnd: Rnd): 
   // 7. convert surplus commodities into the track I am climbing, then big hands into ore/grain
   const trades = of('bankTrade');
   const plan = trackPlan(s, p);
-  if (plan.length && me.comm) {
+  if (plan.length && nCities > 0) {
     const prim = plan[0]; const pcomm = CK_TRACK_COMMODITY[prim];
     const next = ck.improvements[p][prim] + 1;
     const short = next - me.comm[pcomm];
@@ -154,7 +154,7 @@ export function ckSmartPre(s: GameState, p: number, legal: Action[], rnd: Rnd): 
       if (opts.length) return opts[0];
     }
   }
-  if (CKP.convert) {
+  if (CKP.convert && nCities > 0) {
     const idle = myKnights.filter(k => !k.active).length;
     const reserve: Record<Resource, number> = { ore: CKP.resOre, grain: 2 + idle, wool: 1, brick: 1, lumber: 1 };
     for (const tr of plan.slice(0, CKP.convert >= 2 ? 3 : 1)) {
@@ -164,14 +164,6 @@ export function ckSmartPre(s: GameState, p: number, legal: Action[], rnd: Rnd): 
         .map(t => ({ t, spare: me.hand[t.give as Resource] - reserve[t.give as Resource] - ratioOf(s, p, t.give) }))
         .filter(x => x.spare >= 0);
       if (opts.length) return opts.reduce((b, x) => (x.spare > b.spare ? x : b)).t;
-    }
-  }
-  if (total >= 8) {
-    const comm = trades.filter(t => (['paper', 'cloth', 'coin'] as string[]).includes(t.give) && !(['paper', 'cloth', 'coin'] as string[]).includes(t.get));
-    const pool = comm.length ? comm : trades.filter(t => !(['paper', 'cloth', 'coin'] as string[]).includes(t.get));
-    if (pool.length) {
-      const wantR: Resource[] = ['ore', 'grain', 'wool'];
-      return pool.find(t => (wantR as string[]).includes(t.get)) ?? pool[0];
     }
   }
   return null;
