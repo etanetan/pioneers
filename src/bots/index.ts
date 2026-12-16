@@ -25,7 +25,7 @@ function vertexPips(s: GameState, v: number): Record<Resource, number> {
   const out = emptyRes();
   for (const h of s.board.vertices[v].hexes) {
     const hex = s.board.hexes[h];
-    if (hex.terrain !== 'desert') out[hex.terrain] += pipOf(hex.number);
+    if ((RESOURCES as string[]).includes(hex.terrain)) out[hex.terrain as Resource] += pipOf(hex.number);
   }
   return out;
 }

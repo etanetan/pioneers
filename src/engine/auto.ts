@@ -1,5 +1,7 @@
 import { Action, GameState, RESOURCES, Hand } from './types';
-import { actorFor, legalRoad, legalSettlement, setupPlayer } from './game';
+import {
+  LIMITS, actorFor, goldDue, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
+} from './game';
 
 /**
  * Pick a simple legal action to keep a game moving (turn-timer expiry, fuzz tests).
@@ -12,12 +14,13 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
     case 'setup': {
       const p = setupPlayer(s);
       if (s.setup.step === 'settlement') {
-        const v = pick(s.board.vertices.filter(v => legalSettlement(s, p, v.id, false)));
+        const v = pick(s.board.vertices.filter(v => legalSetupSettlement(s, p, v.id)));
         return { type: 'placeSettlement', vertex: v.id };
       }
       const last = s.setup.lastVertex!;
-      const e = pick(s.board.vertices[last].edges.filter(e => s.roads[e] === null));
-      return { type: 'placeRoad', edge: e };
+      const roads = s.board.vertices[last].edges.filter(e => legalSetupRoad(s, e));
+      if (roads.length) return { type: 'placeRoad', edge: pick(roads) };
+      return { type: 'placeShip', edge: pick(s.board.vertices[last].edges.filter(e => legalSetupShip(s, e))) };
     }
     case 'roll': return { type: 'roll' };
     case 'discard': {
@@ -31,18 +34,31 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
       }
       return { type: 'discard', player: pid, cards };
     }
-    case 'robber': {
-      const hex = pick(s.board.hexes.filter(h => h.id !== s.robber));
-      const victims = new Set<number>();
-      for (const v of hex.vertices) {
-        const b = s.buildings[v];
-        if (b && b.owner !== s.current && Object.values(s.players[b.owner].hand).some(n => n > 0)) victims.add(b.owner);
+    case 'gold': {
+      const pid = Number(Object.keys(s.sf.gold)[0]);
+      let owe = goldDue(s, pid);
+      const bank: Hand = { ...s.bank };
+      const cards: Partial<Hand> = {};
+      while (owe > 0) {
+        const have = RESOURCES.filter(r => bank[r] > 0);
+        const r = pick(have); bank[r]--; cards[r] = (cards[r] ?? 0) + 1; owe--;
       }
-      return { type: 'moveRobber', hex: hex.id, victim: victims.size ? pick([...victims]) : undefined };
+      return { type: 'chooseGold', player: pid, cards };
+    }
+    case 'robber': {
+      if (s.robber < 0) {
+        const vs = s.players.filter(p => p.id !== s.current && total(p.hand) > 0).map(p => p.id);
+        return { type: 'moveRobber', hex: 0, victim: vs.length ? pick(vs) : undefined };
+      }
+      const hex = pick(robberHexes(s));
+      const victims = robberVictimsAt(s, hex, s.current);
+      return { type: 'moveRobber', hex, victim: victims.length ? pick(victims) : undefined };
     }
     case 'roadBuilding': {
-      const e = s.board.edges.filter(e => legalRoad(s, s.current, e.id));
-      return e.length ? { type: 'placeRoad', edge: pick(e).id } : { type: 'endTurn' };
+      const e = roadCount(s, s.current) >= LIMITS.road ? [] : s.board.edges.filter(e => legalRoad(s, s.current, e.id));
+      if (e.length) return { type: 'placeRoad', edge: pick(e).id };
+      const sh = s.scenario === 'base' || shipCount(s, s.current) >= LIMITS.ship ? [] : s.board.edges.filter(e => legalShip(s, s.current, e.id));
+      return sh.length ? { type: 'placeShip', edge: pick(sh).id } : { type: 'endTurn' };
     }
     case 'main': return { type: 'endTurn' };
   }

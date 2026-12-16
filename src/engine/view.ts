@@ -7,7 +7,7 @@ export interface ClientPlayer {
   hand?: Hand; dev?: DevHand; newDev?: DevHand; // only present for the viewer (or everyone once game is over)
 }
 export type ClientState = Omit<GameState, 'players' | 'devDeck' | 'rng' | 'seed'> & {
-  players: ClientPlayer[]; devDeckCount: number; me: number | null;
+  players: ClientPlayer[]; devDeckCount: number; me: number | null; fogLeft: number;
 };
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
@@ -24,5 +24,9 @@ export function viewFor(s: GameState, viewer: number | null): ClientState {
     if (p.id === viewer || over) { base.hand = p.hand; base.dev = p.dev; base.newDev = p.newDev; }
     return base;
   };
-  return structuredClone({ ...rest, players: players.map(cp), devDeckCount: devDeck.length, me: viewer }) as ClientState;
+  // Seafarers hidden info: undiscovered fog hexes/numbers and the card lying face-down on a Forgotten Tribe edge.
+  const tokens: Record<number, any> = {};
+  for (const [e, t] of Object.entries(s.sf.tokens)) tokens[Number(e)] = t.kind === 'dev' ? { kind: 'dev', card: 'knight' } : t;
+  const sf = { ...rest.sf, fog: s.sf.fog ? { hexes: [], numbers: [] } : null, tokens };
+  return structuredClone({ ...rest, sf, players: players.map(cp), devDeckCount: devDeck.length, me: viewer, fogLeft: s.sf.fog?.hexes.length ?? 0 }) as ClientState;
 }
