@@ -1,3 +1,4 @@
+import type { GameStats } from './stats';
 export type Resource = 'brick' | 'lumber' | 'wool' | 'grain' | 'ore';
 export const RESOURCES: Resource[] = ['brick', 'lumber', 'wool', 'grain', 'ore'];
 /** 'sea' = water, 'gold' = Seafarers gold field, 'fog' = undiscovered (Fog Islands) — true terrain stays in `GameState.sf.fog` (server only). */
@@ -236,6 +237,8 @@ export interface GameState {
   ck: CkState | null;
   /** 5-6 players: Special Building Phase in progress (phase 'sbp'). `turn` = whose turn just ended; `order` = players still to build, first = `current`. */
   sbp?: { turn: number; order: number[] } | null;
+  /** end-of-game statistics (absent in games saved before they existed; created lazily by apply()) */
+  stats?: GameStats;
 }
 
 export type Action =

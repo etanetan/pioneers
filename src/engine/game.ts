@@ -1,3 +1,4 @@
+import { recordStats } from './stats';
 import {
   Action, Building, Card, Cards, CkState, Commodity, COMMODITIES, DevHand, DevType, EVENT_DIE, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
 } from './types';
@@ -582,6 +583,7 @@ export function apply(state: GameState, action: Action): Result {
     const err = step(s, action);
     if (err) return { ok: false, error: err };
     if (s.ck) ckSettle(s);
+    recordStats(state, s, action);
     return { ok: true, state: s };
   } catch (e) { return { ok: false, error: String(e) }; }
 }
