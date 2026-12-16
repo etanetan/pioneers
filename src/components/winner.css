@@ -1,0 +1,40 @@
+/* End-of-game stats screen (Winner.tsx). Self-contained: all selectors live under .wn */
+.win .panel.wn { width: min(760px, 96vw); max-width: 96vw; max-height: 94vh; padding: 14px 16px; gap: 10px; }
+.wn .wn-head { display: flex; align-items: center; gap: 12px; }
+.wn .wn-trophy { font-size: 40px; line-height: 1; }
+.wn .wn-head h2 { margin: 0; font-size: 24px; line-height: 1.1; }
+.wn .wn-sub { color: #6b5b3a; font-size: 13px; }
+.wn .wn-tabs { display: flex; gap: 4px; overflow-x: auto; flex: none; }
+.wn .wn-tabs .tab { flex: 1 1 0; white-space: nowrap; min-height: 40px; }
+.wn .wn-body { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.wn .wn-row { background: #fffaf0; border: 2px solid #e2d3ad; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.wn .wn-row.win1 { border-color: #e8a317; background: #fff4cf; }
+.wn .wn-top { display: flex; align-items: center; gap: 8px; }
+.wn .wn-rank { width: 22px; font-weight: 900; color: #8a7a55; text-align: center; }
+.wn .wn-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #0004; flex: none; }
+.wn .wn-name { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wn .wn-total { margin-left: auto; font-weight: 900; font-size: 20px; white-space: nowrap; }
+.wn .wn-total small { font-size: 12px; color: #6b5b3a; font-weight: 700; }
+.wn .wn-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #ece2c8; }
+.wn .wn-bar > i { display: block; height: 100%; min-width: 2px; }
+.wn .wn-chips { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: #4a3c26; }
+.wn .wn-chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.wn .wn-chip i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.wn .wn-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.wn .wn-fact { background: #ece2c8; border-radius: 10px; padding: 6px 8px; font-size: 12px; color: #4a3c26; }
+.wn .wn-fact b { display: block; font-size: 15px; color: #2a2216; }
+.wn svg.wn-chart { width: 100%; height: auto; display: block; background: #fffaf0; border: 2px solid #e2d3ad; border-radius: 12px; }
+.wn .wn-note { font-size: 12.5px; color: #6b5b3a; margin: 0; }
+.wn .wn-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.wn .wn-table th, .wn .wn-table td { padding: 3px 6px; text-align: right; white-space: nowrap; }
+.wn .wn-table th:first-child, .wn .wn-table td:first-child { text-align: left; }
+.wn .wn-table th { color: #6b5b3a; font-weight: 700; border-bottom: 1px solid #d5c39d; }
+.wn .wn-actions { display: flex; gap: 8px; flex: none; }
+.wn .wn-actions .cta, .wn .wn-actions .link { flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 44px; }
+.wn .wn-actions .link { color: #4a3c26; background: #ece2c8; border: 2px solid #d5c39d; border-radius: 12px; font-weight: 800; text-decoration: none; }
+.wn .wn-scroll { overflow-x: auto; }
+@media (max-width: 820px) {
+  .win .panel.wn { width: 100%; max-width: 100%; max-height: 92vh; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); }
+  .wn .wn-head h2 { font-size: 20px; } .wn .wn-trophy { font-size: 32px; }
+  .wn .wn-tabs .tab { padding: 6px 8px; font-size: 13px; }
+}
