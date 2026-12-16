@@ -7,12 +7,14 @@ import { Action, GameState, Hand, RESOURCES, actorFor, apply, autoMove, newGame,
 import { playGame } from '../src/bots/sim';
 import { BotLevel, botRng, legalActions, nextBotStep, pendingActors } from '../src/bots';
 import { Store } from '../server/db';
+import { ckPlayableCards } from '../src/engine/ckprogress';
 import { FAST_PACE, Hub, cleanSettings } from '../server/hub';
 
 const names = (n: number) => Array.from({ length: n }, (_, i) => `P${i}`);
 function must(s: GameState, a: Action): GameState { const r = apply(s, a); if (!r.ok) throw new Error(`${a.type}: ${r.error}`); return r.state; }
 const err = (s: GameState, a: Action): string | null => { const r = apply(s, a); return r.ok ? null : r.error; };
 const setHand = (s: GameState, p: number, h: Partial<Hand>) => { for (const r of RESOURCES) s.players[p].hand[r] = h[r] ?? 0; };
+const rnd0 = botRng(5); // deterministic autoMove picks (no flaky tests)
 const L = (n: number, i: number): BotLevel[] => Array.from({ length: n }, (_, k) => (['smart', 'greedy', 'random'] as BotLevel[])[(k + i) % 3]);
 
 /** n-player Paired Players game in player 0's main phase (player 1 = seat 0, player 2 = seat 3). */
@@ -25,7 +27,7 @@ function pblank(n: number, opts: { ck?: boolean } = {}, seed = 3): GameState {
 }
 function setupDone(n: number, opts: { ck?: boolean; rollForFirst?: boolean } = {}, seed = 9): GameState {
   let s = newGame(seed, names(n), opts);
-  while (s.phase === 'setup') s = must(s, autoMove(s)!);
+  while (s.phase === 'setup') s = must(s, autoMove(s, rnd0)!);
   return s;
 }
 /** p1 -> p2 -> next p1 (ends p1's part, then p2's part). */
@@ -193,7 +195,7 @@ describe('Paired Players: Cities & Knights [paired-players-2021 p.4, ck56-2023 p
     let s = setupDone(5, { ck: true }); expect(s.pp).toBeTruthy();
     const p1 = s.pp!.p1, p2 = s.pp!.p2;
     s = must(s, { type: 'roll' }); // player 1 rolls (event die + production)
-    while (s.phase !== 'main') s = must(s, autoMove(s)!);
+    while (s.phase !== 'main') s = must(s, autoMove(s, rnd0)!);
     s = must(s, { type: 'endTurn' });
     expect(s.current).toBe(p2); expect(s.phase).toBe('main'); expect(s.pp!.part).toBe(2);
     const city = s.buildings.findIndex(b => b?.owner === p2 && b.kind === 'city');
@@ -208,12 +210,12 @@ describe('Paired Players: Cities & Knights [paired-players-2021 p.4, ck56-2023 p
     const s3 = must(s2, { type: 'activateKnight', vertex: v }); expect(s3.ck!.knights[0].active).toBe(true);
     s.ck!.hands[p2] = ['alchemy']; expect(err(s, { type: 'playProgress', card: 'alchemy' })).toMatch(/before rolling/);
     // player 2 may also play progress cards (any number) in main phase
-    s.ck!.hands[p2] = ['irrigation']; expect(legalActions(s, p2).some(a => a.type === 'playProgress')).toBe(true);
+    s.ck!.hands[p2] = ['irrigation', 'alchemy']; expect(ckPlayableCards(s, p2)).toEqual(['irrigation']); // Alchemy is not playable in the main phase
     void p1;
   });
   it('PP-31 C&K: player 2 does not roll the event die: barbarian track only moves on player 1\'s rolls', () => {
     let s = setupDone(6, { ck: true }); const before = s.ck!.barbarian;
-    s = must(s, { type: 'roll' }); while (s.phase !== 'main') s = must(s, autoMove(s)!);
+    s = must(s, { type: 'roll' }); while (s.phase !== 'main') s = must(s, autoMove(s, rnd0)!);
     const after1 = s.ck!.barbarian;
     s = must(s, { type: 'endTurn' });
     const events = s.log.length;
@@ -223,7 +225,7 @@ describe('Paired Players: Cities & Knights [paired-players-2021 p.4, ck56-2023 p
   });
   it('PP-32 C&K: a knight activated by player 2 acts on its owner\'s next part, not during the same turn', () => {
     let s = setupDone(5, { ck: true }); const p2 = s.pp!.p2;
-    s = must(s, { type: 'roll' }); while (s.phase !== 'main') s = must(s, autoMove(s)!);
+    s = must(s, { type: 'roll' }); while (s.phase !== 'main') s = must(s, autoMove(s, rnd0)!);
     s = must(s, { type: 'endTurn' });
     const city = s.buildings.findIndex(b => b?.owner === p2 && b.kind === 'city');
     setHand(s, p2, { wool: 2, ore: 2, brick: 2, grain: 2, lumber: 2 }); s.roads[s.board.vertices[city].edges[0]] ??= p2;
@@ -241,7 +243,7 @@ describe('Paired Players: bots, timer, replays, hub', () => {
     const s = must(pblank(5), { type: 'endTurn' }); setHand(s, 3, { brick: 5, lumber: 5, wool: 5, grain: 5, ore: 5 });
     const acts = legalActions(s, 3).map(a => a.type);
     expect(acts).toContain('endTurn'); expect(acts).toContain('bankTrade'); expect(acts).not.toContain('roll'); expect(acts).not.toContain('proposeTrade');
-    expect(autoMove(s)).toEqual({ type: 'endTurn' });
+    expect(autoMove(s, rnd0)).toEqual({ type: 'endTurn' });
   });
   for (const ck of [false, true]) for (const n of [5, 6]) {
     it(`PP-41 ${n}-player ${ck ? 'C&K' : 'base'} paired bot games (30 seeds, mixed levels): finish, 0 illegal/stalls/fallbacks, bots build and bank-trade as player 2, never player-trade`, () => {
@@ -327,7 +329,7 @@ describe('Paired Players: bots, timer, replays, hub', () => {
           if (!rejected) { rejected++; expect(hub.act(room, host, { type: 'proposeTrade', give: { brick: 1 }, get: { ore: 1 } })).toMatch(/only trade with the bank/); }
         }
         if (s.pp?.part === 1 && s.current === 0 && s.phase === 'main') asP1++;
-        const a = autoMove(s); expect(a).not.toBeNull();
+        const a = autoMove(s, rnd0); expect(a).not.toBeNull();
         expect(actorFor(s, a!)).toBe(0);
         expect(hub.act(room, host, a!)).toBeNull();
       }
