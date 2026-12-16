@@ -5,6 +5,7 @@ import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
 import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
+import { ACCEPT_WORTH, proposeTradeFor, tradeWorth } from './trade';
 
 export type BotLevel = 'random' | 'greedy' | 'smart';
 export const BOT_LEVELS: BotLevel[] = ['random', 'greedy', 'smart'];
@@ -245,6 +246,13 @@ function smartMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action {
     if (noSpot && bestSc > cur + 0.2 && goal?.goal === 'road') return best;
   }
 
+  // player trade: offer a fair swap for the card the next build is missing (max 1 per turn, none while an offer is open)
+  if (!s.trade) {
+    const g0 = pickGoal(s, p);
+    const offer = proposeTradeFor(s, p, g0?.cost ?? null, rnd);
+    if (offer) return offer;
+  }
+
   // bank trades toward goal (bots only play base/Seafarers: bank trades are resource-only there)
   const trades = of('bankTrade').filter(t => (RESOURCES as string[]).includes(t.give) && (RESOURCES as string[]).includes(t.get))
     .map(t => ({ ...t, give: t.give as Resource, get: t.get as Resource }));
@@ -341,28 +349,72 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
   return a;
 }
 
-/** Respond to an open trade offer (bots never propose; they only react to humans). */
+/**
+ * Respond to an open trade offer (from a human or from another bot). `p` receives `t.give` and hands over `t.get`.
+ * Smart bots accept when the deal is worth it against their own next build (and refuse to feed a near-winner);
+ * greedy bots accept any deal that is not a value loss; random bots flip a coin.
+ */
 export function decideTrade(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math.random): Action | null {
   const opts = tradeResponses(s, p); if (!opts.length) return null;
   const reject = opts[0]; const accept = opts.find(o => o.type === 'respondTrade' && o.response === 'accept');
   const t = s.trade!;
   if (!accept) return reject;
   if (level === 'random') return rnd() < 0.5 ? accept : reject;
-  const hand = s.players[p].hand;
-  // I receive t.give, and hand over t.get
-  const after: Hand = { ...hand };
-  for (const r of RESOURCES) after[r] += (t.give[r] ?? 0) - (t.get[r] ?? 0);
-  const g = pickGoal(s, p);
-  if (level === 'greedy') return total(t.give) >= total(t.get) ? accept : reject;
+  if (level === 'greedy') return tradeWorth(s, p, t.give, t.get, null) >= 0 ? accept : reject;
   if (publicVP(s, t.from) >= s.vpTarget - 2) return reject;
-  if (g && missing(after, g.cost) < missing(hand, g.cost) && total(t.give) >= total(t.get)) return accept;
-  return reject;
+  const g = pickGoal(s, p);
+  return tradeWorth(s, p, t.give, t.get, g?.cost ?? null) >= ACCEPT_WORTH ? accept : reject;
+}
+
+/**
+ * Next actor on an open offer proposed by a bot: a bot target that has not answered yet, else the proposing bot
+ * once every target has answered (it confirms a good acceptance / counter, or cancels). null = waiting on a human
+ * target to answer (the hub must not mark a bot as "thinking" and must not stall-fallback while a human decides).
+ * Returns null for human-proposed offers too (those are handled by the generic trade-response loop).
+ */
+export function botTradeSeat(s: GameState, levels: Record<number, BotLevel>): number | null {
+  const t = s.trade; if (!t || s.phase !== 'main' || levels[t.from] === undefined) return null;
+  for (const p of t.to) if (levels[p] !== undefined && !t.responses[p]) return p;
+  // every bot target answered: give human targets their chance to accept/decline/counter before the proposer acts
+  if (t.to.some(p => levels[p] === undefined && !t.responses[p])) return null;
+  return t.from; // confirm a good acceptance/counter, or cancel when nobody accepted
+}
+
+/** What a bot proposer does with the answers to its own offer: confirm a good acceptance / counter, else cancel. */
+function botProposerReply(s: GameState, p: number, level: BotLevel, rnd: Rnd): Action | null {
+  const t = s.trade; if (!t || t.from !== p) return null;
+  if (t.to.some(x => !t.responses[x])) return null; // not every target has answered yet
+  const accepts = t.to.filter(x => t.responses[x]?.kind === 'accept');
+  if (accepts.length) return level === 'random' && rnd() < 0.3 ? { type: 'cancelTrade' } : { type: 'confirmTrade', with: accepts[0] };
+  const counters = t.to.filter(x => t.responses[x]?.kind === 'counter');
+  if (counters.length) {
+    const g = pickGoal(s, p); const cost = g?.cost ?? null;
+    let best = counters[0], bestW = -Infinity;
+    for (const x of counters) {
+      const r = t.responses[x]!;
+      // a counter swaps the terms: the proposer now gives r.give and receives r.get (engine `confirmTrade` semantics)
+      const w = tradeWorth(s, p, r.get ?? {}, r.give ?? {}, cost);
+      if (w > bestW) { bestW = w; best = x; }
+    }
+    const ok = level === 'smart' ? bestW >= ACCEPT_WORTH : level === 'greedy' ? bestW >= 0 : rnd() < 0.5;
+    return ok ? { type: 'confirmTrade', with: best } : { type: 'cancelTrade' };
+  }
+  return { type: 'cancelTrade' }; // everyone answered and nobody accepted
 }
 
 export interface BotStep { player: number; action: Action; fallback?: boolean; auto?: boolean }
 /** Next move for any bot in `levels` (player -> level). Validates with the real engine; falls back to random legal, then autoMove. */
 export function nextBotStep(s: GameState, levels: Record<number, BotLevel>, rnd: Rnd = Math.random): BotStep | null {
   if (s.phase === 'over') return null;
+  // An open offer proposed by a bot: its bot targets answer, then the proposer confirms or cancels. If a human
+  // target has not answered yet the offer stays open and no bot acts (wait for the human's accept/decline/counter).
+  if (s.trade && s.phase === 'main' && levels[s.trade.from] !== undefined) {
+    const seat = botTradeSeat(s, levels);
+    if (seat === null) return null;
+    const t = s.trade;
+    const a = seat !== t.from && !t.responses[seat] ? decideTrade(s, seat, levels[seat], rnd) : botProposerReply(s, t.from, levels[t.from], rnd);
+    if (a && apply(s, a).ok) return { player: seat, action: a };
+  }
   for (const p of pendingActors(s)) {
     const level = levels[p]; if (!level) continue;
     const a = decide(s, p, level, rnd);
