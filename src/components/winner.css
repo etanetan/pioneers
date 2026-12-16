@@ -23,7 +23,7 @@
 .wn .wn-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
 .wn .wn-fact { background: #ece2c8; border-radius: 10px; padding: 6px 8px; font-size: 12px; color: #4a3c26; }
 .wn .wn-fact b { display: block; font-size: 15px; color: #2a2216; }
-.wn svg.wn-chart { width: 100%; height: auto; display: block; background: #fffaf0; border: 2px solid #e2d3ad; border-radius: 12px; }
+.wn svg.wn-chart { width: 100%; height: auto; display: block; background: #fffaf0; border: 2px solid #e2d3ad; border-radius: 12px; max-height: 300px; }
 .wn .wn-note { font-size: 12.5px; color: #6b5b3a; margin: 0; }
 .wn .wn-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .wn .wn-table th, .wn .wn-table td { padding: 3px 6px; text-align: right; white-space: nowrap; }
@@ -38,3 +38,4 @@
   .wn .wn-head h2 { font-size: 20px; } .wn .wn-trophy { font-size: 32px; }
   .wn .wn-tabs .tab { padding: 6px 8px; font-size: 13px; }
 }
+.modal.win { z-index: 60; }

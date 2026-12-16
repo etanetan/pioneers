@@ -10,7 +10,7 @@ type Tab = 'standings' | 'dice' | 'resources' | 'timeline';
 
 const VP_ITEMS: { k: keyof VpParts; label: string; icon: string; color: string; always?: boolean }[] = [
   { k: 'settlements', label: 'Settlements', icon: '🏠', color: '#5aa0d6', always: true },
-  { k: 'cities', label: 'Cities', icon: '🏙️', color: '#2f6fb0', always: true },
+  { k: 'cities', label: 'Cities (2 VP each)', icon: '🏙️', color: '#2f6fb0', always: true },
   { k: 'longestRoad', label: 'Longest Road', icon: '🛣️', color: '#c98a2b', always: true },
   { k: 'largestArmy', label: 'Largest Army', icon: '⚔️', color: '#b5473a', always: true },
   { k: 'vpCards', label: 'VP cards', icon: '🎴', color: '#8a5cc2', always: true },
@@ -154,7 +154,7 @@ function Timeline({ s, st }: { s: ClientState; st: GameStats }) {
   const n = s.players.length;
   const pts: [number, number[]][] = [...st.history, [s.turn, s.players.map(p => p.vp)]];
   const W = 360, H = 210, L = 26, B = 24, T = 12, R = 10;
-  const maxT = Math.max(2, pts[pts.length - 1][0] - 1), maxV = Math.max(s.vpTarget, ...pts.flatMap(p => p[1])) + 1;
+  const maxT = Math.max(2, pts[pts.length - 1][0]), maxV = Math.max(s.vpTarget, ...pts.flatMap(p => p[1])) + 1;
   const X = (t: number) => L + (W - L - R) * ((t - 1) / (maxT - 1 || 1)), Y = (v: number) => T + (H - T - B) * (1 - v / maxV);
   const rounds = Math.max(1, Math.floor((s.turn - 1) / n));
   return <>
