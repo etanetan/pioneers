@@ -512,3 +512,9 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .actions .act .al, .act .al { font-size: 10.5px; letter-spacing: -.3px; }
   .gv:not([data-ck]):not([data-many]) .boardwrap { top: calc(172px + env(safe-area-inset-top)); }
 }
+
+/* C&K + Seafarers on phones: the Road/Ship toggle (and scenario chips) sat behind the player strip / barbarian track.
+   Put them under the barbarian track so a coastal start can actually choose a ship. */
+@media (max-width: 820px) {
+  .gv[data-ck] .sctop { top: calc(226px + env(safe-area-inset-top)); }
+}
