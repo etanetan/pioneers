@@ -14,6 +14,11 @@ const NEW_SHORES_MAIN_DISCS = [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8
 /** 6 special 2:1 (one per resource + a second wool) and 5 generic 3:1 harbours, drawn at random onto the printed spots. */
 const PORT_POOL: Harbor['type'][] = ['brick', 'lumber', 'wool', 'wool', 'grain', 'ore', 'any', 'any', 'any', 'any', 'any'];
 
+export const NEW_WORLD_56_PORTS: Harbor['type'][] = PORT_POOL;
+export const NEW_WORLD_56_TERRAINS: Terrain[] = [...Array(4).fill('gold'), ...Array(7).fill('brick'), ...Array(7).fill('lumber'), ...Array(7).fill('wool'), ...Array(7).fill('grain'), ...Array(7).fill('ore'), 'desert', 'desert', 'desert'];
+/** p.12 / table: 2 x2, 3 x3, 4 x4, 5 x5, 6 x5, 8 x5, 9 x5, 10 x4, 11 x4, 12 x2 = 39 discs (the 2023 table's 12 x3 / total 39 does not add up; the 2025 table does) */
+export const NEW_WORLD_56_DISCS = [2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12];
+
 type Impl = Exclude<ScenarioId, 'base'>;
 function def56(id: Impl, extra: Partial<NonNullable<ScenarioDef['p56']>>): ScenarioDef {
   const m = MAPS56[id]; const base = SCENARIOS[id];
@@ -36,6 +41,8 @@ export const SCENARIOS56: Partial<Record<Impl, ScenarioDef>> = {
   }),
   // p.7: fixed map (63 hexes, 38 discs, 5 deserts)
   desert: def56('desert', {}),
+  // p.12: random islands in the 63-hex frame (42 land: gold 4, 7 of each resource, 3 deserts; 39 discs); 11 harbours are placed in turn during the ports phase
+  newWorld: { ...SCENARIOS.newWorld, map: [], p56: { ports: [], pirate: null, pool: { terrains: NEW_WORLD_56_TERRAINS, numbers: NEW_WORLD_56_DISCS }, portPool: PORT_POOL } },
 
   // p.8: three fixed rows of 29 numbered hexes + six numberless 2-hex islets with 10 VP tokens, 6 development cards and 8 harbours on their edges
   tribe: def56('tribe', { portPool: undefined, tokens: MAPS56.tribe.tokens as NonNullable<ScenarioDef['p56']>['tokens'], robber: { terrain: 'desert' } }),

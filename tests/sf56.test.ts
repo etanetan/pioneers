@@ -32,6 +32,8 @@ const TABLE: Record<string, { terr: Partial<Record<Terrain, number>>; discs: num
   // p.7 Through the Desert: gold 3, hills/forests/pastures/fields/mountains 7, deserts 5; discs 3 4 4 4 4 4 4 4 4 3
   // p.8 The Forgotten Tribe: gold 3, hills/forests/pastures/fields 7, mountains 6, deserts 4; discs 1 4 4 4 3 3 3 3 3 1; 10 VP + 6 dev-card + 8 harbour tokens on the sea (5 x 2:1, 3 x 3:1), no harbours on the board
   tribe: { terr: { gold: 3, brick: 7, lumber: 7, wool: 7, grain: 7, ore: 6, desert: 4 }, discs: [1, 4, 4, 4, 3, 3, 3, 3, 3, 1], harbors: [0, 0] },
+  // p.12 New World: gold 4, hills/forests/pastures/fields/mountains 7, deserts 3; discs 2 3 4 5 5 5 5 4 4 2 (39); harbours are placed in turn (ports phase)
+  newWorld: { terr: { gold: 4, brick: 7, lumber: 7, wool: 7, grain: 7, ore: 7, desert: 3 }, discs: [2, 3, 4, 5, 5, 5, 5, 4, 4, 2], harbors: [0, 0] },
   desert: { terr: { gold: 3, brick: 7, lumber: 7, wool: 7, grain: 7, ore: 7, desert: 5 }, discs: [3, 4, 4, 4, 4, 4, 4, 4, 4, 3], harbors: [6, 5] },
 };
 const tally = <T extends string | number>(xs: T[]) => { const m = new Map<T, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return m; };
@@ -65,7 +67,8 @@ describe.each(Object.keys(TABLE) as ScenarioId[])('Seafarers 5-6 %s', (id) => {
       }
       expect(b.harbors.filter(h => h.type !== 'any').length).toBe(T.harbors[0]);
       expect(b.harbors.filter(h => h.type === 'any').length).toBe(T.harbors[1]);
-      if (id !== 'tribe') expect(b.harbors.filter(h => h.type === 'wool').length).toBe(2);
+      if (id !== 'tribe' && id !== 'newWorld') expect(b.harbors.filter(h => h.type === 'wool').length).toBe(2);
+      if (id === 'newWorld') { expect(b.hexes.length).toBe(63); expect(b.hexes.filter(h => h.terrain === 'sea').length).toBe(21); expect(s.phase).toBe('ports'); expect([...s.sf.portPool].sort()).toEqual(['any', 'any', 'any', 'any', 'any', 'brick', 'grain', 'lumber', 'ore', 'wool', 'wool']); }
       if (id === 'tribe') {
         const tk = Object.values(s.sf.tokens); expect(tk.filter(t => t.kind === 'vp').length).toBe(10); expect(tk.filter(t => t.kind === 'dev').length).toBe(6);
         const pt = tk.filter(t => t.kind === 'port').map(t => (t as { port: string }).port).sort(); expect(pt).toEqual(['any', 'any', 'any', 'brick', 'grain', 'lumber', 'ore', 'wool']);
@@ -84,7 +87,7 @@ describe.each(Object.keys(TABLE) as ScenarioId[])('Seafarers 5-6 %s', (id) => {
       expect(new Set(b.harbors.map(h => h.edge)).size).toBe(b.harbors.length);
       const hot = b.hexes.filter(h => h.number === 6 || h.number === 8);
       // the printed small islands are fixed by the booklet; the random main island must respect the variable-setup rule
-      const vars = hot.filter(h => h.region === 0);
+      const vars = hot.filter(h => h.region === 0 || id === 'newWorld');
       for (const x of vars) for (const y of vars) if (x.id < y.id) expect(x.vertices.some(v => y.vertices.includes(v)), `${id} seed ${seed}`).toBe(false);
       void hexNeighbors;
     }
@@ -111,6 +114,11 @@ describe.each(Object.keys(TABLE) as ScenarioId[])('Seafarers 5-6 %s', (id) => {
   it(`SF56-${id}-SAME-MAP the layout is identical for every seed, 5 and 6 players; same seed gives the same board`, () => {
     const shape = (s: GameState) => JSON.stringify(s.board.hexes.map(h => [h.q, h.r, h.region, h.terrain === 'sea' ? 's' : h.terrain === 'fog' ? 'f' : 'l']));
     const ref = shape(make(id, 1, 5));
+    if (id === 'newWorld') { // the island layout is random per seed but identical for 5 and 6 players
+      const shapes = new Set(SEEDS.map(seed => shape(make(id, seed, 5)))); expect(shapes.size).toBeGreaterThan(8);
+      for (const seed of SEEDS) { expect(shape(make(id, seed, 6))).toBe(shape(make(id, seed, 5))); expect(JSON.stringify(make(id, seed, 6).board)).toBe(JSON.stringify(make(id, seed, 6).board)); }
+      return;
+    }
     for (const seed of SEEDS) { expect(shape(make(id, seed, 5))).toBe(ref); expect(shape(make(id, seed, 6))).toBe(ref); expect(JSON.stringify(make(id, seed, 6).board)).toBe(JSON.stringify(make(id, seed, 6).board)); }
   });
 
@@ -223,4 +231,24 @@ describe('Seafarers 5-6 replays', () => {
       expect(JSON.stringify(back.players)).toBe(JSON.stringify(s.players));
     }
   }, 120000);
+});
+
+describe('Seafarers 5-6 New World', () => {
+  it('SF56-newWorld-ISLANDS 3-5 islands of >= 4 hexes that never touch each other; every land hex has a region', () => {
+    for (const seed of SEEDS) {
+      const b = make('newWorld', seed).board; const land = b.hexes.filter(h => isLandTerrain(h.terrain));
+      const regs = new Set(land.map(h => h.region)); expect(regs.size).toBeGreaterThanOrEqual(3); expect(regs.size).toBeLessThanOrEqual(5);
+      for (const r of regs) expect(land.filter(h => h.region === r).length).toBeGreaterThanOrEqual(4);
+      for (const h of land) for (const n of hexNeighbors(b, h.id)) { const o = b.hexes[n]; if (isLandTerrain(o.terrain)) expect(o.region).toBe(h.region); }
+    }
+  });
+  it('SF56-newWorld-PORTS the ports phase places 11 harbours in turn (6 x 2:1 incl. two wool, 5 x 3:1) before setup starts, 5 and 6 players', () => {
+    for (const n of [5, 6]) {
+      let s = newGame(3, NAMES.slice(0, n), { scenario: 'newWorld' }); let g = 0;
+      while (s.phase === 'ports' && g++ < 100) s = must(s, autoMove(s, () => 0.5)!);
+      expect(s.phase).toBe('setup'); expect(s.board.harbors.length).toBe(11);
+      expect(s.board.harbors.filter(h => h.type === 'wool').length).toBe(2); expect(s.board.harbors.filter(h => h.type === 'any').length).toBe(5);
+      const corners = s.board.harbors.flatMap(h => [s.board.edges[h.edge].a, s.board.edges[h.edge].b]); expect(new Set(corners).size).toBe(corners.length);
+    }
+  });
 });

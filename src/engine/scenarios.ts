@@ -206,6 +206,46 @@ export function newWorldMap(rng: { rng: number }): string[] {
   throw new Error('New World layout generation failed');
 }
 
+/**
+ * New World for 5-6 players (sf56-2025 p.12): 63-hex frame (rows 8-9-10-9?-...: 65 cells minus the two ends of the middle row), 42 land + 21 sea hexes
+ * on random islands. Islands grow one hex at a time and never touch each other (3-5 islands). Deterministic in the game's rng.
+ */
+const NW56_WIDTHS = [8, 9, 10, 11, 10, 9, 8], NW56_START = [2, 1, 1, 0, 1, 1, 2], NW56_LAND = 42;
+export const NW56_CELLS: [number, number][] = [];
+NW56_WIDTHS.forEach((w, r) => { for (let k = 0; k < w; k++) { const c = NW56_START[r] + k; if (r === 3 && (k === 0 || k === w - 1)) continue; NW56_CELLS.push([r, c]); } });
+const oddrNb = (r: number, c: number): [number, number][] => (r & 1)
+  ? [[r, c + 1], [r - 1, c + 1], [r - 1, c], [r, c - 1], [r + 1, c], [r + 1, c + 1]] : [[r, c + 1], [r - 1, c], [r - 1, c - 1], [r, c - 1], [r + 1, c - 1], [r + 1, c]];
+export function newWorldMap56(rng: { rng: number }): string[] {
+  const key = (r: number, c: number) => `${r},${c}`;
+  const idx = new Map(NW56_CELLS.map(([r, c], i) => [key(r, c), i] as const));
+  const nb = NW56_CELLS.map(([r, c]) => oddrNb(r, c).map(([a, b]) => idx.get(key(a, b))).filter((x): x is number => x !== undefined));
+  const all = NW56_CELLS.map((_, i) => i);
+  for (let attempt = 0; attempt < 4000; attempt++) {
+    const k = 3 + Math.floor(nextRandom(rng) * 3);
+    const order = shuffle(rng, all);
+    const reg: number[] = Array(all.length).fill(-1); const seeds: number[] = [];
+    for (const c of order) { if (seeds.length >= k) break; if (seeds.every(s => !nb[s].includes(c))) seeds.push(c); }
+    if (seeds.length < k) continue;
+    seeds.forEach((c, i) => (reg[c] = i));
+    const size = Array(k).fill(1); let land = k;
+    const frontier = (i: number) => order.filter(c => reg[c] < 0 && nb[c].some(x => reg[x] === i) && nb[c].every(x => reg[x] < 0 || reg[x] === i));
+    for (let guard = 0; guard < 600 && land < NW56_LAND; guard++) {
+      const grow = seeds.map((_, i) => i).filter(i => size[i] < 16 && frontier(i).length);
+      if (!grow.length) break;
+      const i = grow[Math.floor(nextRandom(rng) * grow.length)]; const f = frontier(i);
+      const c = f[Math.floor(nextRandom(rng) * f.length)];
+      reg[c] = i; size[i]++; land++;
+    }
+    if (land < NW56_LAND || size.some(s => s < 4)) continue;
+    return Array.from({ length: 7 }, (_, r) => {
+      const toks: string[] = [];
+      for (let c = 0; c <= 10; c++) { const i = idx.get(key(r, c)); toks.push(i === undefined ? '.' : reg[i] < 0 ? '~' : String(reg[i])); }
+      return toks.join(' ');
+    });
+  }
+  throw new Error('New World (5-6) layout generation failed');
+}
+
 // ---------- map parsing ----------
 export interface Cell { q: number; r: number; ch: string }
 export function parseMap(rows: string[]): Cell[] {
@@ -246,7 +286,7 @@ const FIXED_RE = /^=([BLWGOAD])(\d*)(?::(\d+))?$/;
 
 export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Built {
   // New World: the island layout itself is random (decided by the seed); ports are placed in turn during play.
-  const map = def.id === 'newWorld' ? newWorldMap(rng) : def.map;
+  const map = def.id === 'newWorld' ? (def.p56 ? newWorldMap56(rng) : newWorldMap(rng)) : def.map;
   const cells = parseMap(map);
   const { hexes, vertices, edges } = geometry(cells.map(c => [c.q, c.r] as [number, number]));
   const fixedNum: Hex[] = [], fixedDesert: Hex[] = [], free: Hex[] = [], numberless = new Set<number>(), villages: Hex[] = [], fog: Hex[] = [];

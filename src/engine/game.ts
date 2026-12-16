@@ -8,7 +8,7 @@ import { ckEventDraws, ckInitDecks, ckPlayProgress, ckRespond, ckSettle } from '
 import { generateBoard } from './board';
 import { advanceSbp, generateBoard56, isP56, pairedP2, P56_BANK, P56_COMMODITIES, P56_DEV, SBP_ACTIONS, startSbp, usesPaired, usesSbp } from './p56';
 import { SCENARIOS, buildScenarioBoard, mapEdge } from './scenarios';
-import { hasScenario56, scenarioDef } from './scenarios56';
+import { hasScenario56, scenarioDef, NEW_WORLD_56_PORTS } from './scenarios56';
 import { randInt, shuffle } from './rng';
 import { edgeCoastal, edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
 import { initCloth, clothAfterBuild, clothProduce, clothShipClosed, clothEndTurn, clothVP, clothPirateAllowed } from './sf/cloth';
@@ -105,7 +105,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     s.sf.pirate = s.sf.pirateInPlay ? pirate : null;
     if (fogHexes.length) s.sf.fog = { hexes: fogHexes, numbers: fogNumbers };
     if (sc === 'newWorld') { // ports are drawn face down and placed in turn before setup (CN3083 p.20)
-      s.sf.portPool = shuffle(s, NEW_WORLD_PORTS.slice()); s.sf.portTurn = 0; s.phase = 'ports';
+      s.sf.portPool = shuffle(s, (names.length > 4 ? NEW_WORLD_56_PORTS : NEW_WORLD_PORTS).slice()); s.sf.portTurn = 0; s.phase = 'ports';
     }
   }
   if (sc === 'pirates' || sc === 'wonders') { s.sf.longestRouteInPlay = sc === 'wonders'; s.sf.largestArmyInPlay = sc === 'wonders'; }
