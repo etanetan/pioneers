@@ -5,6 +5,7 @@ import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRAC
 import { ckAction, ckAqueductOwed } from './ckactions';
 import { ckEventDraws, ckInitDecks, ckPlayProgress, ckRespond, ckSettle } from './ckprogress';
 import { generateBoard } from './board';
+import { advanceSbp, generateBoard56, isP56, P56_BANK, P56_COMMODITIES, P56_DEV, SBP_ACTIONS, startSbp } from './p56';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
 import { randInt, shuffle } from './rng';
 import { edgeCoastal, edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
@@ -12,7 +13,7 @@ import { initCloth, clothAfterBuild, clothProduce, clothShipClosed, clothEndTurn
 import { initPirates, piratesAfterRoll, piratesShipAllowed, piratesPlayKnight, piratesEndOfAction, piratesWinOk, piratesBlockedVertex, piratesRobber } from './sf/pirates';
 import { initWonders, claimWonder, buildWonderLevel, wondersWin } from './sf/wonders';
 
-export const COLORS = ['#e0403a', '#2f8fe6', '#f59e1b', '#3aa85c'];
+export const COLORS = ['#e0403a', '#2f8fe6', '#f59e1b', '#3aa85c', '#8e5bd4', '#14b8c4'];
 export const COSTS = {
   road: { brick: 1, lumber: 1 } as Partial<Hand>,
   ship: { lumber: 1, wool: 1 } as Partial<Hand>,
@@ -68,8 +69,9 @@ export const robberProtected = (s: Pick<GameState, 'players'> & Pick<GameState, 
 export const discardLimit = (s: Pick<GameState, 'players'>): number => (isTwoPlayer(s) ? 9 : 7);
 
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
-  if (names.length < 2 || names.length > 4) throw new Error('2-4 players');
+  if (names.length < 2 || names.length > 6) throw new Error('2-6 players');
   const sc = opts.scenario ?? 'base';
+  if (names.length > 4 && sc !== 'base') throw new Error('5-6 players: base game and Cities & Knights only');
   if (names.length === 2 && (sc !== 'base' || opts.ck)) throw new Error('2-player is base game only');
   const ck = !!opts.ck;
   if (ck && sc !== 'base' && !CK_SF_SCENARIOS.includes(sc)) throw new Error('Cities & Knights supports the base board and the Seafarers scenarios Heading for New Shores, Through the Desert and The Four Islands');
@@ -83,7 +85,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   };
   let fogHexes: { terrain: any }[] = [], fogNumbers: number[] = [], pirate: number | null = null, b0 = { robber: null as number | null };
   if (sc === 'base') {
-    s.board = generateBoard(s);
+    s.board = names.length > 4 ? generateBoard56(s) : generateBoard(s);
     s.robber = s.board.hexes.find(h => h.terrain === 'desert')!.id;
   } else {
     const def = SCENARIOS[sc];
@@ -107,6 +109,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   if (ck) {
     // CN3087 p.4-5, p.8: robber starts next to the barbarian track (inactive); 13 VP; no development cards, no Largest Army.
     s.ck = initCk(names.length);
+    if (names.length > 4) s.ck.supply = { paper: P56_COMMODITIES, cloth: P56_COMMODITIES, coin: P56_COMMODITIES };
     s.robber = -1;
     s.vpTarget = opts.vpTarget ?? ckVpTarget(sc); // combo: scenario target + 2 (docs/rules/ck.md §11)
     s.sf.largestArmyInPlay = false;
@@ -122,6 +125,11 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     ...Array(14).fill('knight'), ...Array(5).fill('victoryPoint'),
     ...Array(2).fill('roadBuilding'), ...Array(2).fill('yearOfPlenty'), ...Array(2).fill('monopoly'),
   ];
+  if (names.length > 4) { // 5-6 player extension: 24 of each resource, 34 development cards
+    for (const r of RESOURCES) s.bank[r] = P56_BANK;
+    deck.length = 0;
+    for (const [k, n] of Object.entries(P56_DEV)) deck.push(...Array(n).fill(k as DevType));
+  }
   s.devDeck = ck ? [] : shuffle(s, deck);
   if (opts.rollForFirst) rollForFirst(s);
   s.log.push(ck ? 'Cities & Knights. Setup round 1: place a settlement and a road; round 2: place a city and a road.'
@@ -708,6 +716,8 @@ function step(s: GameState, a: Action): string | null {
     return null;
   }
 
+  if (s.phase === 'sbp') return sbpStep(s, a);
+
   switch (a.type) {
     case 'placePort': { // New World: draw the next face-down port tile and place it on a legal coastal edge
       if (s.phase !== 'ports') return 'Not placing ports';
@@ -1086,14 +1096,28 @@ function step(s: GameState, a: Action): string | null {
       if (s.scenario === 'pirates') { piratesEndOfAction(s, s.current); checkWin(s); if ((s.phase as string) === 'over') return null; }
       for (const k of Object.keys(me.newDev) as DevType[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; }
       if (s.scenario === 'cloth') { clothEndTurn(s); if ((s.phase as string) === 'over') return null; }
+      const ender = s.current;
       s.current = (s.current + 1) % s.players.length;
       s.turn++; s.phase = 'roll'; s.dice = null; s.devPlayedThisTurn = false;
       s.sf.shipsNew = []; s.sf.shipMoved = false;
+      if (isP56(s)) { startSbp(s, ender); return null; } // 5-6 players: Special Building Phase before the next turn
       checkWin(s); // CN3081 p.10: VPs gained on others' turns (e.g. Longest Route) win once it is your turn
       return null;
     }
   }
   return 'Unknown action';
+}
+
+/** 5-6 players, Special Building Phase: the player whose SBP turn it is may only build, buy a development card or skip (`endTurn`). */
+function sbpStep(s: GameState, a: Action): string | null {
+  if (!SBP_ACTIONS.has(a.type)) return 'Not allowed during the Special Building Phase';
+  if (a.type === 'endTurn') { advanceSbp(s); checkWin(s); return null; }
+  s.phase = 'main'; // reuse the normal build validation / effects (current = the SBP builder)
+  const err = step(s, a);
+  if (err) { s.phase = 'sbp'; return err; }
+  if (s.phase === 'main') s.phase = 'sbp';
+  else if (s.phase === 'gold' && s.sf.afterGold === 'main') s.sf.afterGold = 'sbp';
+  return null;
 }
 
 /** Cities & Knights Roll Dice phase (CN3087 p.6): roll 2 production dice + event die, resolve the event die

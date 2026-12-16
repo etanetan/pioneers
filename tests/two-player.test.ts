@@ -98,7 +98,7 @@ describe('2P setup', () => {
   it('2P-SETUP-03 2-player + Seafarers scenario is rejected; 1 or 5 players rejected', () => {
     expect(() => newGame(1, ['A', 'B'], { scenario: 'newShores' })).toThrow();
     expect(() => newGame(1, ['A'])).toThrow();
-    expect(() => newGame(1, ['A', 'B', 'C', 'D', 'E'])).toThrow();
+    expect(() => newGame(1, ['A', 'B', 'C', 'D', 'E', 'F', 'G'])).toThrow();
   });
 });
 

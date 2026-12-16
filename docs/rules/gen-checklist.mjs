@@ -306,6 +306,22 @@ md += '\n## 2-player variant (base game only; colonist.io ranked 1v1 + docs/rule
   }
 }
 
+// --- 5-6 player extension (docs/rules/p56.md): tests/p56.test.ts, IDs P56-* ---
+md += '\n## 5-6 player extension (base game + Cities & Knights; docs/rules/p56.md — official extension PDF not in repo, see flags)\n\n' + HEAD + '\n';
+{
+  const seen56 = new Map();
+  for (const t of tests.filter(t => t.file.endsWith('p56.test.ts') && /^P56-[A-Z0-9-]+ /.test(t.title))) {
+    const id = t.title.split(' ')[0];
+    if (!seen56.has(id)) seen56.set(id, []);
+    seen56.get(id).push(t);
+  }
+  for (const [id, ts] of seen56) {
+    const rule = ts.length === 1 ? ts[0].title.slice(id.length + 1) : ts.map(x => x.title.slice(id.length + 1)).join(' ; ');
+    const all = ts.every(x => x.status === 'passed');
+    md += row(id, rule, 'docs/rules/p56.md', all ? ts[0] : { ...ts[0], status: 'failed' }) + '\n';
+  }
+}
+
 writeFileSync(new URL('./CHECKLIST.md', import.meta.url), md);
 const base = md.split('## Seafarers')[0];
 const done = (base.match(/\| \[x\] \|/g) || []).length, open = (base.match(/\| \[ \] \|/g) || []).length;

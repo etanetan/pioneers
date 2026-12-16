@@ -16,6 +16,7 @@ export default function Home() {
   const ckOk = ckAllowed(scenario, maxPlayers);
   const choosePlayers = (n: number) => {
     setMax(n); setBots(b => Math.min(b, n - 1));
+    if (n >= 5) setScenario('base');
     if (n === 2) { setScenario('base'); setCk(false); if (![10, 12, 15].includes(vp)) setVp(15); else if (maxPlayers !== 2 && vp === 10) setVp(15); }
     else if (vp === 15) setVp(10);
   };
@@ -39,9 +40,10 @@ export default function Home() {
           <div className="panel">
             <h2>New game</h2>
             <div className="sl">Game</div>
-            <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} />
+            <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2 || maxPlayers >= 5} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
-            <label>Players <span className="seg">{[2, 3, 4].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
+            <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
+            {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger 30-hex board; after every turn each other player gets a Special Building Phase (build only, no trading). Base game or Cities & Knights.</p>}
             {maxPlayers === 2 && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
             {ck && ckOk
               ? <label>Victory points <b data-testid="scenario-vp">{ckVpTarget(scenario)} (Cities &amp; Knights{scenario === 'base' ? '' : `, scenario +2`})</b></label>
@@ -49,7 +51,7 @@ export default function Home() {
                 ? <label>Victory points <span className="seg">{vpOpts.map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
                 : <label>Victory points <b data-testid="scenario-vp">{scenarioVp(scenario)} (set by scenario)</b></label>}
             <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} className={timer === n ? 'tab on' : 'tab'} onClick={() => setTimer(n as number)}>{l}</button>)}</span></label>
-            <label>Bots <span className="seg">{[0, 1, 2, 3].map(n => <button key={n} data-testid={`bots-${n}`} disabled={n > maxPlayers - 1} className={bots === n ? 'tab on' : 'tab'} onClick={() => setBots(n)}>{n}</button>)}</span></label>
+            <label>Bots <span className="seg">{[0, 1, 2, 3, 4, 5].map(n => <button key={n} data-testid={`bots-${n}`} disabled={n > maxPlayers - 1} className={bots === n ? 'tab on' : 'tab'} onClick={() => setBots(n)}>{n}</button>)}</span></label>
             {bots > 0 && <label>Bot level <span className="seg">{['random', 'greedy', 'smart'].map(l => <button key={l} className={botLevel === l ? 'tab on' : 'tab'} onClick={() => setBotLevel(l)}>{l}</button>)}</span></label>}
             <label className="chk"><input type="checkbox" checked={pub} onChange={e => setPub(e.target.checked)} /> Public (listed in lobby)</label>
             <button className="cta" data-testid="create-game" onClick={create}>Create game</button>

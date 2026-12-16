@@ -19,7 +19,7 @@ export default function ScenarioPicker({ value, onChange, disabled }: { value: S
           <button key={id} type="button" role="radio" aria-checked={on} disabled={disabled} data-testid={`scenario-${id}`}
             className={'scard' + (on ? ' on' : '')} onClick={() => onChange(id)}>
             <span className="sh"><span className="si">{ICON[id]}</span><b>{id === 'base' ? 'Base game' : def!.name}</b><span className="svp">{id === 'base' ? 'VP 8–12' : `${def!.vp} VP`}</span></span>
-            <span className="sb">{id === 'base' ? 'Classic Catan: one island, 19 hexes, roads and settlements.' : def!.blurb}</span>
+            <span className="sb">{id === 'base' ? 'Classic Catan: one island, 19 hexes (30 with 5–6 players), roads and settlements.' : def!.blurb}</span>
             {on && def && <ul className="sr">{def.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>}
           </button>
         );
@@ -37,7 +37,7 @@ export function CkOption({ value, onChange, disabled, why, host = true, scenario
         <input type="checkbox" data-testid="ck-toggle" checked={value} disabled={disabled || !host} onChange={e => onChange(e.target.checked)} />
         <span className="sh"><span className="si">🏰</span><b>Cities &amp; Knights</b><span className="svp">{ckVpTarget(scenario)} VP</span></span>
       </label>
-      <span className="sb" data-testid="ck-note">{disabled && why ? why : scenario === 'base' ? 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 3–4 players, 13 VP.' : `Cities & Knights on ${SCENARIOS[scenario as Exclude<ScenarioId, 'base'>].name}: ships follow the road rules, knights may sail along your routes, the pirate arrives after the first barbarian attack. 3–4 players, ${ckVpTarget(scenario)} VP (scenario + 2).`}</span>
+      <span className="sb" data-testid="ck-note">{disabled && why ? why : scenario === 'base' ? 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 3–6 players, 13 VP.' : `Cities & Knights on ${SCENARIOS[scenario as Exclude<ScenarioId, 'base'>].name}: ships follow the road rules, knights may sail along your routes, the pirate arrives after the first barbarian attack. 3–4 players, ${ckVpTarget(scenario)} VP (scenario + 2).`}</span>
       {value && <ul className="sr" data-testid="ck-rules">
         <li>Cities pay a resource + a commodity (paper / cloth / coin) from forest, pasture and mountains.</li>
         <li>The event die moves the barbarian ship; when it lands, knights defend or cities fall.</li>

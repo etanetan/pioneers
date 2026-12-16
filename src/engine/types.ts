@@ -121,7 +121,7 @@ export interface CkState {
 export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; auto?: boolean; give?: Partial<Cards>; get?: Partial<Cards> }
 /** give/get are from the proposer's perspective (proposer gives `give`, receives `get`). */
 export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Cards>; get: Partial<Cards>; responses: Record<number, TradeResponse> }
-export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'displace' | 'respond' | 'over';
+export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'displace' | 'respond' | 'sbp' | 'over';
 
 /** Forgotten Tribe: token lying on an edge, taken by the first ship/road placed there. */
 export type EdgeToken = { kind: 'vp' } | { kind: 'dev'; card: DevType } | { kind: 'port'; port: Harbor['type'] };
@@ -232,6 +232,8 @@ export interface GameState {
   sf: SfState;
   /** Cities & Knights state; null for base game and Seafarers-only games. */
   ck: CkState | null;
+  /** 5-6 players: Special Building Phase in progress (phase 'sbp'). `turn` = whose turn just ended; `order` = players still to build, first = `current`. */
+  sbp?: { turn: number; order: number[] } | null;
 }
 
 export type Action =

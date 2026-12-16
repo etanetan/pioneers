@@ -12,6 +12,7 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
   const vpOpts = room.settings.maxPlayers === 2 ? [10, 12, 15] : [8, 10, 12];
   const choosePlayers = (n: number) => {
     const patch: Record<string, unknown> = { maxPlayers: n, bots: Math.min(room.settings.bots, n - 1) };
+    if (n >= 5) patch.scenario = 'base';
     if (n === 2) {
       patch.scenario = 'base'; patch.ck = false;
       if (![10, 12, 15].includes(room.settings.vpTarget)) patch.vpTarget = 15;
@@ -19,7 +20,7 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
     } else if (room.settings.vpTarget === 15) patch.vpTarget = 10;
     set(patch);
   };
-  const minNeeded = room.settings.maxPlayers === 2 ? 2 : 3;
+  const minNeeded = room.settings.maxPlayers === 2 ? 2 : room.settings.maxPlayers >= 5 ? 5 : 3;
   const totalSeats = room.seats.length + room.settings.bots;
   return (
     <div className="home">
@@ -36,16 +37,17 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
               {i === room.hostSeat && <span className="badge">host</span>}{s.isGuest && <span className="badge">guest</span>}
               <span className={s.online ? 'on-dot' : 'off-dot'} /></div>
           ))}
-          {Array.from({ length: room.settings.bots }).map((_, i) => <div key={'b' + i} className="seat" data-testid="bot-seat"><span className="dot" style={{ background: '#888' }} /> <b>{['Ada', 'Bram', 'Cleo'][i]} (bot)</b><span className="badge">{room.settings.botLevel}</span><span className="on-dot" /></div>)}
+          {Array.from({ length: room.settings.bots }).map((_, i) => <div key={'b' + i} className="seat" data-testid="bot-seat"><span className="dot" style={{ background: '#888' }} /> <b>{['Ada', 'Bram', 'Cleo', 'Dax', 'Edda'][i]} (bot)</b><span className="badge">{room.settings.botLevel}</span><span className="on-dot" /></div>)}
           {Array.from({ length: Math.max(0, room.settings.maxPlayers - room.settings.bots - room.seats.length) }).map((_, i) => <div key={i} className="seat empty">Waiting for player…</div>)}
         </div>
         <div className="panel">
           <h2>Settings</h2>
           <div className="sl">Game</div>
-          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
+          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2 || room.settings.maxPlayers >= 5} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
           <CkOption host={host} scenario={room.settings.scenario ?? 'base'} value={!!room.settings.ck} onChange={v => set({ ck: v })} disabled={!ckAllowed(room.settings.scenario ?? 'base', room.settings.maxPlayers)}
             why={room.settings.maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
-          <label>Players <span className="seg">{[2, 3, 4].map(n => <button key={n} data-testid={`lobby-players-${n}`} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
+          <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`lobby-players-${n}`} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
+          {room.settings.maxPlayers >= 5 && <p className="hint" data-testid="lobby-p56-note">5-6 player extension: 30-hex board, Special Building Phase after each turn (build only, no trading), 5+ players needed to start.</p>}
           {room.settings.maxPlayers === 2 && <p className="hint" data-testid="lobby-two-player-note">2-player variant: base board, Friendly Robber, 9-card hand limit, 15 VP to win by default.</p>}
           {room.settings.ck
             ? <label>Victory points <b data-testid="lobby-ck-vp">{ckVpTarget(room.settings.scenario ?? 'base')} (Cities &amp; Knights{(room.settings.scenario ?? 'base') === 'base' ? '' : ', scenario +2'})</b></label>
@@ -53,11 +55,11 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
             ? <label>Victory points <span className="seg">{vpOpts.map(n => <button key={n} disabled={!host} className={room.settings.vpTarget === n ? 'tab on' : 'tab'} onClick={() => set({ vpTarget: n })}>{n}</button>)}</span></label>
             : <label>Victory points <b>{scenarioVp(room.settings.scenario)} (set by scenario)</b></label>}
           <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} disabled={!host} className={room.settings.turnTimer === n ? 'tab on' : 'tab'} onClick={() => set({ turnTimer: n })}>{l}</button>)}</span></label>
-          <label>Bots <span className="seg">{[0, 1, 2, 3].map(n => <button key={n} data-testid={`lobby-bots-${n}`} disabled={!host || n > room.settings.maxPlayers - room.seats.length} className={room.settings.bots === n ? 'tab on' : 'tab'} onClick={() => set({ bots: n })}>{n}</button>)}</span></label>
+          <label>Bots <span className="seg">{[0, 1, 2, 3, 4, 5].map(n => <button key={n} data-testid={`lobby-bots-${n}`} disabled={!host || n > room.settings.maxPlayers - room.seats.length} className={room.settings.bots === n ? 'tab on' : 'tab'} onClick={() => set({ bots: n })}>{n}</button>)}</span></label>
           {room.settings.bots > 0 && <label>Bot level <span className="seg">{['random', 'greedy', 'smart'].map(l => <button key={l} disabled={!host} className={room.settings.botLevel === l ? 'tab on' : 'tab'} onClick={() => set({ botLevel: l })}>{l}</button>)}</span></label>}
           <label className="chk"><input type="checkbox" disabled={!host} checked={room.settings.isPublic} onChange={e => set({ isPublic: e.target.checked })} /> Public</label>
           {host
-            ? <button className="cta" data-testid="start-game" disabled={totalSeats < minNeeded} onClick={() => send({ t: 'start' })}>{totalSeats < minNeeded ? (room.settings.maxPlayers === 2 ? 'Need 2 players (add a bot)' : 'Need 3+ players (add bots)') : 'Start game'}</button>
+            ? <button className="cta" data-testid="start-game" disabled={totalSeats < minNeeded} onClick={() => send({ t: 'start' })}>{totalSeats < minNeeded ? (room.settings.maxPlayers === 2 ? 'Need 2 players (add a bot)' : `Need ${minNeeded}+ players (add bots)`) : 'Start game'}</button>
             : <p className="hint">Waiting for the host to start…</p>}
           <button className="link" onClick={() => { send({ t: 'leave' }); location.href = '/'; }}>Leave</button>
           {error && <div className="err">{error}</div>}

@@ -1,6 +1,7 @@
 import { Action, GameState, Hand, RESOURCES, Resource } from '../engine/types';
 import { COSTS, count, legalRoad, legalSettlement, longestRoadLength, publicVP, roadCount, robberProtected, totalVP, tradeRatio } from '../engine/game';
 import { autoMove } from '../engine/auto';
+import { SBP_ACTIONS } from '../engine/p56';
 import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
 import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total, vertexPips } from './common';
@@ -343,6 +344,12 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
         }
         if (level === 'random') { const nonRoll = legal.filter(a => a.type !== 'roll'); if (nonRoll.length && rnd() < 0.15) return nonRoll[Math.floor(rnd() * nonRoll.length)]; }
         return { type: 'roll' };
+      }
+      case 'sbp': { // Special Building Phase: reuse the main-phase strategy on the build-only legal set; anything else = skip
+        const ms: GameState = { ...s, phase: 'main', devPlayedThisTurn: true };
+        const pre = s.ck && level !== 'random' ? ckPreMain(ms, p, level, legal, rnd) : null;
+        const a = pre ?? (level === 'smart' ? smartMain(ms, p, legal, rnd) : level === 'greedy' ? greedyMain(ms, p, legal, rnd) : randomMain(legal, rnd));
+        return SBP_ACTIONS.has(a.type) ? a : { type: 'endTurn' };
       }
       case 'main': {
         if (s.ck && level !== 'random') { const a = ckPreMain(s, p, level, legal, rnd); if (a) return a; }
