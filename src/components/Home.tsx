@@ -3,18 +3,20 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, useMe } from '@/lib/api';
 import AuthForm from './Auth';
+import ScenarioPicker, { scenarioVp } from './ScenarioPicker';
+import type { ScenarioId } from '@/engine';
 
 export default function Home() {
   const { me, loaded, refresh } = useMe();
   const router = useRouter();
-  const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(0); const [botLevel, setBotLevel] = useState('smart');
+  const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(0); const [botLevel, setBotLevel] = useState('smart'); const [scenario, setScenario] = useState<ScenarioId>('base');
   const [mine, setMine] = useState<any[]>([]); const [pubs, setPubs] = useState<any[]>([]); const [code, setCode] = useState('');
   useEffect(() => {
     const load = async () => { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
     load(); const t = setInterval(load, 4000); return () => clearInterval(t);
   }, [me]);
   const create = async () => {
-    const r = await api('/api/rooms', { maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub, bots: Math.min(bots, maxPlayers - 1), botLevel });
+    const r = await api('/api/rooms', { scenario, maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub, bots: Math.min(bots, maxPlayers - 1), botLevel });
     if (r.code) router.push(`/room/${r.code}`);
   };
   return (
@@ -27,11 +29,12 @@ export default function Home() {
         <div className="homegrid">
           <div className="panel">
             <h2>New game</h2>
-            <label>Ruleset
-              <select disabled value="base"><option value="base">Base game</option><option>Seafarers (soon)</option><option>Cities &amp; Knights (soon)</option></select>
-            </label>
+            <div className="sl">Game</div>
+            <ScenarioPicker value={scenario} onChange={setScenario} />
             <label>Players <span className="seg">{[3, 4].map(n => <button key={n} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => setMax(n)}>{n}</button>)}</span></label>
-            <label>Victory points <span className="seg">{[8, 10, 12].map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
+            {scenario === 'base'
+              ? <label>Victory points <span className="seg">{[8, 10, 12].map(n => <button key={n} className={vp === n ? 'tab on' : 'tab'} onClick={() => setVp(n)}>{n}</button>)}</span></label>
+              : <label>Victory points <b data-testid="scenario-vp">{scenarioVp(scenario)} (set by scenario)</b></label>}
             <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} className={timer === n ? 'tab on' : 'tab'} onClick={() => setTimer(n as number)}>{l}</button>)}</span></label>
             <label>Bots <span className="seg">{[0, 1, 2, 3].map(n => <button key={n} data-testid={`bots-${n}`} disabled={n > maxPlayers - 1} className={bots === n ? 'tab on' : 'tab'} onClick={() => setBots(n)}>{n}</button>)}</span></label>
             {bots > 0 && <label>Bot level <span className="seg">{['random', 'greedy', 'smart'].map(l => <button key={l} className={botLevel === l ? 'tab on' : 'tab'} onClick={() => setBotLevel(l)}>{l}</button>)}</span></label>}
@@ -47,7 +50,7 @@ export default function Home() {
             {mine.map(g => <a key={g.code} className="row-link" href={`/room/${g.code}`}><b>{g.code}</b> {g.status} · {g.players.join(', ')}</a>)}
             <h3>Public games</h3>
             {pubs.length === 0 && <p className="hint">No open public games.</p>}
-            {pubs.map(g => <a key={g.code} className="row-link" href={`/join/${g.code}`}><b>{g.host}</b> {g.players}/{g.maxPlayers} · {g.vpTarget} VP</a>)}
+            {pubs.map(g => <a key={g.code} className="row-link" href={`/join/${g.code}`}><b>{g.host}</b> {g.players}/{g.maxPlayers} · {g.scenarioName ?? 'Base game'} · {g.vpTarget} VP</a>)}
             <button className="link" onClick={async () => { await api('/api/logout', {}); refresh(); }}>Sign out</button>
           </div>
         </div>

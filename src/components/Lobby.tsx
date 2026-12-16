@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type { RoomView } from '@/lib/api';
+import ScenarioPicker, { scenarioVp } from './ScenarioPicker';
 
 export default function Lobby({ room, send, error }: { room: RoomView; send: (m: object) => void; error: string }) {
   const host = room.mySeat === room.hostSeat;
@@ -27,8 +28,12 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
         </div>
         <div className="panel">
           <h2>Settings</h2>
+          <div className="sl">Game</div>
+          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host} onChange={s => set({ scenario: s })} />
           <label>Players <span className="seg">{[3, 4].map(n => <button key={n} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => set({ maxPlayers: n })}>{n}</button>)}</span></label>
-          <label>Victory points <span className="seg">{[8, 10, 12].map(n => <button key={n} disabled={!host} className={room.settings.vpTarget === n ? 'tab on' : 'tab'} onClick={() => set({ vpTarget: n })}>{n}</button>)}</span></label>
+          {(room.settings.scenario ?? 'base') === 'base'
+            ? <label>Victory points <span className="seg">{[8, 10, 12].map(n => <button key={n} disabled={!host} className={room.settings.vpTarget === n ? 'tab on' : 'tab'} onClick={() => set({ vpTarget: n })}>{n}</button>)}</span></label>
+            : <label>Victory points <b>{scenarioVp(room.settings.scenario)} (set by scenario)</b></label>}
           <label>Turn timer <span className="seg">{[[0, 'Off'], [60, '60s'], [120, '2m']].map(([n, l]) => <button key={n} disabled={!host} className={room.settings.turnTimer === n ? 'tab on' : 'tab'} onClick={() => set({ turnTimer: n })}>{l}</button>)}</span></label>
           <label>Bots <span className="seg">{[0, 1, 2, 3].map(n => <button key={n} data-testid={`lobby-bots-${n}`} disabled={!host || n > room.settings.maxPlayers - room.seats.length} className={room.settings.bots === n ? 'tab on' : 'tab'} onClick={() => set({ bots: n })}>{n}</button>)}</span></label>
           {room.settings.bots > 0 && <label>Bot level <span className="seg">{['random', 'greedy', 'smart'].map(l => <button key={l} disabled={!host} className={room.settings.botLevel === l ? 'tab on' : 'tab'} onClick={() => set({ botLevel: l })}>{l}</button>)}</span></label>}

@@ -73,6 +73,8 @@ export interface SfState {
     beachheads: { vertex: number; player: number }[];
     warships: number[];         // edge ids of ships that are warships
     lastDice: [number, number] | null;
+    /** result of the most recent fortress attack (end of Action phase) */
+    lastAttack: { player: number; die: number; warships: number; result: 'win' | 'lose2' | 'lose1' } | null;
   };
   /** Wonders of Catan */
   wonders: null | {

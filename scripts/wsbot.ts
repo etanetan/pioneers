@@ -1,7 +1,7 @@
 // Headless websocket client for QA: joins a room with a session token and plays simply (build when possible, else end turn).
 // usage: tsx scripts/wsbot.ts <ROOM> <sessionToken> [wsUrl]
 import WebSocket from 'ws';
-import { COSTS, RESOURCES, legalRoad, legalSettlement, tradeRatio } from '../src/engine';
+import { COSTS, RESOURCES, goldDue, legalRoad, legalSetupRoad, legalSetupSettlement, legalSettlement, robberHexes, setupPlayer, tradeRatio } from '../src/engine';
 
 import type { Action, ClientState } from '../src/engine';
 const [code, token, url = 'ws://127.0.0.1:4000'] = process.argv.slice(2);
@@ -13,9 +13,10 @@ let failed = new Set<string>(); let failTurn = -1; let lastType = '';
 function decide(s: ClientState, me: number): Action | null {
   if (s.turn !== failTurn) { failed = new Set(); failTurn = s.turn; }
   const hand = s.players[me].hand!;
-  const setupP = s.setup.index < s.players.length ? s.setup.index : 2 * s.players.length - 1 - s.setup.index;
-  const actor = (s.phase === 'discard') ? me : s.phase === 'setup' ? setupP : s.current;
+  const setupP = setupPlayer(s as any);
+  const actor = (s.phase === 'discard' || s.phase === 'gold') ? me : s.phase === 'setup' ? setupP : s.current;
   if (s.phase === 'discard' && !s.discards[me]) return null;
+  if (s.phase === 'gold' && !(s.sf.gold[me] > 0 && goldDue(s as any, me) > 0)) return null;
   if (actor !== me) { return s.trade && s.trade.to.includes(me) && !s.trade.responses[me] ? { type: 'respondTrade', player: me, response: 'reject' } : null; }
   if (s.phase === 'main') {
     const v = s.board.vertices.find(v => s.buildings[v.id]?.owner === me && s.buildings[v.id]!.kind === 'settlement');
@@ -34,8 +35,15 @@ function decide(s: ClientState, me: number): Action | null {
   const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
   switch (s.phase) {
     case 'setup': {
-      if (s.setup.step === 'settlement') return { type: 'placeSettlement', vertex: pick(s.board.vertices.filter(v => legalSettlement(s, me, v.id, false))).id };
-      return { type: 'placeRoad', edge: pick(s.board.vertices[s.setup.lastVertex!].edges.filter(e => s.roads[e] === null)) };
+      if (s.setup.step === 'settlement') return { type: 'placeSettlement', vertex: pick(s.board.vertices.filter(v => legalSetupSettlement(s as any, me, v.id))).id };
+      const lv = s.setup.lastVertex!;
+      const roads = s.board.vertices[lv].edges.filter(e => legalSetupRoad(s as any, e));
+      return roads.length ? { type: 'placeRoad', edge: pick(roads) } : { type: 'placeShip', edge: pick(s.board.vertices[lv].edges.filter(e => s.sf.ships[e] === null && s.roads[e] === null)) };
+    }
+    case 'gold': {
+      const n = goldDue(s as any, me); const cards: Record<string, number> = {}; const left = { ...s.bank } as Record<string, number>;
+      for (let i = 0; i < n; i++) { const r = pick(RESOURCES.filter(r => left[r] > 0)); left[r]--; cards[r] = (cards[r] ?? 0) + 1; }
+      return { type: 'chooseGold', player: me, cards };
     }
     case 'roll': return { type: 'roll' };
     case 'discard': {
@@ -44,7 +52,8 @@ function decide(s: ClientState, me: number): Action | null {
       return { type: 'discard', player: me, cards };
     }
     case 'robber': {
-      const hex = pick(s.board.hexes.filter(h => h.id !== s.robber));
+      if (s.robber < 0) return { type: 'moveRobber', hex: 0 };
+      const hex = s.board.hexes[pick(robberHexes(s as any))];
       const vic = [...new Set(hex.vertices.map(v => s.buildings[v]).filter(b => b && b.owner !== me && s.players[b.owner].handCount > 0).map(b => b!.owner))];
       return { type: 'moveRobber', hex: hex.id, victim: vic.length ? pick(vic) : undefined };
     }

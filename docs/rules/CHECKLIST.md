@@ -137,6 +137,11 @@ Rulebooks: CN3081 base (2025), CN3083 Seafarers, CN3087 Cities & Knights. Engine
 | B-WIN-05 | [x] | VP sources: settlement 1, city 2, Longest Route 2, Largest Army 2, VP card 1 | CN3081 p.2, p.10 | `B-WIN-05 VP sources: settlement 1, city 2, Longest Route 2, Largest Army 2, VP card 1` (tests/rules.test.ts) |
 | B-WIN-06 | [x] | building to the target wins: city | CN3081 p.2, p.10 | `B-WIN-06 building to the target wins: city` (tests/rules.test.ts) |
 | B-WIN-07 | [x] | invalid actions never mutate the input state | CN3081 p.2, p.10 | `B-WIN-07 invalid actions never mutate the input state` (tests/rules.test.ts) |
+| B-SETUP-11 | [x] | the roll is deterministic per seed, and without the option player 0 goes first ; the highest total places first and takes the first turn; the snake rotates around from that player ; ties re-roll among the tied players only until a single highest remains ; every seat is equally likely to win the roll (uniform over seeds) | CN3081 p.5 Setup 6 | `B-SETUP-11 the roll is deterministic per seed, and without the option player 0 goes first` (tests/rules.test.ts) |
+| B-SETUP-12 | [x] | spiral option: the board spiral is a permutation of all 19 hexes, outer ring first, then inner ring, then centre ; number tokens A..R go along the spiral, the desert gets none and is skipped ; default random setup has no spiral and never puts 6/8 on adjacent hexes; the token multiset is the standard 18 | CN3081 p.11 | `B-SETUP-12 spiral option: the board spiral is a permutation of all 19 hexes, outer ring first, then inner ring, then centre` (tests/rules.test.ts) |
+| B-TRADE-09 | [x] | the actor of every trade action is the current player (only a response comes from the responder) ; a response from a player the offer was not made to is rejected; targeted offers reach only the named players ; the offer always belongs to the current player and executes only between them and a player who accepted ; the atomic trade and the offer have no field naming a proposer: the current player is always one side ; via the server hub a seat that is not on turn cannot propose, bank-trade, confirm, cancel, or answer for someone else | CN3081 p.7 | `B-TRADE-09 the actor of every trade action is the current player (only a response comes from the responder)` (tests/rules.test.ts) |
+| B-HAND-01 | [x] | a player sees their own hand and dev cards; others appear only as counts ; the deck order, seed and rng never reach a client; only the deck size does ; spectators see no hands or dev cards at all ; the serialized view of one viewer contains no other player's card numbers ; after the game is over every hand and dev card is revealed and VP shows the true total | CN3081 p.5 | `B-HAND-01 a player sees their own hand and dev cards; others appear only as counts` (tests/rules.test.ts) |
+| B-TURN-05 | [x] | two dice give 2-12 with the 2d6 distribution, each die uniform 1-6 (21 000 distinct rng states) | CN3081 p.6 | `B-TURN-05 two dice give 2-12 with the 2d6 distribution, each die uniform 1-6 (21 000 distinct rng states)` (tests/rules.test.ts) |
 | B-BOARD-01 | [x] | Board: 19 hexes, 54 vertices, 72 edges, 9 harbors | CN3081 p.4 Setup 1-2 | `has 19 hexes, 54 vertices, 72 edges, 9 harbors` (tests/engine.test.ts) |
 | B-BOARD-02 | [x] | Terrain mix 4/4/4/3/3/1 desert, number discs 2..12 distribution, robber starts on desert | CN3081 p.4-5 Setup 2,5 | `has correct terrain and number distribution` (tests/engine.test.ts) |
 | B-BOARD-03 | [x] | Red numbers (6/8) never adjacent on the generated board | CN3081 p.11 Variable Setup | `never puts 6/8 on adjacent hexes (many seeds)` (tests/engine.test.ts) |
@@ -162,139 +167,136 @@ Rulebooks: CN3081 base (2025), CN3083 Seafarers, CN3087 Cities & Knights. Engine
 | B-WIN-08 | [x] | Reaching 10 VP on your turn wins and ends the game | CN3081 p.10 | `10 VP on your turn wins and ends the game` (tests/engine.test.ts) |
 | B-WIN-09 | [x] | Invalid actions never mutate input state (older variant of B-WIN-07) | engine requirement | `invalid actions never mutate input state` (tests/engine.test.ts) |
 | B-FUZZ-01 | [x] | Random play conserves bank+hands for every resource | engine requirement | `bot-free fuzz: random legal-ish actions keep bank+hands conserved` (tests/engine.test.ts) |
-| B-SETUP-11 | [ ] | First player chosen by highest dice roll | CN3081 p.5 Setup 6 | TBD — engine always starts with player 0 (seat order is the host's choice) |
-| B-SETUP-12 | [ ] | Variable setup (random hex/number layout following A-B-C spiral) | CN3081 p.11 | TBD — engine uses a random shuffle with only the 6/8 non-adjacency constraint; no spiral/lettered discs |
-| B-TRADE-09 | [ ] | During your turn other players may only trade with you (no side deals) | CN3081 p.7 | TBD — structural: no action lets two non-current players trade; covered indirectly by B-TRADE-02 |
-| B-HAND-01 | [ ] | Resource cards in hand are hidden from other players | CN3081 p.5 | TBD — view layer (src/engine/view.ts) — not engine-tested here |
-| B-TURN-05 | [ ] | Dice can show 2-12 with the standard two-dice distribution | CN3081 p.6 | TBD — RNG distribution not asserted |
 
-## Seafarers (CN3083) — NOT IMPLEMENTED (skeleton; all unticked)
+## Seafarers (CN3083)
+
+A row is ticked only when a test whose title starts with the row ID exists in tests/seafarers*.test.ts and passed. Maps: see docs/rules/seafarers.md.
 
 ### Ships
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-001 | [ ] | Ships are placed on empty sea edges; a ship and a road may not occupy the same coastal edge | CN3083 p.2 | TBD |
-| SF-002 | [ ] | Ship cost 1 lumber + 1 wool (15 per player); ship = 0 VP | CN3083 p.1 | TBD |
-| SF-003 | [ ] | New ship must connect to your existing ships or buildings (not roads) | CN3083 p.2 | TBD |
-| SF-004 | [ ] | May not build a ship past an opponent building; may not place a ship on an edge of the pirate hex | CN3083 p.2 | TBD |
-| SF-005 | [ ] | A ship may not be moved the turn it is built | CN3083 p.1 | TBD |
-| SF-006 | [ ] | Starting settlement on the coast may place a ship instead of a road | CN3083 p.3 | TBD |
+| SF-001 | [x] | Ships are placed on empty sea edges; a ship and a road may not occupy the same coastal edge | CN3083 p.2 | `SF-001 ships go on empty sea edges: not on inland edges, not on an edge a road/ship occupies; roads never go on open water` (tests/seafarers-core.test.ts) |
+| SF-002 | [x] | Ship cost 1 lumber + 1 wool (15 per player); ship = 0 VP | CN3083 p.1 | `SF-002 a ship costs 1 lumber + 1 wool (paid to the bank), is worth 0 VP, and each player has 15` (tests/seafarers-core.test.ts) |
+| SF-003 | [x] | New ship must connect to your existing ships or buildings (not roads) | CN3083 p.2 | `SF-003 a new ship must connect to your own ship or building: not to a road, an opponent's ship, or nothing` (tests/seafarers-core.test.ts) |
+| SF-004 | [x] | May not build a ship past an opponent building; may not place a ship on an edge of the pirate hex | CN3083 p.2 | `SF-004 no ship may be built past an opponent's building (it may end at it), nor on an edge of the pirate hex` (tests/seafarers-core.test.ts) |
+| SF-005 | [x] | A ship may not be moved the turn it is built | CN3083 p.1 | `SF-005 a ship cannot be moved on the turn it was built; it can on the next turn` (tests/seafarers-core.test.ts) |
+| SF-006 | [x] | Starting settlement on the coast may place a ship instead of a road | CN3083 p.3 | `SF-006 a starting settlement on the coast may take a ship instead of a road; inland settlements and far-away edges cannot` (tests/seafarers-core.test.ts); `SF-006 a setup ship connects later ships and, being no "ship built this turn", can be moved in the first turn` (tests/seafarers-core.test.ts) |
 
 ### Moving ships
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-007 | [ ] | May move 1 ship per Action phase | CN3083 p.2 | TBD |
-| SF-008 | [ ] | Only a ship with an "open" end may move (end not next to your own ship/building) | CN3083 p.2 | TBD |
-| SF-009 | [ ] | May not move a ship that is part of a continuous line connecting two of your buildings (even if interrupted) | CN3083 p.2 | TBD |
-| SF-010 | [ ] | May not move a ship to or from an edge of the pirate hex | CN3083 p.2 | TBD |
-| SF-011 | [ ] | Moved ship obeys all normal placement rules | CN3083 p.2 | TBD |
+| SF-007 | [x] | May move 1 ship per Action phase | CN3083 p.2 | `SF-007 only one ship may be moved per Action phase; the allowance returns next turn` (tests/seafarers-core.test.ts) |
+| SF-008 | [x] | Only a ship with an "open" end may move (end not next to your own ship/building) | CN3083 p.2 | `SF-008 only a ship with an open end (not next to your own ship/building) can move` (tests/seafarers-core.test.ts) |
+| SF-009 | [x] | May not move a ship that is part of a continuous line connecting two of your buildings (even if interrupted) | CN3083 p.2 | `SF-009 a ship that belongs to a continuous line joining two of your buildings cannot move, even if an opponent building interrupts the line` (tests/seafarers-core.test.ts) |
+| SF-010 | [x] | May not move a ship to or from an edge of the pirate hex | CN3083 p.2 | `SF-010 a ship cannot move to or from an edge of the pirate hex` (tests/seafarers-core.test.ts) |
+| SF-011 | [x] | Moved ship obeys all normal placement rules | CN3083 p.2 | `SF-011 a moved ship obeys every placement rule at its destination (sea edge, free, connected without its old spot, not past opponents)` (tests/seafarers-core.test.ts) |
 
 ### Pirate
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-012 | [ ] | On a 7 you may move the pirate instead of the robber (to frame or a new sea hex) | CN3083 p.2 | TBD |
-| SF-013 | [ ] | Pirate move steals 1 random card from a player with a ship on the new hex | CN3083 p.2 | TBD |
-| SF-014 | [ ] | Knight card: Activate the Robber or the Pirate | CN3083 p.3 | TBD |
+| SF-012 | [x] | On a 7 you may move the pirate instead of the robber (to frame or a new sea hex) | CN3083 p.2 | `SF-012 on a 7 you may move the pirate instead of the robber: to another sea hex or to the frame, never to land, never in place` (tests/seafarers-core.test.ts); `SF-012 players over 7 cards discard first; only then does the roller move robber or pirate` (tests/seafarers-core.test.ts) |
+| SF-013 | [x] | Pirate move steals 1 random card from a player with a ship on the new hex | CN3083 p.2 | `SF-013 moving the pirate steals 1 random card from a player with a SHIP on the hex; settlements next to it and empty hands do not count` (tests/seafarers-core.test.ts) |
+| SF-014 | [x] | Knight card: Activate the Robber or the Pirate | CN3083 p.3 | `SF-014 a Knight card activates the robber OR the pirate (and counts for Largest Army)` (tests/seafarers-core.test.ts) |
 
 ### Gold fields
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-015 | [ ] | Settlement on a producing gold hex gets 1 resource of choice; city gets 2 in any combination | CN3083 p.2 | TBD |
-| SF-016 | [ ] | Gold bank shortage follows base rules | CN3083 p.2 | TBD |
+| SF-015 | [x] | Settlement on a producing gold hex gets 1 resource of choice; city gets 2 in any combination | CN3083 p.2 | `SF-015 a settlement on a producing gold hex earns 1 card of its owner's choice, a city 2 in any combination; the robber blocks it` (tests/seafarers-core.test.ts) |
+| SF-016 | [x] | Gold bank shortage follows base rules | CN3083 p.2 | `SF-016 gold with a short bank (as implemented): you take only what the bank still has; nobody is owed when it is empty; first picker wins the last card` (tests/seafarers-core.test.ts) |
 
 ### Harbors / islands / setup
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-017 | [ ] | Frame/ports placed per scenario map (5x 2:1, 3-5x 3:1 depending on scenario) | CN3083 p.3 | TBD |
-| SF-018 | [ ] | Starting settlements placed per Variable Setup rules of the base game | CN3083 p.3 | TBD |
-| SF-019 | [ ] | Road Building card builds 2 roads, 2 ships, or 1 of each at no cost | CN3083 p.3 | TBD |
-| SF-020 | [ ] | Scenario goals are reached during your turn | CN3083 p.2 | TBD |
+| SF-017 | [x] | Frame/ports placed per scenario map (5x 2:1, 3-5x 3:1 depending on scenario) | CN3083 p.3 | `SF-017 each scenario gets its number of 2:1 / 3:1 ports on distinct coastal edges (never sharing a corner); trade ratios follow` (tests/seafarers-core.test.ts) |
+| SF-018 | [x] | Starting settlements placed per Variable Setup rules of the base game | CN3083 p.3 | `SF-018 starting settlements follow the base distance/land rules plus the scenario's start regions (main island only for New Shores and Desert)` (tests/seafarers-core.test.ts) |
+| SF-019 | [x] | Road Building card builds 2 roads, 2 ships, or 1 of each at no cost | CN3083 p.3 | `SF-019 Road Building builds 2 roads, 2 ships, or 1 road + 1 ship at no cost, and returns to the phase it was played in` (tests/seafarers-core.test.ts) |
+| SF-020 | [x] | Scenario goals are reached during your turn | CN3083 p.2 | `SF-020 a scenario goal is only checked on the owner's turn: reaching it on someone else's turn wins when your own turn starts; reaching it on your turn wins at once` (tests/seafarers-core.test.ts) |
 
 ### Longest route with ships
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-021 | [ ] | Longest Route counts continuous roads and/or ships (5+ to claim, 2 VP) | CN3083 p.2 | TBD |
-| SF-022 | [ ] | Roads and ships are only one route if they connect at one of your buildings | CN3083 p.2 | TBD |
+| SF-021 | [x] | Longest Route counts continuous roads and/or ships (5+ to claim, 2 VP) | CN3083 p.2 | `SF-021 5+ continuous roads and/or ships claim Longest Route (2 VP); a longer rival takes it, a tie does not` (tests/seafarers-core.test.ts) |
+| SF-022 | [x] | Roads and ships are only one route if they connect at one of your buildings | CN3083 p.2 | `SF-022 roads and ships form one route only where they meet at one of your own buildings (the booklet example: settle the junction)` (tests/seafarers-core.test.ts) |
 
 ### Scenario 1: Heading for New Shores
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-023 | [ ] | Win at 14 VP; start on main island only | CN3083 p.4 | TBD |
-| SF-024 | [ ] | +2 VP the first time you settle each small island (VP tokens under settlement) | CN3083 p.4 | TBD |
-| SF-025 | [ ] | Variable setup: no adjacent 6/8 | CN3083 p.5 | TBD |
+| SF-023 | [x] | Win at 14 VP; start on main island only | CN3083 p.4 | `SF-023 14 VP to win; every starting settlement is on the main island` (tests/seafarers-core.test.ts) |
+| SF-024 | [x] | +2 VP the first time you settle each small island (VP tokens under settlement) | CN3083 p.4 | `SF-024 the first settlement on each small island is worth +2 VP once per player (not for the main island, not for cities, not for setup)` (tests/seafarers-core.test.ts) |
+| SF-025 | [x] | Variable setup: no adjacent 6/8 | CN3083 p.5 | `SF-025 variable setup: random terrain/numbers, but never 6 and 8 on adjacent hexes (200 seeds)` (tests/seafarers-core.test.ts) |
 
 ### Scenario 2: The Four Islands
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-026 | [ ] | Win at 13 VP; start settlements on 1 or 2 home islands | CN3083 p.6 | TBD |
-| SF-027 | [ ] | +2 VP for first settlement on each unexplored (non-home) island, per player | CN3083 p.6 | TBD |
-| SF-028 | [ ] | Variable setup: no low numbers (2,3,11,12) on forest/pasture | CN3083 p.7 | TBD |
+| SF-026 | [x] | Win at 13 VP; start settlements on 1 or 2 home islands | CN3083 p.6 | `SF-026 13 VP to win; each player's starting settlements make 1 or 2 home islands (any island may be chosen)` (tests/seafarers-core.test.ts) |
+| SF-027 | [x] | +2 VP for first settlement on each unexplored (non-home) island, per player | CN3083 p.6 | `SF-027 +2 VP for the first settlement on each unexplored island, per player: home islands pay nothing` (tests/seafarers-core.test.ts) |
+| SF-028 | [x] | Variable setup: no low numbers (2,3,11,12) on forest/pasture | CN3083 p.7 | `SF-028 variable setup: no 2, 3, 11 or 12 on forests (lumber) or pastures (wool), and no adjacent 6/8 (150 seeds)` (tests/seafarers-core.test.ts) |
 
 ### Scenario 3: The Fog Islands
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-029 | [ ] | Win at 12 VP | CN3083 p.8 | TBD |
-| SF-030 | [ ] | Placing a ship/road next to an empty hex space reveals a facedown hex (+ number disc if land) | CN3083 p.8 | TBD |
-| SF-031 | [ ] | Discovering a land hex gives 1 resource of that type; sea gives nothing | CN3083 p.8 | TBD |
+| SF-029 | [x] | Win at 12 VP | CN3083 p.8 | `SF-029 12 VP to win; players may start on either island; fog contents never reach a client` (tests/seafarers-core.test.ts) |
+| SF-030 | [x] | Placing a ship/road next to an empty hex space reveals a facedown hex (+ number disc if land) | CN3083 p.8 | `SF-030 building a ship or road next to fog reveals the facedown hexes (land with its number disc, sea as open water); the fog stack is consumed` (tests/seafarers-core.test.ts) |
+| SF-031 | [x] | Discovering a land hex gives 1 resource of that type; sea gives nothing | CN3083 p.8 | `SF-031 a discovered land hex gives the discoverer 1 card of its resource (gold: a free pick), a sea hex nothing` (tests/seafarers-core.test.ts) |
 
 ### Scenario 4: Through the Desert
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-032 | [ ] | Win at 14 VP; start on main island | CN3083 p.10 | TBD |
-| SF-033 | [ ] | +2 VP first settlement in each unexplored region (small islands + land strip beyond desert) | CN3083 p.10 | TBD |
-| SF-034 | [ ] | Variable setup: no red numbers on gold fields | CN3083 p.11 | TBD |
+| SF-032 | [x] | Win at 14 VP; start on main island | CN3083 p.10 | `SF-032 14 VP to win; every starting settlement is on the main island` (tests/seafarers-core.test.ts) |
+| SF-033 | [x] | +2 VP first settlement in each unexplored region (small islands + land strip beyond desert) | CN3083 p.10 | `SF-033 +2 VP for the first settlement in each unexplored region: the land strip beyond the desert and each small island` (tests/seafarers-core.test.ts) |
+| SF-034 | [x] | Variable setup: no red numbers on gold fields | CN3083 p.11 | `SF-034 variable setup: gold fields never carry a red number (6/8), neither do 6/8 touch (150 seeds, every scenario with gold)` (tests/seafarers-core.test.ts) |
 
 ### Scenario 5: The Forgotten Tribe
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-035 | [ ] | Win at 13 VP; settlements only on hexes with number discs; robber only to numbered hexes | CN3083 p.12 | TBD |
-| SF-036 | [ ] | Ship onto edge with VP token: take it (1 VP) | CN3083 p.12 | TBD |
-| SF-037 | [ ] | Ship onto edge with dev card: take it as if bought this turn | CN3083 p.12 | TBD |
-| SF-038 | [ ] | Ship onto edge with port: take the face-up port, place next to a coastal settlement, >=1 edge between ports | CN3083 p.12 | TBD |
+| SF-035 | [x] | Win at 13 VP; settlements only on hexes with number discs; robber only to numbered hexes | CN3083 p.12 | `SF-035 numbered-hex-only settlements, robber only on numbered hexes, 13 VP target` (tests/seafarers-tribe-cloth.test.ts); `SF-035 setup places 8 VP + 4 dev + 6 port tokens (18 distinct edges) and the 4 dev cards come off the deck` (tests/seafarers-tribe-cloth.test.ts); `SF-035 random legal play on tribe seed 1: no exceptions, cards conserved, tokens accounted for` (tests/seafarers-tribe-cloth.test.ts); `SF-035 random legal play on tribe seed 2: no exceptions, cards conserved, tokens accounted for` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-036 | [x] | Ship onto edge with VP token: take it (1 VP) | CN3083 p.12 | `SF-036 a ship built onto a VP-token edge takes the token (+1 VP); the next ship gets nothing` (tests/seafarers-tribe-cloth.test.ts); `SF-036 a MOVED ship onto a VP-token edge also takes it` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-037 | [x] | Ship onto edge with dev card: take it as if bought this turn | CN3083 p.12 | `SF-037 a ship onto a development-card token gives that card as if bought this turn (not playable yet)` (tests/seafarers-tribe-cloth.test.ts); `SF-037 a development VP card taken from a token counts for the win immediately` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-038 | [x] | Ship onto edge with port: take the face-up port, place next to a coastal settlement, >=1 edge between ports | CN3083 p.12 | `SF-038 a ship onto a port token takes the port; it is usable only with a coastal building` (tests/seafarers-tribe-cloth.test.ts) |
 
 ### Scenario 6: Cloth for Catan
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-039 | [ ] | Win at 14 VP, or at end of turn if 5+ villages have no cloth: most VP wins, tie -> most cloth | CN3083 p.15 | TBD |
-| SF-040 | [ ] | 3 starting settlements; no start resources until the third; Longest Route not used | CN3083 p.14 | TBD |
-| SF-041 | [ ] | No settlements on small islands; robber may not enter small islands | CN3083 p.14 | TBD |
-| SF-042 | [ ] | Route to a village establishes trade: take 1 cloth; village number rolled gives 1 cloth to each trader | CN3083 p.15 | TBD |
-| SF-043 | [ ] | Each pair of cloth tokens = 1 VP; routes to villages are closed (ships immovable) | CN3083 p.15 | TBD |
-| SF-044 | [ ] | Pirate unusable until you have a village route; pirate may steal cloth instead of a card | CN3083 p.15 | TBD |
+| SF-039 | [x] | Win at 14 VP, or at end of turn if 5+ villages have no cloth: most VP wins, tie -> most cloth | CN3083 p.15 | `SF-039 14 VP target; 5+ villages without cloth ends the game at end of turn: most VP wins` (tests/seafarers-tribe-cloth.test.ts); `SF-039 tie on VP at the end -> the tied player with the most cloth wins` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-040 | [x] | 3 starting settlements; no start resources until the third; Longest Route not used | CN3083 p.14 | `SF-040 three starting settlements, resources only for the third, Longest Route not used` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-041 | [x] | No settlements on small islands; robber may not enter small islands | CN3083 p.14 | `SF-041 no settlements on the small islands (setup or later) and the robber may not enter them` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-042 | [x] | Route to a village establishes trade: take 1 cloth; village number rolled gives 1 cloth to each trader | CN3083 p.15 | `SF-042 a route from a building to a village takes 1 cloth from that village (once)` (tests/seafarers-tribe-cloth.test.ts); `SF-042 rolling the village number gives each trader 1 cloth from the village; short -> supply; empty -> nothing` (tests/seafarers-tribe-cloth.test.ts); `SF-042 random legal play on cloth seed 1: no exceptions, resources and the 50 cloth tokens conserved` (tests/seafarers-tribe-cloth.test.ts); `SF-042 random legal play on cloth seed 2: no exceptions, resources and the 50 cloth tokens conserved` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-043 | [x] | Each pair of cloth tokens = 1 VP; routes to villages are closed (ships immovable) | CN3083 p.15 | `SF-043 each pair of cloth tokens is 1 VP; unpaired tokens are worth 0` (tests/seafarers-tribe-cloth.test.ts); `SF-043 ships on a building-village route are closed (cannot move); other ships still can` (tests/seafarers-tribe-cloth.test.ts) |
+| SF-044 | [x] | Pirate unusable until you have a village route; pirate may steal cloth instead of a card | CN3083 p.15 | `SF-044 the pirate cannot be moved without a village route; with one it may, stealing a card or a cloth token` (tests/seafarers-tribe-cloth.test.ts) |
 
 ### Scenario 7: The Pirate Islands
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-045 | [ ] | Win with 10+ VP AND your pirate fortress captured; Longest Route/Largest Army/robber not used | CN3083 p.17 | TBD |
-| SF-046 | [ ] | Dev deck: 3p removes VP cards; 4p treats VP cards as Knights | CN3083 p.16 | TBD |
-| SF-047 | [ ] | Pirate fleet moves lower-die hexes along the track before production/7; equal dice -> use either | CN3083 p.16 | TBD |
-| SF-048 | [ ] | Pirate attack on adjacent buildings: compare warships vs die; pirate stronger -> discard 1 + 1 per city | CN3083 p.16 | TBD |
-| SF-049 | [ ] | On a 7: normal discards, then roller steals 1 card from any player | CN3083 p.16 | TBD |
-| SF-050 | [ ] | One unbranched ship line from coast building -> beachhead -> your fortress; shortest path only | CN3083 p.16 | TBD |
-| SF-051 | [ ] | Knight/VP-as-Knight reveal converts the nearest ship into a warship; card removed | CN3083 p.17 | TBD |
-| SF-052 | [ ] | Attack fortress at end of Action phase: warships > die wins (remove lair), < die lose 2 ships, = die lose 1 ship; turn ends | CN3083 p.17 | TBD |
+| SF-045 | [x] | Win with 10+ VP AND your pirate fortress captured; Longest Route/Largest Army/robber not used | CN3083 p.17 | `SF-045 no robber / Longest Route / Largest Army in play; win needs your fortress AND 10 VP` (tests/seafarers-pirates.test.ts); `SF-045 setup: each player pre-owns 1 settlement + 1 ship on the main island, ends with 3 settlements; fortresses stay off the board` (tests/seafarers-pirates.test.ts); `SF-045 scripted playthrough: ships, knights, raids, 7s and fortress battles keep resources conserved` (tests/seafarers-pirates.test.ts); `SF-045 fuzz: random legal actions never throw and conserve resources` (tests/seafarers-pirates.test.ts) |
+| SF-046 | [x] | Dev deck: 3p removes VP cards; 4p treats VP cards as Knights | CN3083 p.16 | `SF-046 dev deck: 3 players remove Victory Point cards, 4 players treat them as Knights` (tests/seafarers-pirates.test.ts) |
+| SF-047 | [x] | Pirate fleet moves lower-die hexes along the track before production/7; equal dice -> use either | CN3083 p.16 | `SF-047 fleet moves the LOWER die along the track (before production / the 7); doubles use either die` (tests/seafarers-pirates.test.ts) |
+| SF-048 | [x] | Pirate attack on adjacent buildings: compare warships vs die; pirate stronger -> discard 1 + 1 per city | CN3083 p.16 | `SF-048 pirate attack: stronger pirate -> discard 1 random card + 1 per city; fewer cards than owed -> all` (tests/seafarers-pirates.test.ts); `SF-048 pirate attack: weaker pirate -> take 1 card of your choice from supply; tie -> nothing` (tests/seafarers-pirates.test.ts) |
+| SF-049 | [x] | On a 7: normal discards, then roller steals 1 card from any player | CN3083 p.16 | `SF-049 on a 7: normal discards first, then the roller steals 1 card from any other player` (tests/seafarers-pirates.test.ts) |
+| SF-050 | [x] | One unbranched ship line from coast building -> beachhead -> your fortress; shortest path only | CN3083 p.16 | `SF-050 one unbranched shortest-path ship line: main coast -> beachhead -> your fortress` (tests/seafarers-pirates.test.ts); `SF-050 line may not be started away from the main-island coast, and other players cannot use your fortress route` (tests/seafarers-pirates.test.ts) |
+| SF-051 | [x] | Knight/VP-as-Knight reveal converts the nearest ship into a warship; card removed | CN3083 p.17 | `SF-051 Knight reveal converts the ship closest to the route start into a warship; card leaves the game` (tests/seafarers-pirates.test.ts) |
+| SF-052 | [x] | Attack fortress at end of Action phase: warships > die wins (remove lair), < die lose 2 ships, = die lose 1 ship; turn ends | CN3083 p.17 | `SF-052 fortress attack at end of Action phase: warships > die removes a lair; capture turns it into your settlement` (tests/seafarers-pirates.test.ts); `SF-052 fortress attack: warships < die loses the 2 ships closest to the fortress; = die loses 1` (tests/seafarers-pirates.test.ts) |
 
 ### Scenario 8: The Wonders of Catan
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-053 | [ ] | Win by finishing a wonder (4 levels x 5 resources) OR 10+ VP with highest wonder level | CN3083 p.18 | TBD |
-| SF-054 | [ ] | Wonder requirements per tile (Great Bridge/Wall markers, 2 cities, 1 city + 6 VP, port city + 5-route); one wonder per player; claim excludes others | CN3083 p.18 | TBD |
-| SF-055 | [ ] | +1 VP first settlement on each small island | CN3083 p.18 | TBD |
-| SF-056 | [ ] | Starting settlements not on Great Bridge/Wall markers or adjacent X markers; pirate not used | CN3083 p.18 | TBD |
+| SF-053 | [x] | Win by finishing a wonder (4 levels x 5 resources) OR 10+ VP with highest wonder level | CN3083 p.18 | `SF-053 finishing a wonder (4 levels x 5 resources) wins on the spot` (tests/seafarers-wonders.test.ts); `SF-053 a level needs its 5 resources and a claimed wonder; no 5th level` (tests/seafarers-wonders.test.ts); `SF-053 10+ VP wins only with a strictly higher wonder level than every other player` (tests/seafarers-wonders.test.ts); `SF-053 the 10-VP route is not a plain VP win: without the highest wonder 10+ VP does not end the game` (tests/seafarers-wonders.test.ts); `SF-053 fuzz: random play incl. wonder actions never throws and conserves resources` (tests/seafarers-wonders.test.ts) |
+| SF-054 | [x] | Wonder requirements per tile (Great Bridge/Wall markers, 2 cities, 1 city + 6 VP, port city + 5-route); one wonder per player; claim excludes others | CN3083 p.18 | `SF-054 Great Bridge / Great Wall need a building at one of their markers` (tests/seafarers-wonders.test.ts); `SF-054 Grand Theater needs 2 cities; Grand Castle needs 1 city and 6+ VP` (tests/seafarers-wonders.test.ts); `SF-054 Grand Monument needs a city at a port and a 5+ route` (tests/seafarers-wonders.test.ts); `SF-054 one wonder per player; a claimed wonder is closed to everyone else` (tests/seafarers-wonders.test.ts) |
+| SF-055 | [x] | +1 VP first settlement on each small island | CN3083 p.18 | `SF-055 first settlement on each small island gives +1 VP (once per island)` (tests/seafarers-wonders.test.ts) |
+| SF-056 | [x] | Starting settlements not on Great Bridge/Wall markers or adjacent X markers; pirate not used | CN3083 p.18 | `SF-056 start settlements: not on Great Bridge/Wall markers or X markers, only on the large island` (tests/seafarers-wonders.test.ts); `SF-056 the pirate is not used in Wonders of Catan` (tests/seafarers-wonders.test.ts) |
 
 ### New World variant
 

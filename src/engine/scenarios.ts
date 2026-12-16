@@ -12,7 +12,7 @@
  */
 import { Board, Edge, GameState, Harbor, Hex, Resource, ScenarioId, Terrain, Vertex } from './types';
 import { BASE_COORDS, geometry, sixEightAdjacent } from './board';
-import { shuffle } from './rng';
+import { shuffle, nextRandom } from './rng';
 
 export interface ScenarioDef {
   id: ScenarioId; name: string; blurb: string; vp: number; map: string[];
@@ -114,12 +114,12 @@ export const SCENARIOS: Record<Exclude<ScenarioId, 'base'>, ScenarioDef> = {
     blurb: 'Pirates raid the coast. Build warships and capture your pirate fortress to win.',
     map: [
       '1 1 ~ ~ ~ ~ ~ ~',
-      '~ ~ ~ ~ ~ 0 0 0',
+      '~ ~ ~ ~ 0 0 0 0',
       '2 2 ~ ~ 0 0 0 0',
-      '~ ~ ~ ~ ~ 0 0 0',
+      '~ ~ ~ ~ 0 0 0 0',
       '3 3 ~ ~ 0 0 0 0',
-      '~ ~ ~ ~ ~ 0 0 0',
-      '4 4 ~ ~ ~ 0 0 0',
+      '~ ~ ~ ~ 0 0 0 0',
+      '4 4 ~ ~ 0 0 0 0',
     ],
     weights: { brick: 5, lumber: 5, wool: 5, grain: 5, ore: 5, gold: 2 }, ports: [5, 3],
     rules: ['Each player starts with 3 settlements.', 'Pirate fleet moves each turn and attacks coastal buildings.', 'Build warships with Knight cards; capture your pirate fortress.', 'Win with 10 VP and your fortress captured.'],
@@ -190,13 +190,30 @@ export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Buil
   const vn = shuffle(rng, VILLAGE_NUMBERS); villages.forEach((h, i) => (h.number = vn[i % vn.length]));
   const base = discs(numbered.length);
   const lowBad = def.id === 'fourIslands';
-  for (let attempt = 0; attempt < 4000; attempt++) {
+  // restrictions of "Variable Setup": no 6/8 next to each other, no red number on gold, (Four Islands) no 2/3/11/12 on forest/pasture
+  const violations = () => {
+    const bad = new Set<number>();
+    for (const h of [...numbered, ...villages]) {
+      if (h.terrain === 'gold' && (h.number === 6 || h.number === 8)) bad.add(h.id);
+      if (lowBad && (h.terrain === 'lumber' || h.terrain === 'wool') && [2, 3, 11, 12].includes(h.number!)) bad.add(h.id);
+    }
+    const red = hexes.filter(h => h.number === 6 || h.number === 8);
+    for (const a of red) for (const b of red) if (a.id < b.id && a.vertices.some(v => b.vertices.includes(v))) { bad.add(a.id); bad.add(b.id); }
+    return bad;
+  };
+  for (let attempt = 0; attempt < 1500; attempt++) {
     const nums = shuffle(rng, base);
     numbered.forEach((h, i) => (h.number = nums[i]));
-    const bad = numbered.some(h => (h.terrain === 'gold' && (h.number === 6 || h.number === 8)) || (lowBad && (h.terrain === 'lumber' || h.terrain === 'wool') && [2, 3, 11, 12].includes(h.number!)));
-    const red = hexes.filter(h => h.number === 6 || h.number === 8);
-    const redAdj = sixEightAdjacent(red.length ? hexes : []);
-    if (!bad && (!redAdj || attempt > 3500)) break;
+    if (!violations().size) break;
+  }
+  // rejection sampling can fail when restrictions combine (Four Islands, Cloth villages): repair by swapping discs inside the offending pool
+  for (let iter = 0; iter < 20000; iter++) {
+    const bad = [...violations()]; if (!bad.length) break;
+    const pick = hexes[bad[Math.floor(nextRandom(rng) * bad.length)]];
+    const pool = pick.village ? villages : numbered; const other = pool[Math.floor(nextRandom(rng) * pool.length)];
+    if (other === pick) continue;
+    const before = bad.length; [pick.number, other.number] = [other.number, pick.number];
+    if (violations().size > before) [pick.number, other.number] = [other.number, pick.number];
   }
   // fog stacks (facedown pool from the booklet's Fog Islands component list)
   let fogHexes: { terrain: Terrain }[] = [], fogNumbers: number[] = [];

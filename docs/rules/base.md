@@ -16,7 +16,7 @@ and a test in `tests/rules.test.ts` (title starts with the ID).
 - Each player places 2 settlements + 2 roads, snake order (0..n-1, n-1..0); each road touches its settlement; distance rule applies [p.5 'Setup 5'; p.8].
 - Second settlement pays 1 card per adjacent non-desert hex [p.5 'Setup 5'].
 - 3–4 players only.
-- **Engine:** player 0 always goes first (rulebook: highest roll — [p.5 'Setup 6'] — host chooses seating). Board is a seeded random shuffle with 6/8 never adjacent (variable setup spiral not modelled). Setup is checked by phase `setup`, not through `roll`.
+- **Engine:** by default player 0 goes first; `newGame(seed, names, {rollForFirst:true})` rolls 2 dice per player, highest total places first and takes the first turn (ties re-roll among the tied; B-SETUP-11), the snake rotates around from that player. Board is a seeded random shuffle with 6/8 never adjacent; `{spiral:true}` instead lays number tokens A..R (`SPIRAL_NUMBERS`) along `board.spiral` (outer ring, inner ring, centre; desert skipped; B-SETUP-12). Setup is checked by phase `setup`, not through `roll`.
 
 ## 3. Turn structure  (B-TURN-*)
 - Turn = Production phase (optional dev card before roll, roll, collect) then Action phase; then pass left [p.6 'Turn overview'].

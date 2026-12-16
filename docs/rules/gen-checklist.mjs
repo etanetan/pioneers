@@ -35,12 +35,18 @@ ${HEAD}
 
 // --- tests/rules.test.ts rows, in file order ---
 const ruleTests = tests.filter(t => t.file.endsWith('rules.test.ts') && /^B-[A-Z]+-\d+ /.test(t.title));
-const seen = new Set();
+const seen = new Map();
 for (const t of ruleTests) {
   const id = t.title.split(' ')[0];
-  if (seen.has(id)) throw new Error('duplicate checklist id ' + id);
-  seen.add(id);
-  md += row(id, t.title.slice(id.length + 1), cite(t.anc), t) + '\n';
+  if (!seen.has(id)) seen.set(id, []);
+  seen.get(id).push(t);
+}
+for (const [id, ts] of seen) {
+  // several tests may share one ID (one rule, several aspects): the row is ticked only if ALL of them passed
+  const t = ts[0];
+  const all = ts.every(x => x.status === 'passed');
+  const rule = ts.length === 1 ? t.title.slice(id.length + 1) : ts.map(x => x.title.slice(id.length + 1)).join(' ; ');
+  md += row(id, rule, cite(t.anc), all ? t : { ...t, status: 'failed' }) + (ts.length > 1 ? '' : '') + '\n';
 }
 
 // --- existing tests in tests/engine.test.ts that cover rules (named by their actual titles) ---
@@ -78,11 +84,6 @@ for (const [id, rule, citation, describe, title] of existing) {
 
 // --- base rules NOT covered by any test ---
 const untested = [
-  ['B-SETUP-11', 'First player chosen by highest dice roll', 'CN3081 p.5 Setup 6', 'engine always starts with player 0 (seat order is the host\'s choice)'],
-  ['B-SETUP-12', 'Variable setup (random hex/number layout following A-B-C spiral)', 'CN3081 p.11', 'engine uses a random shuffle with only the 6/8 non-adjacency constraint; no spiral/lettered discs'],
-  ['B-TRADE-09', 'During your turn other players may only trade with you (no side deals)', 'CN3081 p.7', 'structural: no action lets two non-current players trade; covered indirectly by B-TRADE-02'],
-  ['B-HAND-01', 'Resource cards in hand are hidden from other players', 'CN3081 p.5', 'view layer (src/engine/view.ts) — not engine-tested here'],
-  ['B-TURN-05', 'Dice can show 2-12 with the standard two-dice distribution', 'CN3081 p.6', 'RNG distribution not asserted'],
 ];
 for (const [id, rule, citation, note] of untested) md += `| ${id} | [ ] | ${esc(rule)} | ${citation} | TBD — ${esc(note)} |\n`;
 
@@ -177,11 +178,18 @@ const SF = {
     ['+1 VP first settlement per unexplored island; ports placed alternately, >=1 edge apart', 20],
   ],
 };
-md += '\n## Seafarers (CN3083) — NOT IMPLEMENTED (skeleton; all unticked)\n';
+md += '\n## Seafarers (CN3083)\n\nA row is ticked only when a test whose title starts with the row ID exists in tests/seafarers*.test.ts and passed. Maps: see docs/rules/seafarers.md.\n';
 let n = 0;
+const sfTests = tests.filter(t => /^tests\/seafarers/.test(t.file) && /^SF-\d+ /.test(t.title));
 for (const [sec, rules] of Object.entries(SF)) {
   md += `\n### ${sec}\n\n${HEAD}\n`;
-  rules.forEach(([r, p], i) => { n++; md += `| SF-${String(n).padStart(3, '0')} | [ ] | ${esc(r)} | CN3083 p.${p} | TBD |\n`; });
+  rules.forEach(([r, p], i) => {
+    n++; const id = `SF-${String(n).padStart(3, '0')}`;
+    const ts = sfTests.filter(t => t.title.startsWith(id + ' '));
+    const ok = ts.length > 0 && ts.every(t => t.status === 'passed');
+    const names = ts.map(t => `\`${esc(t.title)}\` (${t.file})`).join('; ');
+    md += `| ${id} | ${ok ? '[x]' : '[ ]'} | ${esc(r)} | CN3083 p.${p} | ${names || 'TBD'} |\n`;
+  });
 }
 
 // --- Cities & Knights skeleton ---

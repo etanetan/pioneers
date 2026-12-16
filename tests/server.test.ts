@@ -58,10 +58,10 @@ describe('rooms', () => {
     hub.join(room.code, g1); hub.join(room.code, g2); hub.start(room, host, 99);
     const s = room.state as GameState; const v0 = s.players[0];
     // seat 1 tries to place during seat 0's setup turn
-    const a = autoMove(s)!;
-    expect(hub.act(room, g1, a)).toBe('Not your turn');
-    expect(hub.act(room, host, a)).toBeNull();
-    expect(hub.act(room, host, { type: 'playerTrade', with: 1, give: {}, get: {} } as any)).toMatch(/propose/);
+    const a = autoMove(s)!; const users = [host, g1, g2]; const first = users[s.first], other = users[(s.first + 1) % 3]; // first player is decided by a dice roll
+    expect(hub.act(room, other, a)).toBe('Not your turn');
+    expect(hub.act(room, first, a)).toBeNull();
+    expect(hub.act(room, first, { type: 'playerTrade', with: 1, give: {}, get: {} } as any)).toMatch(/propose/);
     const view = JSON.stringify(hub.view(room, g1));
     expect(view).not.toContain('devDeck"'); expect(view).not.toContain('"rng"');
     expect(hub.view(room, g1).game!.players[0].hand).toBeUndefined();

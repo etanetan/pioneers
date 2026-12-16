@@ -6,7 +6,10 @@ import { describe, it, expect } from 'vitest';
 import {
   apply, newGame, GameState, Action, Hand, RESOURCES, Resource, COSTS, actorFor, setupPlayer,
   legalSettlement, legalRoad, longestRoadLength, tradeRatio, totalVP, publicVP, count, roadCount,
+  viewFor, SPIRAL_NUMBERS,
 } from '../src/engine';
+import { Store } from '../server/db';
+import { Hub } from '../server/hub';
 
 // ---------- helpers ----------
 const NAMES = ['A', 'B', 'C', 'D'];
@@ -995,4 +998,251 @@ describe('Victory points & winning [CN3081 p.2, p.10]', () => {
     apply(s, { type: 'buyDev' }); apply(s, { type: 'placeRoad', edge: 0 }); apply(s, { type: 'moveRobber', hex: 0 });
     expect(JSON.stringify(s)).toBe(snap);
   });
+});
+
+// =====================================================================
+// Rows that used to be "untested": first player by dice, variable setup, trade restrictions, hidden hands, dice distribution
+describe('First player by dice roll [CN3081 p.5 Setup 6]', () => {
+  const first = (seed: number, n = 4) => newGame(seed, NAMES.slice(0, n), { rollForFirst: true });
+  const rounds = (s: GameState) => s.log.filter(l => /\b[A-D] rolls \d+/.test(l)).map(l => [...l.matchAll(/([A-D]) rolls (\d+)/g)].map(m => ({ p: m[1].charCodeAt(0) - 65, v: Number(m[2]) })));
+  const playSetup = (s0: GameState) => {
+    let s = s0; const order: number[] = [];
+    while (s.phase === 'setup') {
+      const p = setupPlayer(s); order.push(p);
+      const v = s.board.vertices.find(v => legalSettlement(s, p, v.id, false))!;
+      s = must(s, { type: 'placeSettlement', vertex: v.id });
+      s = must(s, { type: 'placeRoad', edge: v.edges.find(e => s.roads[e] === null)! });
+    }
+    return { s, order };
+  };
+  it('B-SETUP-11 the roll is deterministic per seed, and without the option player 0 goes first', () => {
+    for (const seed of [1, 2, 3, 77, 1234]) { const a = first(seed), b = first(seed); expect(a.first).toBe(b.first); expect(a.log).toEqual(b.log); expect(a.current).toBe(a.first); }
+    expect(newGame(5, NAMES).first).toBe(0);
+  });
+  it('B-SETUP-11 the highest total places first and takes the first turn; the snake rotates around from that player', () => {
+    const seen = new Set<number>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const n = 3 + (seed % 2); const s0 = first(seed, n); const f = s0.first; seen.add(f);
+      const last = rounds(s0).at(-1)!; const max = Math.max(...last.map(r => r.v));
+      expect(last.find(r => r.p === f)!.v).toBe(max);
+      expect(setupPlayer(s0)).toBe(f);
+      const { s, order } = playSetup(s0);
+      const fwd = Array.from({ length: n }, (_, i) => (f + i) % n);
+      expect(order).toEqual([...fwd, ...[...fwd].reverse()]);
+      expect(s.phase).toBe('roll'); expect(s.current).toBe(f); expect(s.turn).toBe(1);
+      // the first player's second settlement is the last placement of setup; they also roll first
+      const rolled = must(s, { type: 'roll' }); expect(rolled.current).toBe(f);
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+  it('B-SETUP-11 ties re-roll among the tied players only until a single highest remains', () => {
+    let found = 0;
+    for (let seed = 1; seed <= 3000 && found < 5; seed++) {
+      const s = first(seed); const rs = rounds(s);
+      if (rs.length < 2) continue; found++;
+      for (let i = 0; i < rs.length - 1; i++) {
+        const max = Math.max(...rs[i].map(r => r.v)); const tied = rs[i].filter(r => r.v === max).map(r => r.p).sort();
+        expect(tied.length).toBeGreaterThan(1);
+        expect(rs[i + 1].map(r => r.p).sort()).toEqual(tied); // only the tied players roll again
+      }
+      const lastR = rs.at(-1)!; const mx = Math.max(...lastR.map(r => r.v));
+      expect(lastR.filter(r => r.v === mx).length).toBe(1);
+      expect(s.first).toBe(lastR.find(r => r.v === mx)!.p);
+    }
+    expect(found).toBeGreaterThanOrEqual(5);
+  });
+  it('B-SETUP-11 every seat is equally likely to win the roll (uniform over seeds)', () => {
+    for (const n of [3, 4]) {
+      const N = 3000; const c = Array(n).fill(0);
+      for (let seed = 1; seed <= N; seed++) c[first(seed * 7 + 1, n).first]++;
+      const p = 1 / n, sigma = Math.sqrt(N * p * (1 - p));
+      for (const k of c) expect(Math.abs(k - N * p)).toBeLessThan(5 * sigma);
+    }
+  }, 60000);
+});
+
+describe('Variable setup [CN3081 p.11]', () => {
+  const ring = (q: number, r: number) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+  it('B-SETUP-12 spiral option: the board spiral is a permutation of all 19 hexes, outer ring first, then inner ring, then centre', () => {
+    const starts = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = newGame(seed, NAMES, { spiral: true }); const sp = s.board.spiral!;
+      expect(sp.length).toBe(19); expect([...sp].sort((a, b) => a - b)).toEqual(s.board.hexes.map(h => h.id));
+      const rings = sp.map(id => ring(s.board.hexes[id].q, s.board.hexes[id].r));
+      expect(rings).toEqual([...Array(12).fill(2), ...Array(6).fill(1), 0]);
+      for (let i = 1; i < 18; i++) { // consecutive tiles on the way in are neighbours
+        const a = s.board.hexes[sp[i - 1]], b = s.board.hexes[sp[i]];
+        if (i === 12) continue; // outer -> inner ring step
+        expect(a.vertices.filter(v => b.vertices.includes(v)).length).toBe(2);
+      }
+      starts.add(sp[0]);
+    }
+    expect(starts.size).toBeGreaterThan(1); // the starting corner varies
+  });
+  it('B-SETUP-12 number tokens A..R go along the spiral, the desert gets none and is skipped', () => {
+    expect(SPIRAL_NUMBERS.length).toBe(18);
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = newGame(seed, NAMES, { spiral: true }); const b = s.board;
+      const seq = b.spiral!.filter(id => b.hexes[id].terrain !== 'desert').map(id => b.hexes[id].number);
+      expect(seq).toEqual(SPIRAL_NUMBERS);
+      expect(b.hexes.filter(h => h.terrain === 'desert').every(h => h.number === null)).toBe(true);
+      expect(s.robber).toBe(b.hexes.find(h => h.terrain === 'desert')!.id);
+    }
+  });
+  it('B-SETUP-12 default random setup has no spiral and never puts 6/8 on adjacent hexes; the token multiset is the standard 18', () => {
+    const std = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+    for (let seed = 1; seed <= 300; seed++) {
+      const b = newGame(seed, NAMES.slice(0, 3 + (seed % 2))).board; expect(b.spiral).toBeUndefined();
+      const hot = b.hexes.filter(h => h.number === 6 || h.number === 8);
+      for (const a of hot) for (const c of hot) if (a.id < c.id) expect(a.vertices.some(v => c.vertices.includes(v))).toBe(false);
+      expect(b.hexes.map(h => h.number).filter((n): n is number => n !== null).sort((x, y) => x - y)).toEqual(std);
+    }
+  });
+});
+
+describe('Trading is always with the current player [CN3081 p.7]', () => {
+  const tradeActions = (): Action[] => [
+    { type: 'bankTrade', give: 'ore', get: 'wool' },
+    { type: 'playerTrade', with: 1, give: { ore: 1 }, get: { wool: 1 } },
+    { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } },
+    { type: 'confirmTrade', with: 1 },
+    { type: 'cancelTrade' },
+  ];
+  it('B-TRADE-09 the actor of every trade action is the current player (only a response comes from the responder)', () => {
+    for (const cur of [0, 1, 2, 3]) {
+      const s = blank(4); s.current = cur;
+      for (const a of tradeActions()) expect(actorFor(s, a)).toBe(cur);
+      for (const who of [0, 1, 2, 3]) expect(actorFor(s, { type: 'respondTrade', player: who, response: 'accept' })).toBe(who);
+    }
+  });
+  it('B-TRADE-09 a response from a player the offer was not made to is rejected; targeted offers reach only the named players', () => {
+    let s = blank(4); fund(s, 0, { ore: 2 }); fund(s, 1, { wool: 2 }); fund(s, 2, { wool: 2 }); fund(s, 3, { wool: 2 });
+    s = must(s, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 }, to: [1, 2] });
+    expect(s.trade!.from).toBe(0); expect(s.trade!.to).toEqual([1, 2]);
+    expect(err(s, { type: 'respondTrade', player: 3, response: 'accept' })).toMatch(/Not offered/);
+    expect(err(s, { type: 'respondTrade', player: 0, response: 'accept' })).toMatch(/Not offered/); // the proposer cannot answer their own offer
+  });
+  it('B-TRADE-09 the offer always belongs to the current player and executes only between them and a player who accepted', () => {
+    let s = blank(4); fund(s, 0, { ore: 2 }); fund(s, 1, { wool: 2 }); fund(s, 2, { wool: 2 }); fund(s, 3, { wool: 2 });
+    s = must(s, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } });
+    s = must(s, { type: 'respondTrade', player: 1, response: 'reject' });
+    s = must(s, { type: 'respondTrade', player: 2, response: 'accept' });
+    expect(err(s, { type: 'confirmTrade', with: 1 })).toMatch(/not accepted/); // rejected
+    expect(err(s, { type: 'confirmTrade', with: 3 })).toMatch(/not accepted/); // never answered
+    expect(err(s, { type: 'confirmTrade', with: 0 })).not.toBeNull();          // cannot trade with yourself
+    const before = s.players.map(p => ({ ...p.hand }));
+    const t = must(s, { type: 'confirmTrade', with: 2 });
+    expect(t.players[0].hand.ore).toBe(before[0].ore - 1); expect(t.players[0].hand.wool).toBe(1);
+    expect(t.players[2].hand.ore).toBe(1); expect(t.players[2].hand.wool).toBe(before[2].wool - 1);
+    expect(t.players[1].hand).toEqual(before[1]); expect(t.players[3].hand).toEqual(before[3]); // bystanders untouched
+    expect(t.trade).toBeNull();
+  });
+  it('B-TRADE-09 the atomic trade and the offer have no field naming a proposer: the current player is always one side', () => {
+    let s = blank(4); s.current = 2; fund(s, 2, { ore: 1 }); fund(s, 1, { wool: 1 }); fund(s, 3, { wool: 1 });
+    const before = s.players.map(p => ({ ...p.hand }));
+    s = must(s, { type: 'playerTrade', with: 3, give: { ore: 1 }, get: { wool: 1 } });
+    expect(s.players[2].hand.wool).toBe(1); expect(s.players[3].hand.ore).toBe(1);
+    expect(s.players[1].hand).toEqual(before[1]); expect(s.players[0].hand).toEqual(before[0]);
+    expect(err(s, { type: 'playerTrade', with: 2, give: { wool: 1 }, get: { ore: 1 } })).not.toBeNull(); // with = current player
+  });
+  it('B-TRADE-09 via the server hub a seat that is not on turn cannot propose, bank-trade, confirm, cancel, or answer for someone else', () => {
+    const store = new Store(':memory:'); const hub = new Hub(store);
+    const host = store.createGuest('h'); const g1 = store.createGuest('a'); const g2 = store.createGuest('b');
+    const room = hub.create(host, { maxPlayers: 4, vpTarget: 10, isPublic: false });
+    hub.join(room.code, g1); hub.join(room.code, g2); expect(hub.start(room, host, 7)).toBeNull();
+    const st = room.state!; st.phase = 'main'; st.current = 0; st.turn = 1; st.setup.index = 6; st.dice = [3, 3];
+    st.players[0].hand.ore = 2; st.players[1].hand.wool = 2; st.players[2].hand.wool = 2; st.players[1].hand.ore = 4;
+    expect(hub.act(room, g1, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } })).toBe('Not your turn');
+    expect(hub.act(room, g1, { type: 'bankTrade', give: 'ore', get: 'wool' })).toBe('Not your turn');
+    expect(hub.act(room, g2, { type: 'bankTrade', give: 'wool', get: 'ore' })).toBe('Not your turn');
+    expect(hub.act(room, g1, { type: 'cancelTrade' })).toBe('Not your turn');
+    expect(hub.act(room, g1, { type: 'confirmTrade', with: 2 })).toBe('Not your turn');
+    expect(hub.act(room, g1, { type: 'playerTrade', with: 2, give: { ore: 1 }, get: { wool: 1 } })).toMatch(/propose/);
+    expect(hub.act(room, host, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 }, to: [1] })).toBeNull();
+    expect(hub.act(room, g2, { type: 'respondTrade', player: 1, response: 'accept' })).toBe('Not your turn'); // answering as someone else
+    expect(hub.act(room, g1, { type: 'respondTrade', player: 0, response: 'accept' })).toBe('Not your turn'); // answering as the proposer
+    expect(hub.act(room, g2, { type: 'respondTrade', player: 2, response: 'accept' })).toMatch(/Not offered/); // not in `to`
+    expect(hub.act(room, g1, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } })).toBe('Not your turn'); // no counter-proposal by others
+    expect(hub.act(room, g1, { type: 'respondTrade', player: 1, response: 'accept' })).toBeNull();
+    expect(hub.act(room, g2, { type: 'confirmTrade', with: 1 })).toBe('Not your turn');
+    expect(hub.act(room, host, { type: 'confirmTrade', with: 1 })).toBeNull();
+    expect(room.state!.players[0].hand.wool).toBe(1); expect(room.state!.players[1].hand.ore).toBe(5);
+    expect(room.state!.players[2].hand).toEqual({ brick: 0, lumber: 0, wool: 2, grain: 0, ore: 0 });
+  });
+});
+
+describe('Hidden information [CN3081 p.5]', () => {
+  const scene = () => {
+    const s = blank(4); setHand(s, 0, { brick: 1, lumber: 2 }); setHand(s, 1, { ore: 4, grain: 3 }); setHand(s, 2, { wool: 5 });
+    s.players[1].dev.knight = 2; s.players[1].newDev.monopoly = 1; s.players[2].dev.victoryPoint = 1; s.players[0].dev.roadBuilding = 1;
+    return s;
+  };
+  it('B-HAND-01 a player sees their own hand and dev cards; others appear only as counts', () => {
+    const s = scene();
+    for (const viewer of [0, 1, 2, 3]) {
+      const v = viewFor(s, viewer);
+      for (const p of v.players) {
+        const real = s.players[p.id]; const n = Object.values(real.hand).reduce((a, b) => a + b, 0);
+        expect(p.handCount).toBe(n);
+        expect(p.devCount).toBe(Object.values(real.dev).reduce((a, b) => a + b, 0) + Object.values(real.newDev).reduce((a, b) => a + b, 0));
+        if (p.id === viewer) { expect(p.hand).toEqual(real.hand); expect(p.dev).toEqual(real.dev); expect(p.newDev).toEqual(real.newDev); }
+        else { expect(p.hand).toBeUndefined(); expect(p.dev).toBeUndefined(); expect(p.newDev).toBeUndefined(); expect(Object.keys(p).sort()).toEqual(['color', 'devCount', 'handCount', 'id', 'knightsPlayed', 'name', 'vp']); }
+      }
+      expect(v.me).toBe(viewer);
+    }
+  });
+  it('B-HAND-01 the deck order, seed and rng never reach a client; only the deck size does', () => {
+    const s = scene();
+    for (const viewer of [0, 1, null]) {
+      const v = viewFor(s, viewer) as any;
+      expect('devDeck' in v).toBe(false); expect('seed' in v).toBe(false); expect('rng' in v).toBe(false);
+      expect(v.devDeckCount).toBe(s.devDeck.length);
+      const j = JSON.stringify(v); expect(j).not.toContain('"devDeck"'); expect(j).not.toContain('"rng"'); expect(j).not.toContain('"seed"');
+    }
+  });
+  it('B-HAND-01 spectators see no hands or dev cards at all', () => {
+    const v = viewFor(scene(), null);
+    expect(v.me).toBeNull();
+    for (const p of v.players) { expect(p.hand).toBeUndefined(); expect(p.dev).toBeUndefined(); expect(p.newDev).toBeUndefined(); }
+    expect(v.players.map(p => p.handCount)).toEqual([3, 7, 5, 0]);
+  });
+  it('B-HAND-01 the serialized view of one viewer contains no other player\'s card numbers', () => {
+    const s = scene(); const v = viewFor(s, 0);
+    const walk = (x: any, path: string, out: string[]) => { if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) walk(y, `${path}.${k}`, out); else out.push(path); };
+    const paths: string[] = []; walk(JSON.parse(JSON.stringify(v)), '', paths);
+    const hidden = paths.filter(p => /^\.players\.[123]\.(hand|dev|newDev)(\.|$)/.test(p));
+    expect(hidden).toEqual([]);
+    expect(paths.filter(p => /^\.players\.0\.(hand|dev|newDev)/.test(p)).length).toBeGreaterThan(0);
+    // mutating the view does not touch the real state
+    v.players[0].hand!.brick = 99; expect(s.players[0].hand.brick).toBe(1);
+  });
+  it('B-HAND-01 after the game is over every hand and dev card is revealed and VP shows the true total', () => {
+    const s = scene(); s.phase = 'over'; s.winner = 2;
+    const v = viewFor(s, 0);
+    for (const p of v.players) { expect(p.hand).toEqual(s.players[p.id].hand); expect(p.dev).toEqual(s.players[p.id].dev); expect(p.newDev).toEqual(s.players[p.id].newDev); expect(p.vp).toBe(totalVP(s, p.id)); }
+    expect(viewFor(s, null).players[2].hand).toEqual(s.players[2].hand);
+    expect(viewFor(s, 0).players[2].vp).toBe(1); // hidden VP card counted now
+    const live = scene(); expect(viewFor(live, 0).players[2].vp).toBe(0); // ... but not while the game runs
+  });
+});
+
+describe('Dice [CN3081 p.6]', () => {
+  it('B-TURN-05 two dice give 2-12 with the 2d6 distribution, each die uniform 1-6 (21 000 distinct rng states)', () => {
+    const base = blank(3); base.phase = 'roll'; const N = 21000;
+    const tot = Array(13).fill(0), die = [Array(7).fill(0), Array(7).fill(0)]; const states = new Set<number>();
+    for (let i = 0; i < N; i++) {
+      const s = structuredClone(base); s.rng = (Math.imul(i + 1, 2654435761) ^ 0x9e3779b9) >>> 0; states.add(s.rng);
+      const r = apply(s, { type: 'roll' }); if (!r.ok) throw new Error(r.error);
+      const [a, b] = r.state.dice!; expect(a >= 1 && a <= 6 && b >= 1 && b <= 6 && Number.isInteger(a) && Number.isInteger(b)).toBe(true);
+      tot[a + b]++; die[0][a]++; die[1][b]++;
+    }
+    expect(states.size).toBe(N);
+    for (let t = 2; t <= 12; t++) {
+      const p = (6 - Math.abs(t - 7)) / 36; const sigma = Math.sqrt(N * p * (1 - p));
+      expect(tot[t]).toBeGreaterThan(0); expect(Math.abs(tot[t] - N * p)).toBeLessThan(4.5 * sigma);
+    }
+    expect(tot[0] + tot[1]).toBe(0); expect(tot.reduce((a, b) => a + b, 0)).toBe(N);
+    const sd = Math.sqrt(N * (1 / 6) * (5 / 6));
+    for (const d of die) for (let f = 1; f <= 6; f++) expect(Math.abs(d[f] - N / 6)).toBeLessThan(4.5 * sd);
+  }, 120000);
 });

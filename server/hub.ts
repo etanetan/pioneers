@@ -1,10 +1,10 @@
 import { randomInt } from 'node:crypto';
-import { Action, GameState, ClientState, COLORS, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
+import { Action, GameState, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import { Store, User } from './db';
 import { BotLevel, BOT_LEVELS, nextBotStep } from '../src/bots';
 
 export interface Settings {
-  ruleset: 'base'; maxPlayers: 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
+  ruleset: 'base'; scenario: ScenarioId; maxPlayers: 3 | 4; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
 }
 export interface Seat { userId: number; name: string; isGuest: boolean; bot?: BotLevel }
 export interface ChatMsg { name: string; seat: number; text: string; at: number; logIndex: number }
@@ -19,11 +19,12 @@ export interface RoomView {
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-export const DEFAULTS: Settings = { ruleset: 'base', maxPlayers: 4, vpTarget: 10, bots: 0, botLevel: 'smart', isPublic: false, turnTimer: 0 };
+export const DEFAULTS: Settings = { ruleset: 'base', scenario: 'base', maxPlayers: 4, vpTarget: 10, bots: 0, botLevel: 'smart', isPublic: false, turnTimer: 0 };
 
 export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
   const s = { ...base };
   if (input && typeof input === 'object') {
+    if (input.scenario === 'base' || (typeof input.scenario === 'string' && (SF_SCENARIOS as string[]).includes(input.scenario))) s.scenario = input.scenario;
     if (input.maxPlayers === 3 || input.maxPlayers === 4) s.maxPlayers = input.maxPlayers;
     if (Number.isInteger(input.vpTarget) && input.vpTarget >= 5 && input.vpTarget <= 20) s.vpTarget = input.vpTarget;
     if (typeof input.isPublic === 'boolean') s.isPublic = input.isPublic;
@@ -32,7 +33,7 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
     if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
   }
   if (s.bots > s.maxPlayers - 1) s.bots = s.maxPlayers - 1;
-  return s; // ruleset fixed to base until M4
+  return s;
 }
 
 export class Hub {
@@ -40,7 +41,7 @@ export class Hub {
   online = new Map<string, Map<number, number>>(); // code -> userId -> connection count
   onChange: (code: string) => void = () => {};
   constructor(public store: Store, public now: () => number = Date.now) {
-    for (const j of store.allRooms()) { const r: Room = JSON.parse(j); this.rooms.set(r.code, r); }
+    for (const j of store.allRooms()) { const r: Room = JSON.parse(j); r.settings.scenario ??= 'base'; this.rooms.set(r.code, r); }
   }
 
   private save(r: Room) { this.store.saveRoom(r.code, JSON.stringify(r)); this.onChange(r.code); }
@@ -93,7 +94,8 @@ export class Hub {
     if (r.seats.length + r.settings.bots < 3) return 'Need at least 3 players (add bots?)';
     const BOT_NAMES = ['Ada', 'Bram', 'Cleo'];
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
-    r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.vpTarget });
+    // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
+    r.state = newGame(seed, r.seats.map(s => s.name), { vpTarget: r.settings.scenario === 'base' ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, rollForFirst: true });
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
   }
 
@@ -179,7 +181,9 @@ export class Hub {
 
   publicList() {
     return [...this.rooms.values()].filter(r => r.settings.isPublic && r.status === 'lobby' && r.seats.length + r.settings.bots < r.settings.maxPlayers)
-      .map(r => ({ code: r.code, host: r.seats[0].name, players: r.seats.length, maxPlayers: r.settings.maxPlayers, vpTarget: r.settings.vpTarget }));
+      .map(r => ({ code: r.code, host: r.seats[0].name, players: r.seats.length, maxPlayers: r.settings.maxPlayers, scenario: r.settings.scenario,
+        scenarioName: r.settings.scenario === 'base' ? 'Base game' : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].name,
+        vpTarget: r.settings.scenario === 'base' ? r.settings.vpTarget : SCENARIOS[r.settings.scenario as Exclude<ScenarioId, 'base'>].vp }));
   }
   mine(u: User) {
     return [...this.rooms.values()].filter(r => this.seatOf(r, u) !== null && r.status !== 'over')

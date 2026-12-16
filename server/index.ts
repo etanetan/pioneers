@@ -55,10 +55,13 @@ const server = http.createServer(async (req, res) => {
       if (!r?.state) return send(res, 404, { error: 'no game' });
       const st: any = r.state;
       for (const k of ['phase', 'current', 'devPlayedThisTurn', 'dice', 'afterRobber', 'robber']) if (k in b.patch) st[k] = b.patch[k];
+      if (b.patch.bank) Object.assign(st.bank, b.patch.bank);
+      if (b.patch.sf) for (const k of ['pirate', 'gold', 'afterGold', 'shipMoved', 'shipsNew', 'bonus']) if (k in b.patch.sf) st.sf[k] = b.patch.sf[k];
+      if (b.patch.hexes) for (const [hid, h] of Object.entries(b.patch.hexes)) Object.assign(st.board.hexes[Number(hid)], h); // e.g. {"5":{"terrain":"gold","number":8}}
       for (const [pid, h] of Object.entries(b.patch.hand ?? {})) Object.assign(st.players[Number(pid)].hand, h);
       for (const [pid, d] of Object.entries(b.patch.dev ?? {})) Object.assign(st.players[Number(pid)].dev, d);
       for (const [pid, d] of Object.entries(b.patch.newDev ?? {})) Object.assign(st.players[Number(pid)].newDev, d);
-      hub.onChange(r.code); return send(res, 200, { ok: true });
+      (hub as any).save(r); return send(res, 200, { ok: true }); // save() persists too, so a tsx-watch restart doesn't revert the patch
     }
     if (path === '/api/rooms/mine') return send(res, 200, { rooms: me ? hub.mine(me) : [] });
     if (path === '/api/rooms' && m === 'POST') {

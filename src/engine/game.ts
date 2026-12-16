@@ -40,7 +40,7 @@ const SF_CFG: Record<Exclude<ScenarioId, 'base'>, Partial<SfState>> = {
   desert: { islandBonus: 2, startRegions: [0], pirateInPlay: true },
   tribe: { numberedOnly: true, startRegions: [0], pirateInPlay: true },
   cloth: { noSettleRegions: [2, 3, 4, 5], noRobberRegions: [2, 3, 4, 5], setupRounds: 3, payRound: 2, longestRouteInPlay: false, pirateInPlay: true },
-  pirates: { startRegions: [0], longestRouteInPlay: false, largestArmyInPlay: false, pirateInPlay: true },
+  pirates: { startRegions: [0], longestRouteInPlay: false, largestArmyInPlay: false, pirateInPlay: false },
   wonders: { islandBonus: 1, startRegions: [0], pirateInPlay: false },
 };
 
@@ -105,19 +105,32 @@ function rollForFirst(s: GameState) {
 /** Forgotten Tribe: 8 VP tokens + 4 face-down dev cards + 6 port tokens lie on sea edges next to the small islands (CN3083 p.12). */
 function initTribe(s: GameState) {
   const b = s.board; const small = new Set(b.hexes.filter(h => isLandTerrain(h.terrain) && h.region >= 1).map(h => h.id));
-  const cand = b.edges.filter(e => e.hexes.every(h => !isLandHex(b, h)) && (e.hexes.length === 1 || true)
-    && [e.a, e.b].some(v => b.vertices[v].hexes.some(h => small.has(h))));
-  const order = shuffle(s, cand.map(e => e.id)); const used = new Set<number>();
-  const take = (): number | null => {
-    for (const e of order) { const ed = b.edges[e]; if (used.has(e) || used.has(-1 - ed.a) || used.has(-1 - ed.b)) continue; used.add(e); used.add(-1 - ed.a); used.add(-1 - ed.b); return e; }
-    return null;
-  };
+  const near = (e: { a: number; b: number }) => [e.a, e.b].some(v => b.vertices[v].hexes.some(h => small.has(h)));
+  const noPirate = (e: { hexes: number[] }) => !(s.sf.pirate !== null && e.hexes.includes(s.sf.pirate));
+  // tier 1: open-water edges leaving the small islands; tier 2 (cramped maps): also the islands' own coastal edges (never the big island's)
+  const tier1 = b.edges.filter(e => e.hexes.every(h => !isLandHex(b, h)) && noPirate(e) && near(e));
+  const tier2 = b.edges.filter(e => !tier1.includes(e) && edgeSea(b, e.id) && noPirate(e) && e.hexes.some(h => small.has(h))
+    && !e.hexes.some(h => isLandHex(b, h) && !small.has(h)));
+  const picked: number[] = []; const used = new Set<number>();
+  // within a tier: first pass keeps tokens off shared corners, second pass only needs distinct edges
+  for (const tier of [tier1, tier2]) {
+    const order = shuffle(s, tier.map(e => e.id));
+    for (const strict of [true, false]) {
+      for (const e of order) {
+        if (picked.length >= 18) break;
+        const ed = b.edges[e]; if (picked.includes(e)) continue;
+        if (strict && (used.has(ed.a) || used.has(ed.b))) continue;
+        picked.push(e); used.add(ed.a); used.add(ed.b);
+      }
+    }
+  }
+  if (picked.length < 18) throw new Error('Forgotten Tribe map has too few token edges');
   const toks: (import('./types').EdgeToken)[] = [];
   for (let i = 0; i < 8; i++) toks.push({ kind: 'vp' });
   for (let i = 0; i < 4; i++) toks.push({ kind: 'dev', card: s.devDeck.pop()! });
   const ports: ('any' | Resource)[] = shuffle(s, ['brick', 'lumber', 'wool', 'grain', 'ore', 'any'] as ('any' | Resource)[]);
   for (const p of ports) toks.push({ kind: 'port', port: p });
-  for (const t of toks) { const e = take(); if (e !== null) s.sf.tokens[e] = t; }
+  toks.forEach((t, i) => { s.sf.tokens[picked[i]] = t; });
 }
 
 /** Who must send this action (server uses this to authorize). */
@@ -163,7 +176,7 @@ export function legalSettlement(s: Geo, p: number, v: number, needRoad: boolean)
   if (sf) {
     if (sf.noSettleRegions.length && vx.hexes.some(h => isLandHex(s.board, h) && sf.noSettleRegions.includes(s.board.hexes[h].region))) return false;
     if (sf.numberedOnly && !vx.hexes.some(h => s.board.hexes[h].number !== null)) return false;
-    if (sf.pirates && (piratesBlockedVertex(s as GameState, v) || vx.neighbors.some(n => piratesBlockedVertex(s as GameState, n)))) return false;
+    if (sf.pirates && piratesBlockedVertex(s as GameState, p, v)) return false;
   }
   if (needRoad && !vx.edges.some(e => s.roads[e] === p || shipAt(s, e) === p)) return false;
   return true;
@@ -432,7 +445,7 @@ function steal(s: GameState, thief: number, victim: number) {
 function finishSetupPiece(s: GameState) {
   s.setup.step = 'settlement'; s.setup.lastVertex = null; s.setup.index++;
   if (s.setup.index >= s.sf.setupRounds * s.players.length) {
-    s.phase = 'roll'; s.current = s.first; s.turn = 1; s.log.push('Setup complete. Roll the dice!');
+    s.phase = 'roll'; s.current = s.first; s.turn = 1; s.sf.shipsNew = []; s.log.push('Setup complete. Roll the dice!');
   } else s.current = setupPlayer(s);
 }
 
@@ -578,11 +591,14 @@ function step(s: GameState, a: Action): string | null {
         for (const p of s.players) { const n = total(p.hand); if (n > 7) s.discards[p.id] = Math.floor(n / 2); }
         s.afterRobber = 'main';
         s.phase = Object.keys(s.discards).length ? 'discard' : 'robber';
+        for (const k of Object.keys(s.sf.gold)) if (goldDue(s, Number(k)) === 0) delete s.sf.gold[Number(k)];
+        if (Object.keys(s.sf.gold).length) { s.sf.afterGold = s.phase; s.phase = 'gold'; } // pirate-raid prizes are chosen before the 7 resolves
       } else {
         produce(s, sum);
         if (s.scenario === 'cloth') clothProduce(s, sum);
         s.phase = 'main';
         if (Object.keys(s.sf.gold).length) { s.sf.afterGold = 'main'; s.phase = 'gold'; }
+        if (s.scenario === 'cloth') checkWin(s); // cloth VP from production
       }
       return null;
     }
@@ -621,6 +637,7 @@ function step(s: GameState, a: Action): string | null {
         } else if (a.victim !== undefined) return 'No such victim';
       }
       s.phase = s.afterRobber;
+      if (s.scenario === 'cloth') checkWin(s); // stolen cloth may reach the target
       return null;
     }
     case 'buildCity': {
@@ -756,7 +773,7 @@ function step(s: GameState, a: Action): string | null {
     case 'endTurn': {
       s.trade = null;
       if (s.phase !== 'main') return 'Cannot end turn now';
-      if (s.scenario === 'pirates') { piratesEndOfAction(s, s.current); if ((s.phase as string) === 'over') return null; }
+      if (s.scenario === 'pirates') { piratesEndOfAction(s, s.current); checkWin(s); if ((s.phase as string) === 'over') return null; }
       for (const k of Object.keys(me.newDev) as DevType[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; }
       if (s.scenario === 'cloth') { clothEndTurn(s); if ((s.phase as string) === 'over') return null; }
       s.current = (s.current + 1) % s.players.length;

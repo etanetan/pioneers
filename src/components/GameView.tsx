@@ -1,12 +1,15 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COSTS, RESOURCES, legalRoad, legalSettlement, tradeRatio } from '@/engine';
-import type { Action, ClientState, Hand, Resource } from '@/engine';
+import { COSTS, RESOURCES, SCENARIOS, goldDue, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
+import type { Action, ClientState, GameState, Hand, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK } from './Board';
 import PanZoom from './PanZoom';
+import { RulesSheet, SC_ICON } from './ScenarioPanels';
+import { chatFromOthers, unreadChat } from '@/lib/chat';
 
-type Mode = null | 'road' | 'settlement' | 'city';
+type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
+type Victim = { hex: number; kind: 'robber' | 'pirate' };
 const sum = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const afford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 const DEV_LABEL: Record<string, string> = { knight: 'Knight', victoryPoint: 'Victory Point', roadBuilding: 'Road Building', yearOfPlenty: 'Year of Plenty', monopoly: 'Monopoly' };
@@ -21,82 +24,157 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const mine = me !== null ? s.players[me] : null;
   const [mode, setMode] = useState<Mode>(null);
   const [panel, setPanel] = useState<null | 'trade' | 'counter'>(null);
-  const [victimHex, setVictimHex] = useState<number | null>(null);
+  const [victim, setVictim] = useState<Victim | null>(null);
   const [devPick, setDevPick] = useState<null | 'yearOfPlenty' | 'monopoly'>(null);
-  const setupP = s.players.length ? (s.setup.index < s.players.length ? s.setup.index : 2 * s.players.length - 1 - s.setup.index) : 0;
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [placeKind, setPlaceKind] = useState<'road' | 'ship'>('road');
+  const [selShip, setSelShip] = useState<number | null>(null);
+  const g = s as unknown as GameState; // engine helpers only read board/buildings/roads/sf/phase/bank/robber — all present in the client view
+  const sc = s.scenario !== 'base';
   const setup = s.phase === 'setup';
+  const setupP = s.players.length ? setupPlayer(g) : 0;
   const actor = setup ? setupP : s.current;
   const myTurn = me !== null && actor === me;
   const sp = actor;
 
   const compact = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px), (max-height: 500px)').matches;
   const [feedOpen, setFeedOpen] = useState(!compact);
-  const feedLen = s.log.length + room.chat.length;
-  const seen = useRef(feedLen);
-  useEffect(() => { if (feedOpen) seen.current = feedLen; }, [feedOpen, feedLen]);
-  const unread = feedLen - seen.current;
+  // unread badge = new CHAT messages from other players only (never game-log lines)
+  const seen = useRef(chatFromOthers(room.chat, me));
+  useEffect(() => { if (feedOpen) seen.current = chatFromOthers(room.chat, me); }, [feedOpen, room.chat, me]);
+  const unread = unreadChat(room.chat, me, seen.current);
 
   // reset local mode whenever phase/turn changes
-  useEffect(() => { setMode(null); }, [s.turn, s.phase]);
+  useEffect(() => { setMode(null); setSelShip(null); setPlaceKind('road'); }, [s.turn, s.phase, s.setup.index, s.setup.step]);
 
-  const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : 'road') : s.phase === 'roadBuilding' ? 'road' : mode;
+  // roads vs ships: during setup / Road Building the player picks which piece to place (default road; ship if no road fits)
+  const freePlacing = myTurn && ((setup && s.setup.step === 'road') || s.phase === 'roadBuilding');
+  const roadOk = useMemo(() => !freePlacing ? false : s.board.edges.some(e => setup ? legalSetupRoad(g, e.id) : legalRoad(s, sp, e.id)), [s, freePlacing, setup, sp]);
+  const shipOk = useMemo(() => !freePlacing || !sc ? false : s.board.edges.some(e => setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)), [s, freePlacing, setup, sp, sc]);
+  const freeKind: 'road' | 'ship' = placeKind === 'ship' && shipOk ? 'ship' : !roadOk && shipOk ? 'ship' : 'road';
+  const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : freeKind) : s.phase === 'roadBuilding' ? freeKind : s.phase === 'main' ? mode : null;
+
+  const moveOpts = useMemo(() => myTurn && s.phase === 'main' && sc ? shipMoveOptions(g, sp) : [], [s, myTurn, sp, sc]);
+  const movableShips = useMemo(() => new Set(effMode === 'moveShip' ? moveOpts.map(o => o.from) : []), [moveOpts, effMode]);
 
   const vertexSpots = useMemo(() => {
     const out = new Set<number>();
     if (!myTurn) return out;
-    if (effMode === 'settlement' && (setup || s.phase === 'main')) s.board.vertices.forEach(v => legalSettlement(s, sp, v.id, !setup) && out.add(v.id));
+    if (effMode === 'settlement' && setup) s.board.vertices.forEach(v => legalSetupSettlement(g, sp, v.id) && out.add(v.id));
+    else if (effMode === 'settlement' && s.phase === 'main') s.board.vertices.forEach(v => legalSettlement(s, sp, v.id, true) && out.add(v.id));
     if (effMode === 'city' && s.phase === 'main') s.board.vertices.forEach(v => s.buildings[v.id]?.owner === sp && s.buildings[v.id]!.kind === 'settlement' && out.add(v.id));
     return out;
   }, [s, effMode, setup, sp, myTurn]);
   const edgeSpots = useMemo(() => {
     const out = new Set<number>();
     if (!myTurn || effMode !== 'road') return out;
-    if (setup) s.board.edges.forEach(e => (e.a === s.setup.lastVertex || e.b === s.setup.lastVertex) && s.roads[e.id] === null && out.add(e.id));
+    if (setup) s.board.edges.forEach(e => legalSetupRoad(g, e.id) && out.add(e.id));
     else if (s.phase === 'main' || s.phase === 'roadBuilding') s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
     return out;
   }, [s, effMode, setup, sp, myTurn]);
-  const hexSpots = useMemo(() => new Set(myTurn && s.phase === 'robber' ? s.board.hexes.filter(h => h.id !== s.robber).map(h => h.id) : []), [s, myTurn]);
+  const shipSpots = useMemo(() => {
+    const out = new Set<number>();
+    if (!myTurn) return out;
+    if (effMode === 'ship') s.board.edges.forEach(e => (setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)) && out.add(e.id));
+    else if (effMode === 'moveShip' && selShip !== null) moveOpts.find(o => o.from === selShip)?.to.forEach(e => out.add(e));
+    return out;
+  }, [s, effMode, setup, sp, myTurn, selShip, moveOpts]);
+  // robber phase: one target set — land hexes move the robber, sea hexes move the pirate
+  const robberFree = s.robber < 0; // Pirate Islands: no robber; a 7 steals from a player instead
+  const hexSpots = useMemo(() => {
+    const out = new Set<number>();
+    if (!myTurn || s.phase !== 'robber' || robberFree) return out;
+    robberHexes(g).forEach(h => out.add(h)); pirateHexes(g).forEach(h => h !== null && out.add(h));
+    return out;
+  }, [s, myTurn, robberFree]);
 
-  const victimsOf = (hex: number) => {
+  const cardsOf = (p: number) => s.players[p].handCount;
+  const robberVictims = (hex: number) => {
     const set = new Set<number>();
-    s.board.hexes[hex].vertices.forEach(v => { const b = s.buildings[v]; if (b && b.owner !== s.current && s.players[b.owner].handCount > 0) set.add(b.owner); });
+    s.board.hexes[hex].vertices.forEach(v => { const b = s.buildings[v]; if (b && b.owner !== s.current && cardsOf(b.owner) > 0) set.add(b.owner); });
     return [...set];
   };
-  const onHex = (h: number) => { const v = victimsOf(h); if (v.length > 1) setVictimHex(h); else act({ type: 'moveRobber', hex: h, victim: v[0] }); };
+  const pirateVictims = (hex: number) => {
+    const set = new Set<number>();
+    s.board.edges.forEach(e => { const o = s.sf.ships[e.id]; if (e.hexes.includes(hex) && o !== null && o !== s.current && (cardsOf(o) > 0 || (s.sf.cloth?.held[o] ?? 0) > 0)) set.add(o); });
+    return [...set];
+  };
+  const onHex = (h: number) => {
+    const sea = s.board.hexes[h].terrain === 'sea';
+    const v = sea ? pirateVictims(h) : robberVictims(h);
+    const cloth = sea && s.scenario === 'cloth' && v.some(x => (s.sf.cloth?.held[x] ?? 0) > 0);
+    if (v.length > 1 || cloth) setVictim({ hex: h, kind: sea ? 'pirate' : 'robber' });
+    else act(sea ? { type: 'movePirate', hex: h, victim: v[0] } : { type: 'moveRobber', hex: h, victim: v[0] });
+  };
   const onVertex = (v: number) => { act(effMode === 'city' ? { type: 'buildCity', vertex: v } : { type: 'placeSettlement', vertex: v }); setMode(null); };
-  const onEdge = (e: number) => { act({ type: 'placeRoad', edge: e }); if (s.phase !== 'roadBuilding') setMode(null); };
+  const onEdge = (e: number) => { act({ type: 'placeRoad', edge: e }); if (s.phase === 'main') setMode(null); };
+  const onShipSpot = (e: number) => {
+    if (effMode === 'moveShip' && selShip !== null) { act({ type: 'moveShip', from: selShip, to: e }); setSelShip(null); setMode(null); return; }
+    act({ type: 'placeShip', edge: e }); if (s.phase === 'main') setMode(null);
+  };
+  const onShipPick = (e: number) => setSelShip(selShip === e ? null : e);
 
   const myColor = mine?.color ?? '#fff';
   const hand = mine?.hand;
   const canBuild = myTurn && s.phase === 'main' && !!hand;
   const iOweDiscard = me !== null && s.phase === 'discard' && !!s.discards[me];
+  const iOweGold = me !== null && s.phase === 'gold' && (s.sf.gold[me] ?? 0) > 0 && goldDue(g, me) > 0;
+  const goldWaiting = Object.keys(s.sf.gold).map(Number).filter(p => goldDue(g, p) > 0);
 
   const prompt = (() => {
     const nm = (i: number) => s.players[i].name;
     if (s.phase === 'over') return `🏆 ${nm(s.winner!)} wins!`;
-    if (setup) return myTurn ? `Place your ${s.setup.step}` : `${nm(sp)} is placing a ${s.setup.step}…`;
+    if (setup) return myTurn
+      ? (s.setup.step === 'settlement' ? 'Place your settlement' : sc ? 'Place a road or a ship next to it' : 'Place your road')
+      : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? 'settlement' : sc ? 'road or ship' : 'road'}…`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
     if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
-    if (s.phase === 'robber') return myTurn ? 'Move the robber — pick a hex' : `${nm(s.current)} is moving the robber…`;
-    if (s.phase === 'roadBuilding') return myTurn ? `Place ${s.freeRoads} free road(s)` : `${nm(s.current)} is placing roads…`;
+    if (s.phase === 'gold') return iOweGold ? `🪙 Gold! Pick ${goldDue(g, me!)} resource${goldDue(g, me!) > 1 ? 's' : ''}` : `Waiting for gold picks (${goldWaiting.map(nm).join(', ') || '…'})`;
+    if (s.phase === 'robber') return robberFree
+      ? (myTurn ? 'Rolled a 7 — steal a card from a player' : `${nm(s.current)} is stealing…`)
+      : myTurn ? (s.sf.pirateInPlay ? 'Move the robber (land) or the pirate (sea)' : 'Move the robber — pick a hex') : `${nm(s.current)} is moving the robber…`;
+    if (s.phase === 'roadBuilding') return myTurn ? `Place ${s.freeRoads} free ${sc ? 'road/ship' : 'road'}(s)` : `${nm(s.current)} is placing roads…`;
+    if (effMode === 'moveShip') return selShip === null ? 'Pick one of your glowing ships to move' : 'Pick where the ship goes';
     return myTurn ? 'Your turn' : `${nm(s.current)}'s turn`;
   })();
 
+  const victimList = victim ? (victim.kind === 'pirate' ? pirateVictims(victim.hex) : robberVictims(victim.hex)) : [];
+  const stealable = s.players.filter(p => p.id !== s.current && p.handCount > 0);
+
   return (
-    <div className="gv" data-testid="game-view">
+    <div className="gv" data-testid="game-view" data-scenario={s.scenario}>
       <div className="boardwrap">
-        <PanZoom><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex} /></PanZoom>
+        <PanZoom><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
+          shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick} /></PanZoom>
       </div>
 
       <div className="topbar">
         <div className="chip">Game <b>{room.code}</b></div>
         <div className="chip">🏆 {s.vpTarget} VP</div>
+        {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
         {!connected && <div className="chip warn">Reconnecting…</div>}
-        <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread">{unread}</i> : null}</button>
+        <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread" data-testid="unread">{unread}</i> : null}</button>
       </div>
       <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
       {error && <div className="toast" data-testid="toast">{error}</div>}
+
+      {/* contextual controls: road/ship toggle, move-ship, pirate-to-frame */}
+      {myTurn && sc && (freePlacing || s.phase === 'main' || s.phase === 'robber') && (
+        <div className="modebar" data-testid="modebar">
+          {freePlacing && roadOk && shipOk && <>
+            <button className={'tab' + (freeKind === 'road' ? ' on' : '')} data-testid="kind-road" onClick={() => setPlaceKind('road')}>🛤️ Road</button>
+            <button className={'tab' + (freeKind === 'ship' ? ' on' : '')} data-testid="kind-ship" onClick={() => setPlaceKind('ship')}>⛵ Ship</button>
+          </>}
+          {s.phase === 'main' && moveOpts.length > 0 && (
+            <button className={'tab' + (effMode === 'moveShip' ? ' on' : '')} data-testid="move-ship" onClick={() => { setSelShip(null); setMode(effMode === 'moveShip' ? null : 'moveShip'); }}>⛵ Move a ship</button>
+          )}
+          {s.phase === 'main' && sc && s.sf.shipMoved && <span className="chip">ship moved</span>}
+          {s.phase === 'robber' && s.sf.pirateInPlay && !robberFree && s.sf.pirate !== null && (
+            <button className="tab" data-testid="pirate-frame" onClick={() => act({ type: 'movePirate', hex: null })}>🏴‍☠️ Put pirate on the frame</button>
+          )}
+        </div>
+      )}
 
       <Players s={s} room={room} />
       <Feed s={s} room={room} send={send} open={feedOpen} setOpen={setFeedOpen} />
@@ -108,13 +186,29 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
       {panel && mine && hand && <TradeComposer s={s} me={me!} hand={hand} counter={panel === 'counter'} act={act} onClose={() => setPanel(null)} />}
       {iOweDiscard && hand && <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />}
-      {victimHex !== null && (
-        <div className="modal"><div className="panel">
-          <h3>Steal from…</h3>
-          <div className="row">{victimsOf(victimHex).map(v => <button key={v} className="cta" style={{ background: s.players[v].color }} onClick={() => { act({ type: 'moveRobber', hex: victimHex, victim: v }); setVictimHex(null); }}>{s.players[v].name} ({s.players[v].handCount})</button>)}</div>
+      {iOweGold && hand && <GoldModal owe={goldDue(g, me!)} bank={s.bank} act={act} me={me!} />}
+      {victim && (
+        <div className="modal" data-testid="victim-modal"><div className="panel">
+          <div className="mh"><h3>{victim.kind === 'pirate' ? '🏴‍☠️ Steal from…' : 'Steal from…'}</h3><button className="link" onClick={() => setVictim(null)}>✕</button></div>
+          <div className="row">{victimList.flatMap(v => {
+            const pl = s.players[v]; const cloth = s.sf.cloth?.held[v] ?? 0;
+            const go = (c: boolean) => { act(victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
+            const out = [];
+            if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="cta" data-testid={`victim-${v}`} style={{ background: pl.color }} onClick={() => go(false)}>{pl.name} ({pl.handCount} cards)</button>);
+            if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="cta" data-testid={`victim-${v}-cloth`} style={{ background: pl.color }} onClick={() => go(true)}>{pl.name} 🧵 cloth ({cloth})</button>);
+            return out;
+          })}</div>
+        </div></div>
+      )}
+      {myTurn && s.phase === 'robber' && robberFree && (
+        <div className="modal" data-testid="steal-modal"><div className="panel">
+          <h3>Rolled a 7 — steal a card from…</h3>
+          <div className="row">{stealable.map(p => <button key={p.id} className="cta" data-testid={`steal-${p.id}`} style={{ background: p.color }} onClick={() => act({ type: 'moveRobber', hex: 0, victim: p.id })}>{p.name} ({p.handCount})</button>)}
+            {stealable.length === 0 && <button className="cta" data-testid="steal-none" onClick={() => act({ type: 'moveRobber', hex: 0 })}>Nobody has cards — continue</button>}</div>
         </div></div>
       )}
       {devPick && <DevPick kind={devPick} act={act} onClose={() => setDevPick(null)} />}
+      {rulesOpen && <RulesSheet s={s} me={me} act={act} onClose={() => setRulesOpen(false)} />}
       {s.phase === 'over' && <Winner s={s} room={room} />}
     </div>
   );
@@ -131,12 +225,16 @@ function Timer({ room }: { room: RoomView }) {
 }
 
 function Players({ s, room }: { s: ClientState; room: RoomView }) {
+  const cur = s.phase === 'setup' ? setupPlayer(s as unknown as GameState) : s.current;
+  const wonderOf = (id: number) => s.sf.wonders?.tiles.find(t => t.owner === id);
   return (
     <div className="players">
       {s.players.map(p => {
-        const cur = (s.phase === 'setup' ? (s.setup.index < s.players.length ? s.setup.index : 2 * s.players.length - 1 - s.setup.index) : s.current) === p.id;
+        const bonus = s.sf.bonus[p.id] ?? 0; const cloth = s.sf.cloth?.held[p.id]; const w = wonderOf(p.id);
+        const ships = s.sf.ships.filter(o => o === p.id).length;
+        const fort = s.sf.pirates?.fortresses.find(f => f.player === p.id);
         return (
-          <div key={p.id} className={'pp' + (cur ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color }} data-testid={`player-${p.id}`}>
+          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color }} data-testid={`player-${p.id}`}>
             <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
             <div className="pi">
               <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}</div>
@@ -146,6 +244,11 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
                 <span title="Knights played">⚔️ {p.knightsPlayed}</span>
                 {s.longestRoad.holder === p.id && <span title="Longest Road">🛣️</span>}
                 {s.largestArmy.holder === p.id && <span title="Largest Army">🛡️</span>}
+                {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`}>⛵ {ships}</span>}
+                {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
+                {cloth !== undefined && <span title="Cloth tokens (2 = 1 VP)" data-testid={`cloth-${p.id}`}>🧵 {cloth}</span>}
+                {w && <span title={`Wonder: ${w.id}, level ${w.level}`} data-testid={`wonder-lvl-${p.id}`}>🏛️ L{w.level}</span>}
+                {fort && <span title="Pirate fortress" data-testid={`fort-${p.id}`}>🏴‍☠️ {fort.captured ? '✓' : fort.lairs}</span>}
               </div>
             </div>
             <div className="vp" title="Victory points">{p.vp}</div>
@@ -164,7 +267,11 @@ function colorize(text: string, s: ClientState) {
     return p ? <b key={i} style={{ color: p.color }}>{part}</b> : <span key={i}>{part}</span>;
   });
 }
-const logIcon = (l: string) => /rolls/.test(l) ? '🎲' : /steals/.test(l) ? '🥷' : /trade|offer|counter|accepts|declines/.test(l) ? '🤝' : /builds|settlement|city/.test(l) ? '🏠' : /discard/.test(l) ? '🗑️' : /wins/.test(l) ? '🏆' : /Longest|Largest/.test(l) ? '🎖️' : /plays|buys/.test(l) ? '📜' : '•';
+const logIcon = (l: string) => /rolls/.test(l) ? '🎲'
+  : /pirate fleet|raid|captur|fortress/i.test(l) ? '🏴‍☠️' : /pirate/i.test(l) ? '🏴‍☠️'
+  : /gold/i.test(l) ? '🪙' : /discovers|fog/i.test(l) ? '🌫️' : /moves a ship|ship|warship/i.test(l) ? '⛵'
+  : /token|port/i.test(l) ? '🎖️' : /cloth|village/i.test(l) ? '🧵' : /wonder/i.test(l) ? '🏛️' : /new island/i.test(l) ? '🏝️'
+  : /steals/.test(l) ? '🥷' : /trade|offer|counter|accepts|declines/.test(l) ? '🤝' : /builds|settlement|city/.test(l) ? '🏠' : /discard/.test(l) ? '🗑️' : /wins/.test(l) ? '🏆' : /Longest|Largest/.test(l) ? '🎖️' : /plays|buys/.test(l) ? '📜' : '•';
 
 function Feed({ s, room, send, open, setOpen }: { s: ClientState; room: RoomView; send: (m: object) => void; open: boolean; setOpen: (o: boolean) => void }) {
   const [text, setText] = useState('');
@@ -211,28 +318,31 @@ function HandBar({ s, mine, act, myTurn, onDevPick }: { s: ClientState; mine: Cl
     else if (k === 'yearOfPlenty' || k === 'monopoly') onDevPick(k);
   };
   const devKinds = Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
+  const kinds = RESOURCES.filter(r => hand[r] > 0).length + devKinds.length;
   return (
-    <div className="hand" data-testid="hand">
+    <div className={'hand' + (kinds >= 7 ? ' tight' : kinds >= 5 ? ' snug' : '')} data-testid="hand">
       <div className="gains">{gained.map(g => <span key={g.id} className={'gain ' + (g.n > 0 ? 'plus' : 'minus')}>{g.n > 0 ? '+' : ''}{g.n} {RES_ICON[g.r]}</span>)}</div>
-      <div className="cards">
-        {RESOURCES.map(r => hand[r] > 0 ? (
-          <div key={r} className="stack" data-testid={`hand-${r}`} data-n={hand[r]}>
-            {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ left: i * 10 }}><Card r={r} /></div>)}
-            <div className="badge-n">{hand[r]}</div>
-          </div>
-        ) : null)}
-        {sum(hand) === 0 && <div className="hint">No resource cards yet</div>}
-        {devKinds.length > 0 && <div className="sep" />}
-        {devKinds.map(k => {
-          const playable = dev[k as keyof typeof dev]; const fresh = nd[k as keyof typeof nd];
-          const can = canPlay && playable > 0 && k !== 'victoryPoint' && (s.phase === 'roll' || s.phase === 'main');
-          return (
-            <div key={k} className={'dev' + (can ? ' click' : '') + (playable === 0 ? ' dim' : '')} data-testid={`dev-${k}`} onClick={() => can && play(k)} title={`${DEV_LABEL[k]}${fresh ? ` (${fresh} new — playable next turn)` : ''}`}>
-              <div className="ci">{DEV_ICON[k]}</div><div className="dl">{DEV_LABEL[k]}</div>
-              <div className="badge-n">{playable + fresh}</div>
+      <div className="handscroll" data-testid="hand-scroll">
+        <div className="cards">
+          {RESOURCES.map(r => hand[r] > 0 ? (
+            <div key={r} className="stack" data-testid={`hand-${r}`} data-n={hand[r]}>
+              {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ left: i * 10 }}><Card r={r} /></div>)}
+              <div className="badge-n">{hand[r]}</div>
             </div>
-          );
-        })}
+          ) : null)}
+          {sum(hand) === 0 && <div className="hint">No resource cards yet</div>}
+          {devKinds.length > 0 && <div className="sep" />}
+          {devKinds.map(k => {
+            const playable = dev[k as keyof typeof dev]; const fresh = nd[k as keyof typeof nd];
+            const can = canPlay && playable > 0 && k !== 'victoryPoint' && (s.phase === 'roll' || s.phase === 'main');
+            return (
+              <div key={k} className={'dev' + (can ? ' click' : '') + (playable === 0 ? ' dim' : '')} data-testid={`dev-${k}`} onClick={() => can && play(k)} title={`${DEV_LABEL[k]}${fresh ? ` (${fresh} new — playable next turn)` : ''}`}>
+                <div className="ci">{DEV_ICON[k]}</div><div className="dl">{DEV_LABEL[k]}</div>
+                <div className="badge-n">{playable + fresh}</div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -259,7 +369,7 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade 
   s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void;
 }) {
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
-  const B = ({ k, label, icon, c }: { k: 'road' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
+  const B = ({ k, label, icon, c }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
     <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c)} title={`${label}: ${cost(c)}`} onClick={() => setMode(mode === k ? null : k)}>
       <span className="ai">{icon}</span><span className="al">{label}</span></button>
   );
@@ -269,6 +379,7 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade 
         ? <button className={'primary' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
         : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>End turn ▶</button>}
       <B k="road" label="Road" icon="🛤️" c={COSTS.road} />
+      {s.scenario !== 'base' && <B k="ship" label="Ship" icon="⛵" c={COSTS.ship} />}
       <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />
       <B k="city" label="City" icon="🏙️" c={COSTS.city} />
       <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span></button>
@@ -380,6 +491,23 @@ function DiscardModal({ owe, hand, act, me }: { owe: number; hand: Hand; act: (a
             <b>{sel[r] ?? 0}</b>
             <button data-testid={`discard-${r}-plus`} disabled={(sel[r] ?? 0) >= hand[r] || n >= owe} onClick={() => setSel({ ...sel, [r]: (sel[r] ?? 0) + 1 })}>+</button></div></div>))}</div>
       <button className="cta" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>Discard</button>
+    </div></div>
+  );
+}
+
+/** Seafarers gold field: pick `owe` resources from the bank (limited to what the bank still holds). */
+function GoldModal({ owe, bank, act, me }: { owe: number; bank: Hand; act: (a: Action) => void; me: number }) {
+  const [sel, setSel] = useState<Partial<Hand>>({});
+  const n = sum(sel);
+  return (
+    <div className="modal" data-testid="gold-modal"><div className="panel wide">
+      <h3>🪙 Gold! Pick {owe} resource{owe > 1 ? 's' : ''} <span className="hint">({n}/{owe})</span></h3>
+      <div className="srow">{RESOURCES.map(r => (
+        <div key={r} className="sc"><Card r={r} n={sel[r] ?? 0} dim={bank[r] === 0} />
+          <div className="hint">bank {bank[r]}</div>
+          <div className="pm"><button data-testid={`gold-${r}-minus`} onClick={() => setSel({ ...sel, [r]: Math.max(0, (sel[r] ?? 0) - 1) })}>−</button>
+            <button data-testid={`gold-${r}-plus`} disabled={(sel[r] ?? 0) >= bank[r] || n >= owe} onClick={() => setSel({ ...sel, [r]: (sel[r] ?? 0) + 1 })}>+</button></div></div>))}</div>
+      <button className="cta" data-testid="gold-go" disabled={n !== owe} onClick={() => act({ type: 'chooseGold', player: me, cards: sel })}>Take {owe}</button>
     </div></div>
   );
 }
