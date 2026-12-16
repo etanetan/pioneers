@@ -10,6 +10,7 @@ import { CK_TRACK_COMMODITY, CK_TRACKS, ckMetropolisAt } from '../engine/ckactio
 import { cardCount, cardsList, ckBankRatio, legalSettlement, publicVP } from '../engine/game';
 import { Rnd, pipOf } from './common';
 import { spotValue } from './index';
+import { proposeCkTrade } from './trade';
 
 type A<K extends Action['type']> = Extract<Action, { type: K }>;
 
@@ -26,6 +27,7 @@ export const CKP = {
   bias: { science: 6, politics: 0.4, trade: 0 },
   knightTrade: 1,       // bank-trade for the resource a wanted knight is missing
   fairExtra: 0,         // 1b: aim this far above a fair share of the barbarian strength
+  propose: 1,           // propose 1:1 player trades for a missing commodity / knight resource
   recruitAt: 1,         // below this ship position knights are bought only after cities
 };
 
@@ -156,6 +158,14 @@ export function ckSmartPre(s: GameState, p: number, legal: Action[], rnd: Rnd): 
   // 6. walls protect a big hand from a 7
   const total = handTotal(s, p);
   if (!CKP.noWall && total >= ckHandLimit(s, p) - CKP.wallAtSlack && me.hand.brick >= 2 && ck.walls[p] < 2) { const w = of('buildWall'); if (w.length) return w[0]; }
+
+  // 6b. ask the table for the one card an improvement / knight is short of (player trade, 1:1, once per turn)
+  if (nCities > 0 && CKP.propose) {
+    const wantRes: Array<'ore' | 'grain' | 'wool'> = [];
+    if (!CKP.noKnights && pot < want && !of('recruitKnight').length && !of('promoteKnight').length) { if (me.hand.ore < 1) wantRes.push('ore'); if (me.hand.wool < 1) wantRes.push('wool'); }
+    if (!CKP.noKnights && soon && myKnights.some(k => !k.active) && me.hand.grain < 1) wantRes.push('grain');
+    const offer = proposeCkTrade(s, p, rnd, wantRes); if (offer) return offer;
+  }
 
   // 7. convert surplus commodities into the track I am climbing, then big hands into ore/grain
   const trades = of('bankTrade');

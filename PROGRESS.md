@@ -236,3 +236,9 @@ Real browser (CDP), touch 390×844 + desktop 1440×900, local dev on :3217, QA r
 - **Headers** (`next.config.mjs`): CSP (script/style `'unsafe-inline'` because Next inlines bootstrap; `frame-ancestors 'none'`), nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP, HSTS (prod only).
 - Tests: `tests/hardening.test.ts` (13), `tests/redis-cost.test.ts` + `tests/fake-redis.ts` (REST pipeline emulator that counts commands and records TTLs).
 - Not done: lock release is still unconditional `DEL` (no owner token); poll rate-limit counters are per lambda instance (best effort).
+
+
+## C&K bots: greedy knight timing + commodity trade proposals (botsqa)
+- Greedy (`ck.ts`, tunables `CKG`): knights activate from barbarian step 2 (was last 4 steps), recruit/promote from step 1, and a bank trade fetches the missing grain/ore/wool. 4 greedy, 40 games (`scripts/ckgreedy.ts`): first attack defended 5/40 -> 29/40, cities lost 106 -> 25.
+- Smart (`proposeCkTrade` in `trade.ts`, step 6b of `ckSmartPre`, `CKP.propose`): 1:1 player-trade offers for the one commodity (or ore/wool/grain for a wanted knight) that is missing, paid with a spare card, once per turn, only for improvement levels >= 4 (`CK_PROPOSE_MIN_LEVEL`; proposing for all levels dropped smart vs 3 greedy 76.7% -> 67.3%). `tradeWorth` now values commodities in C&K so bots accept/decline commodity swaps sensibly. 40 smart games: 114 commodity offers, 32 confirmed (`scripts/ckoffers.ts`).
+- Bench --ck 150: smart vs 3 greedy 77.3% (was 80.0% before greedy fix; greedy is stronger now, still far above 25%), 2 smart vs 2 greedy 90.7% (93.3%), smart vs 3 random 100%, 4 smart 100%; 0 illegal/stalls/fallbacks/capped. Base bench unchanged (smart vs 3 greedy 66%, 2v2 87%).

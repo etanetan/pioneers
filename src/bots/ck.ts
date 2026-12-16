@@ -7,6 +7,10 @@ import { Action, GameState, Resource } from '../engine/types';
 import { ckBarbarianStrength, CK_BARBARIAN_TRACK } from '../engine/ck';
 import { cardsList, cardCount } from '../engine/game';
 import { pipOf, Rnd } from './common';
+import { ckBankRatio } from '../engine/game';
+
+/** Greedy-level knight timing tunables (kept below the smart planner in cksmart.ts). */
+export const CKG = { activateAt: 2, recruitAt: 1, knightTrade: 1 };
 
 type A<K extends Action['type']> = Extract<Action, { type: K }>;
 
@@ -52,14 +56,29 @@ export function ckPreMain(s: GameState, p: number, level: 'greedy' | 'smart', le
   const own = ck.knights.filter(k => k.owner === p);
   const potential = own.reduce((n, k) => n + k.level, 0);
   const want = Math.ceil(ckBarbarianStrength(s) / s.players.length) + (level === 'smart' ? 1 : 0);
-  if (ck.barbarian >= CK_BARBARIAN_TRACK - 3) {
+  const early = level === 'greedy' && ck.barbarian >= CKG.activateAt;
+  if (ck.barbarian >= CK_BARBARIAN_TRACK - 3 || early) {
     const act = of('activateKnight'); if (act.length) return act[0];
   }
+  const greedyEarly = level === 'greedy' && ck.barbarian >= CKG.recruitAt;
   if (potential < want) {
     const rec = of('recruitKnight');
     if (rec.length) return rec[Math.floor(rnd() * rec.length)];
     const pro = of('promoteKnight');
     if (pro.length) return pro[0];
+  }
+  // 4b. greedy: knights wanted but a resource is missing (grain to activate, ore+wool to recruit): bank-trade surplus for it
+  if (level === 'greedy' && CKG.knightTrade && greedyEarly) {
+    const need: Resource[] = [];
+    if (ck.barbarian >= CKG.activateAt && own.some(k => !k.active) && me.hand.grain < 1) need.push('grain');
+    if (potential < want && !of('recruitKnight').length && !of('promoteKnight').length) { if (me.hand.ore < 1) need.push('ore'); if (me.hand.wool < 1) need.push('wool'); }
+    const trades = of('bankTrade');
+    for (const r of need) {
+      const opts = trades.filter(t => t.get === r && (['brick', 'lumber', 'ore', 'grain', 'wool'] as string[]).includes(t.give) && !need.includes(t.give as Resource))
+        .map(t => ({ t, spare: me.hand[t.give as Resource] - ckBankRatio(s, p, t.give as never) }))
+        .filter(o => o.spare >= 0);
+      if (opts.length) return opts.reduce((b, o) => (o.spare > b.spare ? o : b)).t;
+    }
   }
 
   // 5. walls protect a big hand from a 7 (smart only)
