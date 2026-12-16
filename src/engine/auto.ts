@@ -2,6 +2,7 @@ import { Action, Cards, GameState, RESOURCES, Hand } from './types';
 import {
   LIMITS, actorFor, cardCount, cardsList, goldDue, legalPortEdges, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
 } from './game';
+import { knightReach } from './ckactions';
 
 /**
  * Pick a simple legal action to keep a game moving (turn-timer expiry, fuzz tests).
@@ -64,6 +65,11 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
       return sh.length ? { type: 'placeShip', edge: pick(sh).id } : { type: 'endTurn' };
     }
     case 'main': return { type: 'endTurn' };
+    case 'displace': {
+      const d = s.ck?.displaced; if (!d) return { type: 'endTurn' };
+      const to = knightReach(s, d.player, d.from).empty;
+      return to.length ? { type: 'moveDisplaced', to: pick(to) } : null;
+    }
   }
   return null;
 }

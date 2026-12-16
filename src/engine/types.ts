@@ -30,13 +30,21 @@ export const SF_SCENARIOS: ScenarioId[] = ['newShores', 'fourIslands', 'fogIslan
 
 /** `flipped`: a city with no settlement piece left in the supply, turned on its side and treated as a settlement (CN3087 p.11).
  *  `metropolis`: track of the metropolis standing on this city (CN3087 p.8). */
-export interface Building { owner: number; kind: 'settlement' | 'city'; flipped?: boolean; metropolis?: Improvement }
+export interface Building { owner: number; kind: 'settlement' | 'city'; flipped?: boolean; metropolis?: Improvement; /** city wall under this city (CN3087 p.8) */ wall?: boolean }
 export interface Player {
   id: number; name: string; color: string;
   hand: Hand; comm: CommHand; dev: DevHand; newDev: DevHand; knightsPlayed: number;
 }
 /** A knight on the board (CN3087 p.9): level 1 basic / 2 strong / 3 mighty; strength = level. Inactive = laid down. */
-export interface Knight { owner: number; vertex: number; level: 1 | 2 | 3; active: boolean }
+export interface Knight {
+  owner: number; vertex: number; level: 1 | 2 | 3; active: boolean;
+  /** turn number on which the knight was activated: it may not act (move/displace/chase) that turn (CN3087 p.9) */
+  activatedTurn?: number;
+  /** turn number on which the knight was promoted: a knight may only be promoted once per turn (CN3087 p.9) */
+  promotedTurn?: number;
+}
+/** A knight pushed off its intersection (CN3087 p.10): its owner must now move it along their routes, or it is removed. */
+export interface DisplacedKnight { player: number; from: number; level: 1 | 2 | 3; active: boolean; activatedTurn?: number; promotedTurn?: number }
 /** Cities & Knights state. Always null unless the game was started with `{ck: true}`. */
 export interface CkState {
   /** commodity supply (12 of each, CN3087 p.3) */
@@ -59,12 +67,18 @@ export interface CkState {
   defenderTokens: number[];
   /** players owed one progress card of choice (tied top defenders, CN3087 p.11) — cards arrive with the progress-card slice */
   pendingDraws: number[];
+  /** the merchant piece (CN3087 p.7): hex it stands on and who controls it (1 VP, 2:1 trade for that hex's resource) */
+  merchant: { hex: number; owner: number } | null;
+  /** Merchant plays owed per player (granted by the Merchant progress card, slice 2b); `placeMerchant` consumes one */
+  merchantPlays: number[];
+  /** a displaced knight waiting for its owner to move it (phase 'displace') */
+  displaced: DisplacedKnight | null;
 }
 /** `auto` = the engine declined for this player because they do not hold the cards the offer asks for. */
 export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; auto?: boolean; give?: Partial<Cards>; get?: Partial<Cards> }
 /** give/get are from the proposer's perspective (proposer gives `give`, receives `get`). */
 export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Cards>; get: Partial<Cards>; responses: Record<number, TradeResponse> }
-export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'over';
+export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'displace' | 'over';
 
 /** Forgotten Tribe: token lying on an edge, taken by the first ship/road placed there. */
 export type EdgeToken = { kind: 'vp' } | { kind: 'dev'; card: DevType } | { kind: 'port'; port: Harbor['type'] };
@@ -205,6 +219,19 @@ export type Action =
   // Wonders of Catan
   | { type: 'claimWonder'; wonder: WonderId }
   | { type: 'buildWonderLevel' }
+  // Cities & Knights (knights are identified by their intersection)
+  | { type: 'recruitKnight'; vertex: number }
+  | { type: 'promoteKnight'; vertex: number }
+  | { type: 'activateKnight'; vertex: number }
+  | { type: 'moveKnight'; from: number; to: number }
+  | { type: 'displaceKnight'; from: number; to: number }
+  /** the displaced knight's owner picks where it goes (only when it has somewhere to go; otherwise it is removed automatically) */
+  | { type: 'moveDisplaced'; to: number }
+  | { type: 'chaseRobber'; from: number; hex: number; victim?: number }
+  /** `vertex`: which of your cities receives the metropolis if this level wins one (default: your first free city) */
+  | { type: 'improveCity'; track: Improvement; vertex?: number }
+  | { type: 'buildWall'; vertex: number }
+  | { type: 'placeMerchant'; hex: number }
   | { type: 'endTurn' };
 
 export type Result = { ok: true; state: GameState } | { ok: false; error: string };

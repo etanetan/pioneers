@@ -37,6 +37,9 @@ export function initCk(players: number): CkState {
     walls: Array(players).fill(0),
     defenderTokens: Array(players).fill(0),
     pendingDraws: [],
+    merchant: null,
+    merchantPlays: Array(players).fill(0),
+    displaced: null,
   };
 }
 
@@ -72,9 +75,13 @@ export function ckTotalDefenderStrength(s: GameState): number {
 export function ckPillageOneCity(s: GameState, p: number): boolean {
   if (!s.ck) return false;
   // cities with a metropolis cannot be pillaged
-  const v = s.buildings.findIndex(b => b && b.owner === p && b.kind === 'city' && !b.metropolis);
-  if (v < 0) return false;
-  if (s.ck.walls[p] > 0) s.ck.walls[p]--; // a wall under a pillaged city is removed with it (back to the player's supply)
+  // the player chooses which city falls; the engine picks a city without a wall first (a wall is lost with its city)
+  const cands = s.buildings.map((b, i) => (b && b.owner === p && b.kind === 'city' && !b.metropolis ? i : -1)).filter(i => i >= 0);
+  if (!cands.length) return false;
+  const v = cands.find(i => !s.buildings[i]!.wall) ?? cands[0];
+  // a wall under a pillaged city goes back to the player's supply. Count-only states (no wall flag) fall back to the count.
+  const anyFlag = s.buildings.some(b => b && b.owner === p && b.kind === 'city' && b.wall);
+  if (s.buildings[v]!.wall || (!anyFlag && s.ck.walls[p] > 0)) s.ck.walls[p] = Math.max(0, s.ck.walls[p] - 1);
   // settlement pieces in the supply: 5 in total; flipped cities and settlements both occupy one
   const settlementsOnBoard = s.buildings.filter(b => b && b.owner === p && b.kind === 'settlement').length;
   s.buildings[v] = settlementsOnBoard < 5 ? { owner: p, kind: 'settlement' } : { owner: p, kind: 'settlement', flipped: true };
