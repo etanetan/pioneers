@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  apply, newGame, GameState, Action, ProgressCard, ProgressArgs, Resource, Commodity, EventFace, EVENT_FACES, Hand, CommHand, Improvement,
+  apply, newGame, GameState, Action, ProgressCard, ProgressArgs, Resource, Commodity, EventFace, EVENT_FACES, EVENT_DIE, Hand, CommHand, Improvement,
   actorFor, viewFor, publicVP, totalVP, randInt, vertexLand, CK_DECK_LISTS, CK_CARD_DECK, CK_VP_CARDS, CK_BARBARIAN_TRACK, CK_PROGRESS_LIMIT, playerCardTotal, autoMove,
 } from '../src/engine';
 import { legalActions, pendingActors, nextBotStep, BotLevel, botRng } from '../src/bots';
@@ -20,10 +20,10 @@ const rngCache = new Map<string, number>();
 function rngFor(red: number, yellow: number, face: EventFace): number {
   const key = `${red},${yellow},${face}`;
   const hit = rngCache.get(key); if (hit !== undefined) return hit;
-  const fi = EVENT_FACES.indexOf(face);
+  const fi = EVENT_DIE.indexOf(face);
   for (let r = 0; r < 1_000_000; r++) {
     const t = { rng: r };
-    if (randInt(t, 6) === red - 1 && randInt(t, 6) === yellow - 1 && randInt(t, 4) === fi) { rngCache.set(key, r); return r; }
+    if (randInt(t, 6) === red - 1 && randInt(t, 6) === yellow - 1 && randInt(t, 6) === fi) { rngCache.set(key, r); return r; }
   }
   throw new Error('no rng state for ' + key);
 }
@@ -505,7 +505,7 @@ describe('Cities & Knights (CN3087) slice 2b: playing progress cards', () => {
     expect(r.players[0].hand.ore + r.players[0].comm.paper).toBe(2);
   });
 
-  it('CK-046 Treason: choose a player; they remove one of their knights, and you may place a free inactive knight of the same strength', () => {
+  it('CK-046 Treason: choose a player; they remove one of their knights, and you may place a free knight of the same or lower strength', () => {
     const s = blank(611); const p = chain(s, 6); lay(s, 0, p.slice(0, 4)); addKnight(s, 1, p[5], 2, true); addKnight(s, 1, p[6], 3);
     hold(s, 0, 'treason');
     expect(playErr(s, 'treason', { target: 2 })).toBe('That player has no knights');
@@ -514,7 +514,7 @@ describe('Cities & Knights (CN3087) slice 2b: playing progress cards', () => {
     expect(err(r, { type: 'ckRespond', vertex: p[1] })).toBe('Pick one of your knights');
     const t = must(r, { type: 'ckRespond', vertex: p[6] });
     expect(t.ck!.knights.map(k => k.vertex)).toEqual([p[5]]);
-    expect(t.ck!.queue).toEqual([{ kind: 'treasonPlace', player: 0, level: 3 }]); expect(pendingActors(t)).toEqual([0]);
+    expect(t.ck!.queue).toEqual([{ kind: 'treasonPlace', player: 0, level: 3, active: false }]); expect(pendingActors(t)).toEqual([0]);
     expect(err(t, { type: 'ckRespond', vertex: p[6] })).toBe('A knight must stand on an empty intersection next to your road'); // not next to p0's roads
     const u = must(t, { type: 'ckRespond', vertex: p[1] });
     expect(u.ck!.knights.find(k => k.owner === 0)).toEqual({ owner: 0, vertex: p[1], level: 3, active: false });
@@ -524,7 +524,26 @@ describe('Cities & Knights (CN3087) slice 2b: playing progress cards', () => {
     const one = blank(612); const q = chain(one, 4); lay(one, 0, q); addKnight(one, 1, q[4], 1); hold(one, 0, 'treason');
     const ro = play(one, 'treason', { target: 1 });
     expect(ro.ck!.knights.filter(k => k.owner === 1).length).toBe(0);
-    expect(ro.ck!.queue).toEqual([{ kind: 'treasonPlace', player: 0, level: 1 }]);
+    expect(ro.ck!.queue).toEqual([{ kind: 'treasonPlace', player: 0, level: 1, active: false }]);
+  });
+
+  it('CKAUD-TREASON the placed knight copies the removed knight\'s status (active/inactive) and may be of the same OR LOWER strength (CN3087 p.16)', () => {
+    const mk = () => { const s = blank(613); const p = chain(s, 6); lay(s, 0, p.slice(0, 4)); addKnight(s, 1, p[5], 2, true); hold(s, 0, 'treason'); return { s, p }; };
+    // an active strong knight is removed (only knight, so no choice): the replacement is active
+    const { s, p } = mk();
+    const r = play(s, 'treason', { target: 1 });
+    expect(r.ck!.queue).toEqual([{ kind: 'treasonPlace', player: 0, level: 2, active: true }]);
+    expect(err(r, { type: 'ckRespond', vertex: p[1], level: 3 })).toMatch(/stronger|No such/); // never stronger than the removed knight
+    const same = must(r, { type: 'ckRespond', vertex: p[1] });
+    expect(same.ck!.knights.find(k => k.owner === 0)).toEqual({ owner: 0, vertex: p[1], level: 2, active: true });
+    const lower = must(r, { type: 'ckRespond', vertex: p[1], level: 1 });
+    expect(lower.ck!.knights.find(k => k.owner === 0)).toEqual({ owner: 0, vertex: p[1], level: 1, active: true });
+    // a lower piece can be used when all pieces of the removed strength are already on the board
+    const b = mk(); addKnight(b.s, 0, b.p[0], 2); addKnight(b.s, 0, b.p[2], 2);
+    const rb = play(b.s, 'treason', { target: 1 });
+    expect(rb.ck!.queue[0]).toEqual({ kind: 'treasonPlace', player: 0, level: 2, active: true });
+    expect(err(rb, { type: 'ckRespond', vertex: b.p[1], level: 2 })).toMatch(/No such/);
+    expect(must(rb, { type: 'ckRespond', vertex: b.p[1], level: 1 }).ck!.knights.find(k => k.vertex === b.p[1])!.level).toBe(1);
   });
 
   it('CK-046 Wedding: every player with more VPs than you gives you 2 resource/commodity cards of their choice', () => {
@@ -603,7 +622,7 @@ describe('Cities & Knights (CN3087) slice 2b: tied defenders and the decision qu
     const s = blank(711); const vs = s.board.vertices.filter(x => vertexLand(s.board, x.id)).map(x => x.id);
     for (const q of [
       { kind: 'draw', player: 2 }, { kind: 'discardCard', player: 2 }, { kind: 'harbor', player: 2, from: 0, give: 'brick' }, { kind: 'wedding', player: 2, to: 0 },
-      { kind: 'treason', player: 2, to: 0 }, { kind: 'treasonPlace', player: 0, level: 1 }, { kind: 'guild', player: 0, target: 2 }, { kind: 'spy', player: 0, target: 2 },
+      { kind: 'treason', player: 2, to: 0 }, { kind: 'treasonPlace', player: 0, level: 1, active: false }, { kind: 'guild', player: 0, target: 2 }, { kind: 'spy', player: 0, target: 2 },
     ] as any[]) {
       const t = structuredClone(s); setHand(t, 0, { brick: 2 }); setHand(t, 2, { ore: 3, wool: 1 }, { coin: 2 }); hold(t, 2, 'mining', 'crane', 'merchant', 'smithing', 'irrigation');
       addKnight(t, 2, vs[4], 1); addKnight(t, 2, vs[8], 2);

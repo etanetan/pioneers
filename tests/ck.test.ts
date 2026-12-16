@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  apply, newGame, GameState, Action, Resource, Commodity, EventFace, EVENT_FACES, Hand, CommHand,
+  apply, newGame, GameState, Action, Resource, Commodity, EventFace, EVENT_FACES, EVENT_DIE, Hand, CommHand,
   legalSetupSettlement, legalSetupRoad, setupPlayer, setupRound, count, publicVP,
   ckBarbarianStrength, ckDefenderStrength, ckTotalDefenderStrength, ckHandLimit,
   CK_BARBARIAN_TRACK, CK_START_COMMODITIES, randInt, vertexLand, playerCardTotal,
@@ -22,10 +22,10 @@ const rngCache = new Map<string, number>();
 function rngFor(red: number, yellow: number, face: EventFace): number {
   const key = `${red},${yellow},${face}`;
   const hit = rngCache.get(key); if (hit !== undefined) return hit;
-  const fi = EVENT_FACES.indexOf(face);
+  const fi = EVENT_DIE.indexOf(face);
   for (let r = 0; r < 1_000_000; r++) {
     const t = { rng: r };
-    if (randInt(t, 6) === red - 1 && randInt(t, 6) === yellow - 1 && randInt(t, 4) === fi) { rngCache.set(key, r); return r; }
+    if (randInt(t, 6) === red - 1 && randInt(t, 6) === yellow - 1 && randInt(t, 6) === fi) { rngCache.set(key, r); return r; }
   }
   throw new Error('no rng state for ' + key);
 }
@@ -152,6 +152,17 @@ describe('Cities & Knights (CN3087) slice 1', () => {
       expect(EVENT_FACES).toContain(out.ck!.eventDie);
       expect(out.ck!.redDie).toBe(out.dice![0]);
     }
+  });
+
+  it('CKAUD-EVENT the event die has 3 ship sides and one side per improvement icon (ship 1/2, each icon 1/6), and real rolls follow it', () => {
+    expect(EVENT_DIE.length).toBe(6);
+    expect(EVENT_DIE.filter(f => f === 'ship').length).toBe(3);
+    for (const f of ['science', 'trade', 'politics'] as EventFace[]) expect(EVENT_DIE.filter(x => x === f).length).toBe(1);
+    const tally: Record<string, number> = { ship: 0, science: 0, trade: 0, politics: 0 };
+    const N = 1200;
+    for (let seed = 0; seed < N; seed++) tally[must(blank(seed), { type: 'roll' }).ck!.eventDie!]++;
+    expect(tally.ship / N).toBeGreaterThan(0.44); expect(tally.ship / N).toBeLessThan(0.56);
+    for (const f of ['science', 'trade', 'politics']) { expect(tally[f] / N).toBeGreaterThan(0.12); expect(tally[f] / N).toBeLessThan(0.22); }
   });
 
   it('CK-004 first player to reach 13 VP on their own turn wins', () => {

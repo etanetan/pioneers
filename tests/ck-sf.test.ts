@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  apply, newGame, GameState, Action, Resource, Commodity, EventFace, EVENT_FACES, Hand, CommHand, ScenarioId,
+  apply, newGame, GameState, Action, Resource, Commodity, EventFace, EVENT_FACES, EVENT_DIE, Hand, CommHand, ScenarioId,
   autoMove, viewFor, legalShip, legalRoad, shipMoveOptions, longestRoadLength, ckBarbarianStrength, ckTotalDefenderStrength,
   ckBarbarianAttack, knightReach, merchantSpotError, vertexLand, edgeSea, edgeLand, randInt, pirateHexes, CK_LOBBY_SCENARIOS, ckVpTarget, SCENARIOS,
 } from '../src/engine';
@@ -22,10 +22,10 @@ const rngCache = new Map<string, number>();
 function rngFor(red: number, yellow: number, face: EventFace): number {
   const key = `${red},${yellow},${face}`;
   const hit = rngCache.get(key); if (hit !== undefined) return hit;
-  const fi = EVENT_FACES.indexOf(face);
+  const fi = EVENT_DIE.indexOf(face);
   for (let r = 0; r < 1_000_000; r++) {
     const t = { rng: r };
-    if (randInt(t, 6) === red - 1 && randInt(t, 6) === yellow - 1 && randInt(t, 4) === fi) { rngCache.set(key, r); return r; }
+    if (randInt(t, 6) === red - 1 && randInt(t, 6) === yellow - 1 && randInt(t, 6) === fi) { rngCache.set(key, r); return r; }
   }
   throw new Error('no rng state for ' + key);
 }
