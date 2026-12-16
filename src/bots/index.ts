@@ -138,6 +138,22 @@ function robberGain(s: GameState, p: number): number {
 }
 
 // ---------- setup ----------
+/** New World port placement: put the port on the coast of the most productive land (highest pip sum at either corner). */
+function choosePort(s: GameState, p: number, legal: Action[], level: BotLevel, rnd: Rnd): Action {
+  const ports = legal.filter((a): a is Extract<Action, { type: 'placePort' }> => a.type === 'placePort');
+  if (level === 'random' || ports.length <= 1) return ports[Math.floor(rnd() * ports.length)];
+  const value = (edge: number) => {
+    const ed = s.board.edges[edge]; let best = 0;
+    for (const v of [ed.a, ed.b]) {
+      let sc = 0;
+      for (const h of s.board.vertices[v].hexes) { const x = s.board.hexes[h]; if (x.number) sc += pipOf(x.number) * (x.terrain === 'gold' ? 1.2 : 1); }
+      if (sc > best) best = sc;
+    }
+    return best;
+  };
+  return pickBy(ports, a => value(a.edge) + rnd() * 0.01);
+}
+
 function chooseSetup(s: GameState, p: number, level: BotLevel, rnd: Rnd): Action {
   const smart = level === 'smart';
   if (s.setup.step === 'settlement') {
@@ -296,6 +312,7 @@ export function decide(s: GameState, p: number, level: BotLevel, rnd: Rnd = Math
   const pick = (): Action => {
     if (sea && s.phase !== 'discard') { const a = sfDecide(s, p, level, rnd, legal); if (a) return a; }
     switch (s.phase) {
+      case 'ports': return choosePort(s, p, legal, level, rnd);
       case 'setup': return chooseSetup(s, p, level, rnd);
       case 'discard': return chooseDiscard(s, p, smart, rnd);
       case 'robber': return level === 'random' ? legal[Math.floor(rnd() * legal.length)] : chooseRobber(s, p, smart, rnd);

@@ -23,6 +23,8 @@ interface Props {
   onVertex: (v: number) => void; onEdge: (e: number) => void; onHex: (h: number) => void;
   /** Seafarers: legal ship destinations (build or move) */
   shipSpots?: Set<number>; onShipSpot?: (e: number) => void;
+  /** New World: coastal edges where the next port may be placed */
+  portSpots?: Set<number>; onPortSpot?: (e: number) => void;
   /** Seafarers: own ships that can be selected to move, and the one currently selected */
   movableShips?: Set<number>; selectedShip?: number | null; onShipPick?: (e: number) => void;
   /** edges the player must choose between after an ambiguous tap (drawn with A/B/C labels) + callback when a tap is ambiguous */
@@ -71,7 +73,7 @@ function PiratePiece({ x, y, fleet }: { x: number; y: number; fleet?: boolean })
   );
 }
 
-export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous }: Props) {
+export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot }: Props) {
   const b = s.board;
   const base = s.scenario === 'base';
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
@@ -93,10 +95,10 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
   // and a tap that lands between two spots opens a small A/B chooser instead of guessing (fixes mis-taps on phones).
   const onSvgClick = (ev: React.MouseEvent) => {
     const svg = ref.current; const ctm = svg?.getScreenCTM(); if (!svg || !ctm) return;
-    const kinds = new Map<number, 'ship' | 'pick' | 'road'>();
-    edgeSpots.forEach(e => kinds.set(e, 'road')); movableShips?.forEach(e => kinds.set(e, 'pick')); shipSpots?.forEach(e => kinds.set(e, 'ship'));
+    const kinds = new Map<number, 'ship' | 'pick' | 'road' | 'port'>();
+    edgeSpots.forEach(e => kinds.set(e, 'road')); movableShips?.forEach(e => kinds.set(e, 'pick')); shipSpots?.forEach(e => kinds.set(e, 'ship')); portSpots?.forEach(e => kinds.set(e, 'port'));
     if (!kinds.size) return;
-    const act = (id: number) => { const k = kinds.get(id); if (k === 'ship') onShipSpot?.(id); else if (k === 'pick') onShipPick?.(id); else onEdge(id); };
+    const act = (id: number) => { const k = kinds.get(id); if (k === 'ship') onShipSpot?.(id); else if (k === 'pick') onShipPick?.(id); else if (k === 'port') onPortSpot?.(id); else onEdge(id); };
     // synthetic clicks (keyboard / el.click(), no coordinates): trust the element that was hit
     const hit = (ev.target as Element).closest?.('[data-testid^="edge-"]');
     if (ev.detail === 0 && hit) { const id = Number(hit.getAttribute('data-testid')!.slice(5)); if (kinds.has(id)) act(id); return; }
@@ -209,8 +211,8 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
       })}
       {b.edges.map(e => {
         const A = b.vertices[e.a], B = b.vertices[e.b]; const owner = s.roads[e.id]; const ship = sf.ships[e.id];
-        const can = edgeSpots.has(e.id), canShip = !!shipSpots?.has(e.id), pick = !!movableShips?.has(e.id);
-        if (owner === null && ship === null && !can && !canShip) return null;
+        const can = edgeSpots.has(e.id), canShip = !!shipSpots?.has(e.id), pick = !!movableShips?.has(e.id), canPort = !!portSpots?.has(e.id);
+        if (owner === null && ship === null && !can && !canShip && !canPort) return null;
         const l = { x1: px(A.x), y1: px(A.y), x2: px(B.x), y2: px(B.y) };
         if (ship !== null) {
           const sel = selectedShip === e.id;
@@ -225,6 +227,19 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
           return (
             <g key={e.id} data-testid={`edge-${e.id}`}>
               <line {...l} stroke="#000a" strokeWidth={11} strokeLinecap="round" /><line {...l} stroke={s.players[owner].color} strokeWidth={7} strokeLinecap="round" />
+            </g>
+          );
+        }
+        if (canPort) { // New World: drop the next port here
+          const mx = px((A.x + B.x) / 2), my = px((A.y + B.y) / 2);
+          return (
+            <g key={e.id} data-testid={`edge-${e.id}`} data-kind="port" style={{ cursor: 'pointer' }}>
+              <line {...l} stroke="#fff" strokeOpacity={0.18} strokeWidth={14} strokeLinecap="round" strokeDasharray="3 8" />
+              <g filter="url(#drop)" className="pulse">
+                <circle cx={mx} cy={my} r={19} fill="#fff" fillOpacity={0.3} stroke="#ffd75e" strokeWidth={3} />
+                <text x={mx} y={my + 7} textAnchor="middle" fontSize={20}>⚓</text>
+              </g>
+              <circle cx={mx} cy={my} r={30} fill="transparent" />
             </g>
           );
         }

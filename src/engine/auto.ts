@@ -1,6 +1,6 @@
 import { Action, GameState, RESOURCES, Hand } from './types';
 import {
-  LIMITS, actorFor, goldDue, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
+  LIMITS, actorFor, goldDue, legalPortEdges, legalRoad, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
 } from './game';
 
 /**
@@ -11,6 +11,7 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   switch (s.phase) {
     case 'over': return null;
+    case 'ports': return { type: 'placePort', edge: pick(legalPortEdges(s)) };
     case 'setup': {
       const p = setupPlayer(s);
       if (s.setup.step === 'settlement') {

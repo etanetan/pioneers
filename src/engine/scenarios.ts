@@ -139,7 +139,57 @@ export const SCENARIOS: Record<Exclude<ScenarioId, 'base'>, ScenarioDef> = {
     weights: { brick: 5, lumber: 5, wool: 5, grain: 5, ore: 5, gold: 2 }, ports: [5, 4],
     rules: ['Start on the large island (not on bridge/wall markers).', 'First settlement on each small island: +1 VP.', 'Claim a wonder, build 4 levels of 5 resources each.', 'Win by completing a wonder, or 10 VP with the highest wonder level.'],
   },
+  newWorld: {
+    id: 'newWorld', name: 'New World', vp: 12,
+    blurb: 'A random set of islands, ports placed in turn, and +1 VP for your first settlement on each unexplored island.',
+    map: [],
+    // CN3083 p.20 / component list: 5 hills, 5 forests, 5 pastures, 4 fields, 4 gold fields (23 land hexes) + 19 sea
+    weights: { brick: 5, lumber: 5, wool: 5, grain: 4, gold: 4 }, ports: [5, 5],
+    rules: ['The map is random: 3-5 islands built from the Seafarers hex set.', 'Starting settlements may be on one island or two (your home islands).', 'Players take turns placing a random port (at least one edge from every other port).', 'First settlement on each unexplored island: +1 VP.', 'Win at 12 VP.'],
+  },
 };
+
+// ---------- New World: random island map (CN3083 p.20) ----------
+const NW_ROWS = 6, NW_COLS = 7, NW_LAND = 23;
+const NW_DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const nwKey = (c: number, r: number) => `${c - ((r - (r & 1)) >> 1)},${r}`;
+
+/**
+ * Random island layout inside the 42-space Seafarers frame (19 sea + 23 land hexes): 3-5 islands of 3-9 hexes,
+ * grown one hex at a time so that no hex of one island ever touches another island. Returns map rows for parseMap
+ * ('~' = sea, digit 0..4 = island region). Deterministic in the game's seeded rng.
+ */
+export function newWorldMap(rng: { rng: number }): string[] {
+  const idx = new Map<string, number>();
+  for (let r = 0; r < NW_ROWS; r++) for (let c = 0; c < NW_COLS; c++) idx.set(nwKey(c, r), r * NW_COLS + c);
+  const nb: number[][] = [];
+  for (let r = 0; r < NW_ROWS; r++) for (let c = 0; c < NW_COLS; c++) {
+    const q = c - ((r - (r & 1)) >> 1);
+    nb[r * NW_COLS + c] = NW_DIRS.map(([dq, dr]) => idx.get(`${q + dq},${r + dr}`)).filter((x): x is number => x !== undefined);
+  }
+  const all = Array.from({ length: NW_ROWS * NW_COLS }, (_, i) => i);
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const k = 3 + Math.floor(nextRandom(rng) * 3);
+    const order = shuffle(rng, all);
+    const reg: number[] = Array(all.length).fill(-1);
+    const seeds: number[] = [];
+    for (const c of order) { if (seeds.length >= k) break; if (seeds.every(s => !nb[s].includes(c))) seeds.push(c); }
+    if (seeds.length < k) continue;
+    seeds.forEach((c, i) => (reg[c] = i));
+    const size = Array(k).fill(1); let land = k;
+    const frontier = (i: number) => order.filter(c => reg[c] < 0 && nb[c].some(x => reg[x] === i) && nb[c].every(x => reg[x] < 0 || reg[x] === i));
+    for (let guard = 0; guard < 300 && land < NW_LAND; guard++) {
+      const grow = seeds.map((_, i) => i).filter(i => size[i] < 9 && frontier(i).length);
+      if (!grow.length) break;
+      const i = grow[Math.floor(nextRandom(rng) * grow.length)]; const f = frontier(i);
+      const c = f[Math.floor(nextRandom(rng) * f.length)];
+      reg[c] = i; size[i]++; land++;
+    }
+    if (land < NW_LAND || size.some(s => s < 3)) continue;
+    return Array.from({ length: NW_ROWS }, (_, r) => Array.from({ length: NW_COLS }, (_, c) => { const g = reg[r * NW_COLS + c]; return g < 0 ? '~' : String(g); }).join(' '));
+  }
+  throw new Error('New World layout generation failed');
+}
 
 // ---------- map parsing ----------
 export interface Cell { q: number; r: number; ch: string }
@@ -151,6 +201,8 @@ export function parseMap(rows: string[]): Cell[] {
 
 const DISC_CYCLE = [6, 8, 5, 9, 4, 10, 3, 11, 6, 8, 5, 9, 4, 10, 3, 11, 2, 12];
 const discs = (n: number): number[] => Array.from({ length: n }, (_, i) => DISC_CYCLE[i % DISC_CYCLE.length]);
+/** CN3083 component list: the 23 number discs of the Seafarers set (New World uses all 23 land hexes). */
+const NEW_WORLD_DISCS = [2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12];
 const VILLAGE_NUMBERS = [3, 4, 5, 9, 10, 11, 6, 8];
 const FOG_NUMBERS = [3, 4, 5, 6, 8, 9, 10, 10, 11, 12];
 
@@ -169,7 +221,9 @@ const isLandT = (t: Terrain) => t !== 'sea' && t !== 'fog';
 const hexNeighbors = (h: Hex, hexes: Hex[]) => hexes.filter(o => o.id !== h.id && o.vertices.filter(v => h.vertices.includes(v)).length >= 2);
 
 export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Built {
-  const cells = parseMap(def.map);
+  // New World: the island layout itself is random (decided by the seed); ports are placed in turn during play.
+  const map = def.id === 'newWorld' ? newWorldMap(rng) : def.map;
+  const cells = parseMap(map);
   const { hexes, vertices, edges } = geometry(cells.map(c => [c.q, c.r] as [number, number]));
   const fixedDesert: Hex[] = [], free: Hex[] = [], numberless = new Set<number>(), villages: Hex[] = [], fog: Hex[] = [];
   cells.forEach((c, i) => {
@@ -188,7 +242,7 @@ export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Buil
   // numbers
   const numbered = free.filter(h => !numberless.has(h.id) && !h.village);
   const vn = shuffle(rng, VILLAGE_NUMBERS); villages.forEach((h, i) => (h.number = vn[i % vn.length]));
-  const base = discs(numbered.length);
+  const base = def.id === 'newWorld' ? NEW_WORLD_DISCS.slice(0, numbered.length) : discs(numbered.length);
   const lowBad = def.id === 'fourIslands';
   // restrictions of "Variable Setup": no 6/8 next to each other, no red number on gold, (Four Islands) no 2/3/11/12 on forest/pasture
   const violations = () => {
@@ -223,8 +277,8 @@ export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Buil
     fogHexes = shuffle(rng, t.slice(0, fog.length)).map(terrain => ({ terrain }));
     fogNumbers = shuffle(rng, FOG_NUMBERS.slice(0, Math.max(1, fogHexes.filter(h => isLandT(h.terrain)).length)).concat(FOG_NUMBERS).slice(0, fogHexes.filter(h => isLandT(h.terrain)).length));
   }
-  // harbours
-  const harbors = placeHarbors(hexes, vertices, edges, def.ports, rng);
+  // harbours (New World places its ports during the 'ports' phase instead)
+  const harbors = def.id === 'newWorld' ? [] : placeHarbors(hexes, vertices, edges, def.ports, rng);
   // robber / pirate
   const desert = hexes.find(h => h.terrain === 'desert');
   const twelve = hexes.find(h => h.number === 12 && isLandT(h.terrain));

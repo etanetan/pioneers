@@ -1,7 +1,7 @@
 import { Action, GameState, Hand, RESOURCES, Resource } from '../engine/types';
 import {
-  COSTS, LIMITS, anyFreeRoute, count, goldDue, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
-  pirateHexes, pirateVictimsAt, robberHexes, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
+  COSTS, LIMITS, anyFreeRoute, count, goldDue, legalPortEdges, legalRoad, legalSettlement, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip,
+  pirateHexes, pirateVictimsAt, portsPlayer, robberHexes, robberVictimsAt, roadCount, setupPlayer, shipCount, shipMoveOptions, tradeRatio,
 } from '../engine/game';
 import { clothPirateAllowed } from '../engine/sf/cloth';
 import { piratesLine } from '../engine/sf/pirates';
@@ -10,11 +10,12 @@ import { WONDER_COST, WONDER_LEVELS, wonderOf, wonderRequirement } from '../engi
 const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const afford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
-/** Players who must act right now (discarders, gold pickers, setup placer, or current player). */
+/** Players who must act right now (discarders, gold pickers, port placer, setup placer, or current player). */
 export function pendingActors(s: GameState): number[] {
   if (s.phase === 'over') return [];
   if (s.phase === 'discard') return Object.keys(s.discards).map(Number);
   if (s.phase === 'gold') return Object.keys(s.sf.gold).map(Number).filter(p => goldDue(s, p) > 0);
+  if (s.phase === 'ports') return [portsPlayer(s)];
   if (s.phase === 'setup') return [setupPlayer(s)];
   return [s.current];
 }
@@ -124,6 +125,11 @@ export function legalActions(s: GameState, p: number, withMoves = true): Action[
   const me = s.players[p];
   const sea = s.scenario !== 'base';
   switch (s.phase) {
+    case 'ports': {
+      if (portsPlayer(s) !== p) return out;
+      for (const e of legalPortEdges(s)) out.push({ type: 'placePort', edge: e });
+      return out;
+    }
     case 'setup': {
       if (setupPlayer(s) !== p) return out;
       if (s.setup.step === 'settlement') {

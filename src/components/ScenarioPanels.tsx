@@ -4,7 +4,7 @@ import type { Action, ClientState, Hand } from '@/engine';
 import { RES_ICON } from './Board';
 import { WONDER_ICON, WONDER_NAME, attackText, clothStatus, lineStatus, tokenCounts, wonderRows } from '@/lib/sfui';
 
-export const SC_ICON: Record<string, string> = { base: '🏝️', newShores: '⛵', fourIslands: '🗺️', fogIslands: '🌫️', desert: '🏜️', tribe: '🗿', cloth: '🧵', pirates: '🏴‍☠️', wonders: '🏛️' };
+export const SC_ICON: Record<string, string> = { base: '🏝️', newShores: '⛵', fourIslands: '🗺️', fogIslands: '🌫️', desert: '🏜️', tribe: '🗿', cloth: '🧵', pirates: '🏴‍☠️', wonders: '🏛️', newWorld: '🌍' };
 
 const Cost = ({ c }: { c: Partial<Hand> }) => <span className="costrow" data-testid="wonder-cost">{(Object.keys(c) as (keyof Hand)[]).filter(r => c[r]).map(r => <span key={r} className="costi">{c[r]}{RES_ICON[r]}</span>)}</span>;
 const Pips = ({ n, total }: { n: number; total: number }) => <span className="pips" data-testid="wonder-pips" aria-label={`level ${n} of ${total}`}>{Array.from({ length: total }).map((_, i) => <i key={i} className={i < n ? 'on' : ''} />)}</span>;
@@ -104,6 +104,7 @@ export function ScenarioHud({ s, me, onOpen }: { s: ClientState; me: number | nu
   }
   if (tk) chips.push(<span key="tk" className="chip sm2" data-testid="hud-tokens" title="Tokens still on the water: ★ VP, 🃏 development card, ⚓ harbour">★{tk.vp} 🃏{tk.dev} ⚓{tk.port}</span>);
   if (s.scenario === 'wonders' && s.sf.wonders) chips.push(<span key="wd" className="chip sm2" data-testid="hud-wonders">🏛️ {s.sf.wonders.tiles.filter(t => t.owner !== null).length}/{s.sf.wonders.tiles.length} claimed</span>);
+  if (s.scenario === 'newWorld' && s.sf.portPool.length) chips.push(<span key="pp" className="chip sm2" data-testid="hud-ports" title="Port tiles left to place">⚓ {s.sf.portPool.length} port{s.sf.portPool.length === 1 ? '' : 's'} to place</span>);
   if (!chips.length) return null;
   return <div className="schud" data-testid="scenario-hud" onClick={onOpen}>{chips}</div>;
 }

@@ -1,10 +1,10 @@
 import {
-  Action, Building, DevHand, DevType, GameState, Hand, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
+  Action, Building, DevHand, DevType, GameState, Hand, Harbor, Player, RESOURCES, Resource, Result, ScenarioId, SfState,
 } from './types';
 import { generateBoard } from './board';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
 import { randInt, shuffle } from './rng';
-import { edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
+import { edgeCoastal, edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
 import { initCloth, clothAfterBuild, clothProduce, clothShipClosed, clothEndTurn, clothVP, clothPirateAllowed } from './sf/cloth';
 import { initPirates, piratesAfterRoll, piratesShipAllowed, piratesPlayKnight, piratesEndOfAction, piratesWinOk, piratesBlockedVertex, piratesRobber } from './sf/pirates';
 import { initWonders, claimWonder, buildWonderLevel, wondersWin } from './sf/wonders';
@@ -30,7 +30,7 @@ function emptySf(edges: number, players: number): SfState {
     ships: Array(edges).fill(null), shipsNew: [], shipMoved: false, pirate: null, bonus: Array(players).fill(0),
     regions: Array.from({ length: players }, () => []), islandBonus: 0, afterGold: 'main', pirateInPlay: false, gold: {}, fog: null,
     tokens: {}, ports: [], cloth: null, pirates: null, wonders: null, noSettleRegions: [], noRobberRegions: [], numberedOnly: false,
-    setupRounds: 2, payRound: 1, noStartVertices: [], startRegions: [], longestRouteInPlay: true, largestArmyInPlay: true,
+    setupRounds: 2, payRound: 1, noStartVertices: [], startRegions: [], longestRouteInPlay: true, largestArmyInPlay: true, portPool: [], portTurn: 0,
   };
 }
 const SF_CFG: Record<Exclude<ScenarioId, 'base'>, Partial<SfState>> = {
@@ -42,7 +42,10 @@ const SF_CFG: Record<Exclude<ScenarioId, 'base'>, Partial<SfState>> = {
   cloth: { noSettleRegions: [2, 3, 4, 5], noRobberRegions: [2, 3, 4, 5], setupRounds: 3, payRound: 2, longestRouteInPlay: false, pirateInPlay: true },
   pirates: { startRegions: [0], longestRouteInPlay: false, largestArmyInPlay: false, pirateInPlay: false },
   wonders: { islandBonus: 1, startRegions: [0], pirateInPlay: false },
+  newWorld: { islandBonus: 1, pirateInPlay: true },
 };
+/** CN3083 p.20: 5x 2:1 ports (one per resource) + 5x 3:1 ports, drawn face down and placed in turn. */
+const NEW_WORLD_PORTS: Harbor['type'][] = ['brick', 'lumber', 'wool', 'grain', 'ore', 'any', 'any', 'any', 'any', 'any'];
 
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 3 || names.length > 4) throw new Error('3-4 players');
@@ -72,6 +75,9 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     Object.assign(s.sf, SF_CFG[sc]);
     s.sf.pirate = s.sf.pirateInPlay ? pirate : null;
     if (fogHexes.length) s.sf.fog = { hexes: fogHexes, numbers: fogNumbers };
+    if (sc === 'newWorld') { // ports are drawn face down and placed in turn before setup (CN3083 p.20)
+      s.sf.portPool = shuffle(s, NEW_WORLD_PORTS.slice()); s.sf.portTurn = 0; s.phase = 'ports';
+    }
   }
   if (sc === 'pirates' || sc === 'wonders') { s.sf.longestRouteInPlay = sc === 'wonders'; s.sf.largestArmyInPlay = sc === 'wonders'; }
   s.players = names.map((name, id): Player => ({ id, name, color: COLORS[id], hand: emptyHand(), dev: emptyDev(), newDev: emptyDev(), knightsPlayed: 0 }));
@@ -81,7 +87,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   ];
   s.devDeck = shuffle(s, deck);
   if (opts.rollForFirst) rollForFirst(s);
-  s.log.push(sc === 'base' ? 'Game started. Setup: place a settlement and a road.' : `${SCENARIOS[sc].name}. Setup: place a settlement and a road (or a ship on the coast).`);
+  s.log.push(sc === 'base' ? 'Game started. Setup: place a settlement and a road.' : sc === 'newWorld' ? `${SCENARIOS[sc].name}. Place a port in turn, then setup.` : `${SCENARIOS[sc].name}. Setup: place a settlement and a road (or a ship on the coast).`);
   if (sc === 'cloth') initCloth(s);
   if (sc === 'pirates') initPirates(s);
   if (sc === 'wonders') initWonders(s);
@@ -136,8 +142,29 @@ function initTribe(s: GameState) {
 /** Who must send this action (server uses this to authorize). */
 export function actorFor(s: GameState, a: Action): number {
   if (a.type === 'discard' || a.type === 'respondTrade' || a.type === 'chooseGold') return a.player;
+  if (s.phase === 'ports') return portsPlayer(s);
   if (s.phase === 'setup') return setupPlayer(s);
   return s.current;
+}
+
+/** New World: ports are placed in turn order starting with the first player (CN3083 p.20). */
+export function portsPlayer(s: GameState): number {
+  return (s.first + s.sf.portTurn) % s.players.length;
+}
+
+/**
+ * New World: coastal edges (land on one side, sea or frame on the other) where the next port may go.
+ * CN3083 p.20: "stay at least one edge away from all other port tokens" -> like the fixed maps, a new port's corners
+ * may not be a corner of, or next to a corner of, an existing port (docs/rules/seafarers.md, ambiguity A9).
+ */
+export function legalPortEdges(s: GameState): number[] {
+  if (s.phase !== 'ports') return [];
+  const b = s.board; const used = new Set<number>();
+  for (const h of b.harbors) { const e = b.edges[h.edge]; for (const v of [e.a, e.b]) { used.add(v); for (const w of b.vertices[v].neighbors) used.add(w); } }
+  const takenEdges = new Set(b.harbors.map(h => h.edge));
+  const out: number[] = [];
+  for (const e of b.edges) if (!takenEdges.has(e.id) && edgeCoastal(b, e.id) && !used.has(e.a) && !used.has(e.b)) out.push(e.id);
+  return out;
 }
 
 /** Setup order: first..first+n-1, then back, (then forward again for a 3rd round). */
@@ -409,7 +436,7 @@ export function cloneState(state: GameState): GameState {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(state)) { // keep the original key order (JSON output stays byte-identical)
     const v = (state as unknown as Record<string, unknown>)[k];
-    if (k === 'board') { const board = state.board; out[k] = board && { ...board, hexes: board.hexes.map(h => ({ ...h })) }; }
+    if (k === 'board') { const board = state.board; out[k] = board && { ...board, hexes: board.hexes.map(h => ({ ...h })), harbors: board.harbors.slice() }; }
     else out[k] = k === 'log' ? state.log.slice() : deepCopy(v);
   }
   return out as unknown as GameState;
@@ -545,6 +572,21 @@ function step(s: GameState, a: Action): string | null {
   }
 
   switch (a.type) {
+    case 'placePort': { // New World: draw the next face-down port tile and place it on a legal coastal edge
+      if (s.phase !== 'ports') return 'Not placing ports';
+      const p = portsPlayer(s);
+      if (!legalPortEdges(s).includes(a.edge)) return 'Illegal port spot';
+      const type = s.sf.portPool.shift();
+      if (!type) return 'No ports left';
+      s.board.harbors.push({ type, edge: a.edge });
+      s.sf.portTurn++;
+      s.log.push(`${s.players[p].name} places a ${type === 'any' ? '3:1' : `2:1 ${type}`} port.`);
+      if (!s.sf.portPool.length) {
+        s.phase = 'setup'; s.setup = { index: 0, step: 'settlement', lastVertex: null }; s.current = setupPlayer(s);
+        s.log.push('All ports placed. Setup: place a settlement and a road (or a ship on the coast).');
+      }
+      return null;
+    }
     case 'placeSettlement': {
       if (s.phase === 'setup') {
         if (s.setup.step !== 'settlement') return 'Place a road';

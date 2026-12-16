@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COSTS, RESOURCES, SCENARIOS, goldDue, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
+import { COSTS, RESOURCES, SCENARIOS, goldDue, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, ClientState, GameState, Hand, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, boardViewBox } from './Board';
@@ -35,8 +35,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const g = s as unknown as GameState; // engine helpers only read board/buildings/roads/sf/phase/bank/robber — all present in the client view
   const sc = s.scenario !== 'base';
   const setup = s.phase === 'setup';
+  const portsPhase = s.phase === 'ports';
   const setupP = s.players.length ? setupPlayer(g) : 0;
-  const actor = setup ? setupP : s.current;
+  const portsP = portsPhase ? portsPlayer(g) : 0;
+  const actor = portsPhase ? portsP : setup ? setupP : s.current;
   const myTurn = me !== null && actor === me;
   const sp = actor;
 
@@ -48,7 +50,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const unread = unreadChat(room.chat, me, seen.current);
 
   // reset local mode whenever phase/turn changes
-  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); }, [s.turn, s.phase, s.setup.index, s.setup.step]);
+  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
   useEffect(() => { setChoose(null); }, [mode, placeKind, selShip]);
 
   // roads vs ships: during setup / Road Building the player picks which piece to place (default road; ship if no road fits)
@@ -83,6 +85,11 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     else if (effMode === 'moveShip' && selShip !== null) moveOpts.find(o => o.from === selShip)?.to.forEach(e => out.add(e));
     return out;
   }, [s, effMode, setup, sp, myTurn, selShip, moveOpts]);
+  const portSpots = useMemo(() => {
+    const out = new Set<number>();
+    if (myTurn && portsPhase) for (const e of legalPortEdges(g)) out.add(e);
+    return out;
+  }, [s, myTurn, portsPhase]);
   // robber phase: one target set — land hexes move the robber, sea hexes move the pirate
   const robberFree = s.robber < 0; // Pirate Islands: no robber; a 7 steals from a player instead
   const hexSpots = useMemo(() => {
@@ -117,7 +124,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     act({ type: 'placeShip', edge: e }); if (s.phase === 'main') setMode(null);
   };
   const onShipPick = (e: number) => setSelShip(selShip === e ? null : e);
-  const resolveChoice = (id: number) => { setChoose(null); if (shipSpots.has(id)) onShipSpot(id); else if (movableShips.has(id)) onShipPick(id); else onEdge(id); };
+  const onPortSpot = (e: number) => act({ type: 'placePort', edge: e });
+  const resolveChoice = (id: number) => { setChoose(null); if (portSpots.has(id)) onPortSpot(id); else if (shipSpots.has(id)) onShipSpot(id); else if (movableShips.has(id)) onShipPick(id); else onEdge(id); };
   const vbox = useMemo(() => boardViewBox(s.board, s.scenario === 'base'), [s.board, s.scenario]);
   const aspect = vbox.w / vbox.h;
   const portraitPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px) and (orientation: portrait)').matches;
@@ -132,6 +140,9 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const prompt = (() => {
     const nm = (i: number) => s.players[i].name;
     if (s.phase === 'over') return `🏆 ${nm(s.winner!)} wins!`;
+    if (portsPhase) return myTurn
+      ? `Place a port — ${s.sf.portPool.length} port tile${s.sf.portPool.length === 1 ? '' : 's'} left to draw`
+      : `${nm(portsP)} is placing a port…`;
     if (setup) return myTurn
       ? (s.setup.step === 'settlement' ? 'Place your settlement' : sc ? 'Place a road or a ship next to it' : 'Place your road')
       : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? 'settlement' : sc ? 'road or ship' : 'road'}…`;
@@ -156,6 +167,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <div className="boardwrap">
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexSpots} edgeSpots={edgeSpots} hexSpots={hexSpots} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
           shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick}
+          portSpots={portSpots} onPortSpot={onPortSpot}
           choose={choose?.ids} onAmbiguous={(x, y, ids) => setChoose({ x, y, ids })} /></PanZoom>
         {sc && portraitPhone && isWideMap(aspect) && !rotDismissed && (
           <div className="rothint" data-testid="rotate-hint"><span>↻ Wide map — rotate your phone for a bigger view</span><button aria-label="Dismiss" onClick={() => setRotDismissed(true)}>✕</button></div>

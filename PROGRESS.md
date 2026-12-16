@@ -38,5 +38,40 @@ better-sqlite3 is compiled for /usr/local/bin/node (v21). Run with that node fir
 
 ## Remaining gaps
 - Bots never propose player trades; no MCTS/tuning beyond heuristics; smart is ~even-ish vs 3 greedy at 53% (fair 25%) so there is headroom.
-- Hand tray overflows/wraps with many dev cards on desktop; chat unread badge counts log lines.
-- Not done (next job): Seafarers, Cities & Knights. Still no 5-6p, spectators, rematch; first-player roll-off not modelled.
+- Hand tray overflows/wraps with many dev cards on desktop; chat unread badge counts log lines (badge fixed: now counts chat only).
+- Still no 5-6p, spectators, rematch; first-player roll-off is modelled (`rollForFirst` option, default in rooms) but not the "first player rolls first" variant.
+
+## M4 — Seafarers (DONE, local only, 2026-12-15)
+
+**Status: all 9 Seafarers scenarios implemented, rules-checklist rows 58/58 ticked with named passing tests. `npm test` = 364 tests in 14 files, all passing; `tsc --noEmit` clean.**
+
+- Engine (`src/engine/`): ships (place/move/limit), pirate + Knight (robber-or-pirate), gold fields with bank shortage, setup ships on the coast,
+  Longest Route over roads+ships, island regions + per-player island bonus. Scenarios: Heading for New Shores, The Four Islands, The Fog Islands,
+  Through the Desert, The Forgotten Tribe, Cloth for Catan, The Pirate Islands, The Wonders of Catan, **New World** (SF-057/058).
+  - `src/engine/sf/cloth.ts`, `sf/pirates.ts`, `sf/wonders.ts`; `scenarios.ts` holds the original map layouts + `newWorldMap` (random 3-5 islands).
+  - Rules + decisions: `docs/rules/seafarers.md`, `sf-tribe-cloth.md`, `sf-pirates.md`, `sf-wonders.md`, **`sf-newworld.md`**; checklist in `docs/rules/CHECKLIST.md`
+    (base 159/159, Seafarers 58/58 including SF-057/SF-058 New World; Cities & Knights skeleton unticked).
+- New World (SF-057, SF-058): random 7×6 frame, 23 land + 19 sea hexes from the Seafarers component set, 23 discs (no adjacent 6/8, no red on gold),
+  **`phase: 'ports'`**: 10 face-down ports placed one per turn in turn order from the first player (`placePort`, `legalPortEdges`, ⚓ ghosts on the board),
+  home islands = setup settlement regions, first later settlement on each unexplored island = +1 VP per player, win at 12 VP. Bots + fuzzer + autoMove handle the phase.
+  Assumptions (component table not in the extracted text; "one edge away"; no hand-shuffling of hexes; robber starts on the 12) are listed in `sf-newworld.md`.
+- Bots (`src/bots/`): `legal.ts` is the exact legal-move generator for every scenario phase (incl. gold picks, ships, ship moves, wonders, ports);
+  `sf.ts` = scenario planner; `common.ts` shared helpers; `index.ts` `decide()` routes phases. `playGame` covers any scenario (`sim.ts` `{scenario}`),
+  newWorld smart/greedy games finish at 12 VP with 0 illegal/fallbacks/stalls. Perf work recovered in this pass: `cloneState` (~30× cheaper than structuredClone),
+  faster `longestRoadLength` (component bound + pruning) and cached BFS in `sf/pirates.ts`; `scripts/perf.ts` (golden-hash + micro-timings), `scripts/qasf.ts`/`qapatch.sh` QA helpers.
+- UI: scenario picker lists all 9 scenarios + rules; game screen has scenario banner + rules sheet, HUD chips (fog stack, villages empty, fleet, tokens, wonder claims,
+  ports to place), road/ship toggle, move-ship mode, wonders panel, pirates panel, chooser for ambiguous edge taps, rotate hint for wide maps on phones,
+  fit-to-height on portrait phones (`fitTransform`), prompt + next-hint line.
+- Verified in a real browser (390×844 touch emulation, `PIONEERS_DEBUG=1 … npm run dev:all`): created a **New World** room from the Home picker (3 players, 2 smart bots),
+  placed ports by tapping ⚓ ghosts (turn order Wrap → Ada → Bram …), played setup + 12+ turns with rolls/robber/steals to VP 2–4–6, opened the rules sheet.
+  Screenshots: `docs/screenshots/seafarers-wrap-newWorld-ports.png`, `seafarers-wrap-newWorld-ingame.png`; earlier scenario screenshots `sf-*.png`.
+  No horizontal scroll at 390 (scrollWidth 390 / clientWidth 390).
+- Tests: 364 total = engine 26, base rules 147, Seafarers core 36, maps 63 (9 scenarios × 7), tribe+cloth 20, pirates 14, wonders 12, **newworld 7**,
+  bots 15, bot-stall 1, multiplayer 9, server 8, server-seafarers 4, ui-logic 2.
+- Not done: bots never propose player trades (still base-star); no 5-6 player Seafarers maps; official printed maps are artwork so maps remain original layouts;
+  New World hand-arranged hexes / free "further setup options" not exposed; the 500-game benchmark was not re-run for Seafarers.
+
+## Remaining gaps / next
+- UI polish toward colonist.io (Ethan's feedback in ORCHESTRATOR.md: saturated terrain, cream chrome, real card faces, tighter board fit).
+- Bots: propose trades, strength tuning; hand-tray overflow with many dev cards.
+- Next milestone: M5 Cities & Knights (goes after Seafarers; not started). Still no 5-6p, spectators, rematch.

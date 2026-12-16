@@ -420,6 +420,7 @@ describe('Gold fields [CN3083 p.2]', () => {
 describe('Harbours, starting settlements, Road Building, goals [CN3083 p.3]', () => {
   it('SF-017 each scenario gets its number of 2:1 / 3:1 ports on distinct coastal edges (never sharing a corner); trade ratios follow', () => {
     for (const id of Object.keys(SCENARIOS) as Exclude<ScenarioId, 'base'>[]) {
+      if (id === 'newWorld') continue; // New World's 10 ports are placed in turn during the 'ports' phase (seafarers-newworld.test.ts SF-058)
       const [n2, n3] = SCENARIOS[id].ports;
       for (let seed = 1; seed <= 12; seed++) {
         const s = newGame(seed, NAMES, { scenario: id }); const hb = s.board.harbors;

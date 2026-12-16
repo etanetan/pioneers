@@ -123,7 +123,7 @@ export class Hub {
 
   private touchTimer(r: Room) {
     const s = r.state; if (!s || r.status !== 'playing' || !r.settings.turnTimer) { r.deadline = null; return; }
-    const key = `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${Object.keys(s.discards).join(',')}`;
+    const key = `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${Object.keys(s.discards).join(',')}|${s.sf.portTurn}`;
     if (key !== r.timerKey) { r.timerKey = key; r.deadline = this.now() + r.settings.turnTimer * 1000; }
   }
 
@@ -140,7 +140,7 @@ export class Hub {
       if (!this.applyAction(r, step.action)) { this.botStalls.delete(r.code); return true; }
     }
     // no move / rejected: if a bot is the one we're waiting on, count a stall and eventually force an auto move
-    const waiting = st.phase === 'discard' ? Object.keys(st.discards).map(Number) : st.phase === 'setup' ? [actorFor(st, { type: 'roll' })] : [st.current];
+    const waiting = st.phase === 'discard' ? Object.keys(st.discards).map(Number) : st.phase === 'setup' || st.phase === 'ports' ? [actorFor(st, { type: 'roll' })] : [st.current];
     if (!waiting.some(p => levels[p] !== undefined)) return false;
     const n = (this.botStalls.get(r.code) ?? 0) + 1; this.botStalls.set(r.code, n);
     if (n >= 3) { const a = autoMove(st); if (a && !this.applyAction(r, a)) { this.botStalls.delete(r.code); return true; } }

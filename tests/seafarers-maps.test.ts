@@ -70,7 +70,10 @@ describe.each(SF_SCENARIOS)('map %s', (id) => {
   it('MAP-HARBOURS harbours sit on coastal edges, never share a corner, and match the scenario definition', () => {
     const [n2, n3] = SCENARIOS[id as Exclude<ScenarioId, 'base'>].ports;
     for (const seed of SEEDS) {
-      const b = make(id, seed).board; expect(b.harbors.length).toBe(n2 + n3);
+      const b = make(id, seed).board;
+      // New World: no harbours on the board at the start; the 10 ports are placed in turn during the 'ports' phase (seafarers-newworld.test.ts)
+      if (id === 'newWorld') { expect(b.harbors.length).toBe(0); continue; }
+      expect(b.harbors.length).toBe(n2 + n3);
       expect(b.harbors.filter(h => h.type === 'any').length).toBe(n3);
       const corners = b.harbors.flatMap(h => [b.edges[h.edge].a, b.edges[h.edge].b]); expect(new Set(corners).size).toBe(corners.length);
       for (const h of b.harbors) { expect(edgeCoastal(b, h.edge)).toBe(true); expect(edgeLand(b, h.edge) && edgeSea(b, h.edge)).toBe(true); }
@@ -104,12 +107,15 @@ describe.each(SF_SCENARIOS)('map %s', (id) => {
     const shape = (b: Board) => JSON.stringify(b.hexes.map(h => [h.q, h.r, h.region, h.terrain === 'sea' ? 's' : h.terrain === 'fog' ? 'f' : h.terrain === 'desert' ? 'd' : 'l']));
     const ref = shape(make(id, 1).board);
     const variants = new Set<string>();
+    const shapes = new Set<string>();
     for (const seed of SEEDS) {
-      const s = make(id, seed); expect(shape(s.board)).toBe(ref);
+      const s = make(id, seed); shapes.add(shape(s.board));
+      if (id !== 'newWorld') expect(shape(s.board)).toBe(ref); // New World: the island layout itself is random per seed
       expect(JSON.stringify(s.board)).toBe(JSON.stringify(make(id, seed).board));
       variants.add(JSON.stringify(s.board.hexes.map(h => [h.terrain, h.number])));
     }
     expect(variants.size).toBeGreaterThan(40);
+    if (id === 'newWorld') expect(shapes.size).toBeGreaterThan(40); // 19 sea hexes, 23 land on 3-5 random islands
     expect(shape(newGame(7, ['a', 'b', 'c'], { scenario: id }).board)).toBe(shape(newGame(7, ['a', 'b', 'c', 'd'], { scenario: id }).board)); // 3 and 4 players share the map
   });
 

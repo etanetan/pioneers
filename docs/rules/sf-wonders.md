@@ -21,4 +21,4 @@ Code: `src/engine/sf/wonders.ts` (hooks called from `game.ts`). Tests: `tests/se
 - A player needs the 10 VP win to be "during your turn"; VP changes on others' turns are resolved at the start of the player's turn (`endTurn` calls `checkWin`), consistent with other scenarios.
 
 ## Out of scope
-- **SF-057 / SF-058 (New World variant)**: not required by the roadmap; would need a new ScenarioId, random island building and a lobby entry. Not implemented; rows stay unticked.
+- **SF-057 / SF-058 (New World variant)**: implemented separately, see [`sf-newworld.md`](sf-newworld.md).

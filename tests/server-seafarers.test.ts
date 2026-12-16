@@ -46,7 +46,7 @@ describe('seafarers rooms', () => {
     expect(room.state!.log.some(l => /rolled highest/.test(l))).toBe(true);
   });
   it('every scenario starts and survives a persistence reload', () => {
-    for (const sc of ['newShores', 'fourIslands', 'fogIslands', 'desert', 'tribe', 'cloth', 'pirates', 'wonders']) {
+    for (const sc of ['newShores', 'fourIslands', 'fogIslands', 'desert', 'tribe', 'cloth', 'pirates', 'wonders', 'newWorld']) {
       const { hub, host, room, store } = boot(sc);
       expect(hub.start(room, host, 99)).toBeNull();
       const hub2 = new Hub(store); expect(hub2.rooms.get(room.code)!.state!.scenario).toBe(sc);

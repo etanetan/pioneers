@@ -5,7 +5,7 @@ import type { ScenarioId } from '@/engine';
 export const scenarioName = (id: ScenarioId) => id === 'base' ? 'Base game' : SCENARIOS[id].name;
 export const scenarioVp = (id: ScenarioId, base = 10) => id === 'base' ? base : SCENARIOS[id].vp;
 
-const ICON: Record<ScenarioId, string> = { base: '🏝️', newShores: '⛵', fourIslands: '🗺️', fogIslands: '🌫️', desert: '🏜️', tribe: '🗿', cloth: '🧵', pirates: '🏴‍☠️', wonders: '🏛️' };
+const ICON: Record<ScenarioId, string> = { base: '🏝️', newShores: '⛵', fourIslands: '🗺️', fogIslands: '🌫️', desert: '🏜️', tribe: '🗿', cloth: '🧵', pirates: '🏴‍☠️', wonders: '🏛️', newWorld: '🌍' };
 
 /** Card list: base game + the 8 Seafarers scenarios. The selected card expands to show its rules. */
 export default function ScenarioPicker({ value, onChange, disabled }: { value: ScenarioId; onChange: (s: ScenarioId) => void; disabled?: boolean }) {

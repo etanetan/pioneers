@@ -302,8 +302,8 @@ A row is ticked only when a test whose title starts with the row ID exists in te
 
 | ID | Done | Rule | Citation | Test (title, file) |
 |---|---|---|---|---|
-| SF-057 | [ ] | Build your own islands; win at 12 VP | CN3083 p.20 | TBD |
-| SF-058 | [ ] | +1 VP first settlement per unexplored island; ports placed alternately, >=1 edge apart | CN3083 p.20 | TBD |
+| SF-057 | [x] | Build your own islands; win at 12 VP | CN3083 p.20 | `SF-057 New World: the game is won at 12 VP (11 is not enough)` (tests/seafarers-newworld.test.ts); `SF-057 New World: every seed builds random islands from the Seafarers hex set (23 land + 19 sea, 3-5 islands of 3-9 hexes that never touch)` (tests/seafarers-newworld.test.ts); `SF-057 New World: bots play the variant to a 12-VP winner with no illegal moves, stalls or fallbacks` (tests/seafarers-newworld.test.ts); `SF-057 New World: random legal play (fuzzer) conserves every resource and gets past the ports phase` (tests/seafarers-newworld.test.ts) |
+| SF-058 | [x] | +1 VP first settlement per unexplored island; ports placed alternately, >=1 edge apart | CN3083 p.20 | `SF-058 New World: the first settlement on each unexplored island gives +1 VP per player; home islands and repeats give nothing` (tests/seafarers-newworld.test.ts); `SF-058 New World: ports are placed alternately in turn order, each a random tile from the 10-port pool, at least one edge from every other port` (tests/seafarers-newworld.test.ts); `SF-058 New World: a port may only go on a free coastal edge away from other ports, and only on the placing player's turn` (tests/seafarers-newworld.test.ts) |
 
 ## Cities & Knights (CN3087) — NOT IMPLEMENTED (skeleton; all unticked)
 

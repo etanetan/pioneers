@@ -14,8 +14,8 @@ export interface Edge { id: number; a: number; b: number; hexes: number[] }
 export interface Harbor { type: 'any' | Resource; edge: number }
 export interface Board { hexes: Hex[]; vertices: Vertex[]; edges: Edge[]; harbors: Harbor[]; spiral?: number[] }
 
-export type ScenarioId = 'base' | 'newShores' | 'fourIslands' | 'fogIslands' | 'desert' | 'tribe' | 'cloth' | 'pirates' | 'wonders';
-export const SF_SCENARIOS: ScenarioId[] = ['newShores', 'fourIslands', 'fogIslands', 'desert', 'tribe', 'cloth', 'pirates', 'wonders'];
+export type ScenarioId = 'base' | 'newShores' | 'fourIslands' | 'fogIslands' | 'desert' | 'tribe' | 'cloth' | 'pirates' | 'wonders' | 'newWorld';
+export const SF_SCENARIOS: ScenarioId[] = ['newShores', 'fourIslands', 'fogIslands', 'desert', 'tribe', 'cloth', 'pirates', 'wonders', 'newWorld'];
 
 export interface Building { owner: number; kind: 'settlement' | 'city' }
 export interface Player {
@@ -25,7 +25,7 @@ export interface Player {
 export interface TradeResponse { kind: 'accept' | 'reject' | 'counter'; give?: Partial<Hand>; get?: Partial<Hand> }
 /** give/get are from the proposer's perspective (proposer gives `give`, receives `get`). */
 export interface TradeOffer { id: number; from: number; to: number[]; give: Partial<Hand>; get: Partial<Hand>; responses: Record<number, TradeResponse> }
-export type Phase = 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'over';
+export type Phase = 'ports' | 'setup' | 'roll' | 'discard' | 'gold' | 'robber' | 'main' | 'roadBuilding' | 'over';
 
 /** Forgotten Tribe: token lying on an edge, taken by the first ship/road placed there. */
 export type EdgeToken = { kind: 'vp' } | { kind: 'dev'; card: DevType } | { kind: 'port'; port: Harbor['type'] };
@@ -99,6 +99,9 @@ export interface SfState {
   longestRouteInPlay: boolean;
   /** the Largest Army tile exists in this scenario */
   largestArmyInPlay: boolean;
+  /** New World: face-down port tiles still to be placed (popped from the front, one per turn) and how many are placed */
+  portPool: Harbor['type'][];
+  portTurn: number;
 }
 
 export interface GameState {
@@ -137,6 +140,8 @@ export type Action =
   | { type: 'placeSettlement'; vertex: number }
   | { type: 'placeRoad'; edge: number }
   | { type: 'placeShip'; edge: number }
+  /** New World variant: place the next random port tile on a coastal edge (phase 'ports') */
+  | { type: 'placePort'; edge: number }
   | { type: 'moveShip'; from: number; to: number }
   | { type: 'roll' }
   | { type: 'discard'; player: number; cards: Partial<Hand> }

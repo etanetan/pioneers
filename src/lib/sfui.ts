@@ -108,6 +108,7 @@ export function tokenCounts(s: ClientState): { vp: number; dev: number; port: nu
 export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean; iOweGold: boolean; iOweDiscard: boolean; mode: string | null; selShip: number | null; sc: boolean }): string {
   const sc = s.scenario;
   if (s.phase === 'over') return 'Game over';
+  if (s.phase === 'ports') return o.myTurn ? 'Tap a glowing ⚓ coastal edge to place the next port tile' : 'Waiting for the next port';
   if (s.phase === 'setup') {
     if (!o.myTurn) return 'Wait for your turn to place';
     if (s.setup.step === 'settlement') return sc === 'pirates' ? 'Tap a glowing spot on the main island' : sc === 'cloth' ? 'Tap a glowing spot (not on the village islands)' : 'Tap a glowing spot';
@@ -130,6 +131,7 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
     fogIslands: 'Build next to fog (?) to reveal hexes',
     newShores: 'Sail to a small island for bonus VP',
     fourIslands: 'Settle a new island for bonus VP',
+    newWorld: 'Settle an unexplored island for +1 VP; win at 12 VP',
     desert: 'Build, trade, or end your turn',
   };
   return tips[sc] ?? 'Build, trade, or end your turn';

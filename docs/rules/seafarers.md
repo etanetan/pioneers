@@ -7,7 +7,7 @@ map invariants are in `tests/seafarers-maps.test.ts`. Scenario-specific rules li
 - Forgotten Tribe + Cloth for Catan → [`sf-tribe-cloth.md`](sf-tribe-cloth.md) (SF-035…SF-044)
 - The Pirate Islands → [`sf-pirates.md`](sf-pirates.md) (SF-045…SF-052)
 - The Wonders of Catan → [`sf-wonders.md`](sf-wonders.md) (SF-053…SF-056)
-- New World variant (SF-057/058): **not implemented** (out of scope).
+- New World variant → [`sf-newworld.md`](sf-newworld.md) (SF-057, SF-058)
 
 The base game is documented in [`base.md`](base.md); everything not mentioned here (production, 7s, trading, development cards, Largest Army, distance rule)
 works exactly as in the base game.
@@ -96,7 +96,7 @@ Official component lists (hexes, discs, tokens) are in the booklet tables (p.4-1
 - **Engine:** desert hexes belong to region 0, but a vertex's region is that of its adjacent *non-desert* land (`vertexRegion`), so the strip (touching only deserts) is its own region and no settlement-region ambiguity arises.
 
 ### 5-8 and New World
-Forgotten Tribe (p.12-13), Cloth for Catan (p.14-15), Pirate Islands (p.16-17), Wonders of Catan (p.18-19): see the linked documents. New World (p.20): not implemented.
+Forgotten Tribe (p.12-13), Cloth for Catan (p.14-15), Pirate Islands (p.16-17), Wonders of Catan (p.18-19): see the linked documents. New World (p.20): see [`sf-newworld.md`](sf-newworld.md) (SF-057, SF-058).
 
 ## 3. Test map
 
@@ -114,7 +114,7 @@ Forgotten Tribe (p.12-13), Cloth for Catan (p.14-15), Pirate Islands (p.16-17), 
 | SF-029…031 | The Fog Islands | `Scenario 3` |
 | SF-032…034 | Through the Desert | `Scenario 4` |
 
-`tests/seafarers-maps.test.ts` additionally checks, for all 8 scenarios × 50 seeds: geometry consistency (Euler characteristic, edge↔vertex↔hex links, edges border 1 or 2 hexes), island regions (different regions never touch except through a desert; each region is connected), 6/8 non-adjacency and no red gold, harbour placement/counts, legal robber/pirate start, that every player can place all starting settlements, same layout for 3 and 4 players, and random fuzz playthroughs (`scripts/fuzzsf.ts`) with resource conservation.
+`tests/seafarers-maps.test.ts` additionally checks, for all 9 scenarios × 50 seeds: geometry consistency (Euler characteristic, edge↔vertex↔hex links, edges border 1 or 2 hexes), island regions (different regions never touch except through a desert; each region is connected), 6/8 non-adjacency and no red gold, harbour placement/counts, legal robber/pirate start, that every player can place all starting settlements, same layout for 3 and 4 players, and random fuzz playthroughs (`scripts/fuzzsf.ts`) with resource conservation.
 
 ## 4. Maps — IMPORTANT
 
@@ -147,6 +147,8 @@ They are *not* copies of the printed maps. Consequences:
 - **A5 Open end:** an end next to an *opponent's* building counts as open (the booklet defines open as "not next to one of your ships or buildings").
 - **A6 Home islands (Four Islands):** the booklet says "one island or two"; the engine does not enforce distinct islands.
 - **A7 Island bonus on islands reached through a discovered/joined region:** regions of discovered fog land are assigned from adjacent land; no bonus exists in the Fog scenario anyway.
+- **A8 New World layout:** "Gather the hexes listed and randomly place them face up within the frame. Players may take this opportunity to agree to shift the setup of the hexes" — the booklet expects the players to arrange the hexes by hand. Engine: the seed generates the random placement (3-5 islands of 3-9 hexes on the 42-space Seafarers frame, 23 land + 19 sea); players shifting hexes by hand is not modelled. See `sf-newworld.md`.
+- **A9 New World ports "at least one edge away":** read as: a new port's two corners are neither a corner of another port nor adjacent to one (the same rule `placeHarbors` uses on the fixed maps). The looser reading (only "not the same edge / not sharing a corner") is not used.
 
 ## 5. Engine bugs found while testing (fixed)
 - `finishSetupPiece` (game.ts): ships placed during setup stayed in `sf.shipsNew`, so the first player could not move their starting ship on turn 1 → cleared when setup completes.
