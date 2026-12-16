@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { COSTS, RESOURCES, SCENARIOS, goldDue, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, robberHexes, setupPlayer, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, ClientState, GameState, Hand, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
-import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, boardViewBox } from './Board';
+import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
 import PanZoom from './PanZoom';
 import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
@@ -301,7 +301,7 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
                 {line?.hasFort && <span title={line.text} data-testid={`warships-${p.id}`}>⚔ {line.warships}{line.reached ? '!' : ''}</span>}
               </div>
             </div>
-            <div className="vp" title="Victory points">{p.vp}</div>
+            <div className="vp" title="Victory points" style={{ background: p.color }}>{p.vp}</div>
           </div>
         );
       })}
@@ -351,8 +351,9 @@ function Feed({ s, room, send, open, setOpen }: { s: ClientState; room: RoomView
 function Card({ r, n, dim, onClick, small }: { r: Resource; n?: number; dim?: boolean; onClick?: () => void; small?: boolean }) {
   return (
     <div className={'card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (onClick ? ' click' : '')} onClick={onClick} data-testid={`card-${r}`}
-      style={{ background: `linear-gradient(160deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }} title={RES_NAME[r]}>
-      <div className="ci">{RES_ICON[r]}</div>
+      style={{ background: `linear-gradient(165deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }} title={RES_NAME[r]}>
+      <div className="card-art"><svg viewBox="-30 -28 60 52" aria-hidden="true"><TerrainArt terrain={r} x={0} y={0} /></svg></div>
+      <div className="card-label" style={{ background: TERRAIN_DARK[r] }}>{RES_NAME[r]}</div>
       {n !== undefined && <div className="cn">{n}</div>}
     </div>
   );
@@ -428,9 +429,12 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade,
   s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean;
 }) {
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
+  const Cost = ({ c }: { c: Partial<Hand> }) => (
+    <span className="cost" aria-hidden="true">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
+  );
   const B = ({ k, label, icon, c }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
-    <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c)} title={`${label}: ${cost(c)}`} onClick={() => setMode(mode === k ? null : k)}>
-      <span className="ai">{icon}</span><span className="al">{label}</span></button>
+    <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c)} title={`${label}: ${cost(c)}`} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => setMode(mode === k ? null : k)}>
+      <span className="ai">{icon}</span><span className="al">{label}</span><Cost c={c} /></button>
   );
   return (
     <div className="actions">
@@ -441,7 +445,7 @@ function Actions({ s, hand, me, myTurn, canBuild, mode, setMode, act, openTrade,
       {s.scenario !== 'base' && <B k="ship" label="Ship" icon="⛵" c={COSTS.ship} />}
       <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />
       <B k="city" label="City" icon="🏙️" c={COSTS.city} />
-      <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span></button>
+      <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span><Cost c={COSTS.dev} /></button>
       <button className="act" data-testid="open-trade" disabled={s.phase !== 'main'} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
     </div>
   );
