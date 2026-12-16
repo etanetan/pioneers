@@ -7,7 +7,7 @@ import { ckAction, ckAqueductOwed } from './ckactions';
 import { ckEventDraws, ckInitDecks, ckPlayProgress, ckRespond, ckSettle } from './ckprogress';
 import { generateBoard } from './board';
 import { advanceSbp, generateBoard56, isP56, pairedP2, P56_BANK, P56_COMMODITIES, P56_DEV, SBP_ACTIONS, startSbp, usesPaired, usesSbp } from './p56';
-import { SCENARIOS, buildScenarioBoard } from './scenarios';
+import { SCENARIOS, buildScenarioBoard, mapEdge } from './scenarios';
 import { hasScenario56, scenarioDef } from './scenarios56';
 import { randInt, shuffle } from './rng';
 import { edgeCoastal, edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
@@ -141,7 +141,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   if (sc === 'cloth') initCloth(s);
   if (sc === 'pirates') initPirates(s);
   if (sc === 'wonders') initWonders(s);
-  if (sc === 'tribe') initTribe(s);
+  if (sc === 'tribe') initTribe(s, names.length);
   if (ck) ckInitDecks(s);
   return s;
 }
@@ -160,7 +160,15 @@ function rollForFirst(s: GameState) {
 }
 
 /** Forgotten Tribe: 8 VP tokens + 4 face-down dev cards + 6 port tokens lie on sea edges next to the small islands (CN3083 p.12). */
-function initTribe(s: GameState) {
+function initTribe(s: GameState, players: number) {
+  const fixed = scenarioDef('tribe', players).p56?.tokens;
+  if (fixed) { // Seafarers 5-6: printed token spots (maps56.ts)
+    for (const [r, c, k, kind] of fixed) {
+      const e = mapEdge(s.board, r, c, k);
+      s.sf.tokens[e] = kind === 'vp' ? { kind: 'vp' } : kind === 'dev' ? { kind: 'dev', card: s.devDeck.pop()! } : { kind: 'port', port: kind };
+    }
+    return;
+  }
   const b = s.board; const small = new Set(b.hexes.filter(h => isLandTerrain(h.terrain) && h.region >= 1).map(h => h.id));
   const near = (e: { a: number; b: number }) => [e.a, e.b].some(v => b.vertices[v].hexes.some(h => small.has(h)));
   const noPirate = (e: { hexes: number[] }) => !(s.sf.pirate !== null && e.hexes.includes(s.sf.pirate));

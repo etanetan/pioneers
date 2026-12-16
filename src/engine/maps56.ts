@@ -6,9 +6,9 @@
  * Cell tokens (space separated, rows are 'odd-r': odd rows shifted half a hex right):
  *   ~ sea   . no cell   ? fog (hex stack)   0 variable main-island hex (terrain/number drawn from the scenario pools)
  *   =<T><n>:<k>  fixed land hex: T = B hills, L forest, W pasture, G fields, O mountains, A gold, D desert; n = number disc; k = island region
- * ports: [row, col, edge] with the edge index of the land hex (0 NE, 1 E, 2 SE, 3 SW, 4 W, 5 NW); porttypes: fixed harbour types (else drawn at random)
+ * ports: [row, col, edge] with the edge index of the land hex (0 NE, 1 E, 2 SE, 3 SW, 4 W, 5 NW); porttypes: fixed harbour types (else drawn at random); tokens (Forgotten Tribe): [row, col, edge, kind] with kind vp | dev | a harbour type
  */
-export interface Map56 { rows: string[]; ports: [number, number, number][]; pirate: [number, number] | null; porttypes?: string[] }
+export interface Map56 { rows: string[]; ports: [number, number, number][]; pirate: [number, number] | null; porttypes?: string[]; tokens?: [number, number, number, string][] }
 export const MAPS56: Record<string, Map56> = {
   newShores: {
     rows: [
@@ -67,5 +67,20 @@ export const MAPS56: Record<string, Map56> = {
     ],
     ports: [[4,1,5],[4,3,5],[5,0,5],[6,1,4],[5,2,2],[5,4,3],[5,6,3],[3,6,1],[4,7,2],[6,2,2],[7,1,3]],
     pirate: [7,7],
+  },
+  tribe: {
+    rows: [
+      '. . . . . . . . . . .',
+      '. =D:1 =D:1 ~ =A:2 =A:2 ~ =W:3 =W:3 . .',
+      '. ~ ~ ~ ~ ~ ~ ~ ~ ~ .',
+      '=G3:0 =B5:0 =O11:0 =W8:0 =B4:0 =L10:0 =G4:0 =B3:0 =L8:0 =O5:0 .',
+      '~ =L11:0 =W12:0 =L5:0 =G10:0 =W5:0 =B9:0 =G2:0 =W9:0 =B10:0 ~',
+      '=L6:0 =O4:0 =G9:0 =B8:0 =L11:0 =O3:0 =W4:0 =G6:0 =L3:0 =O6:0 .',
+      '. ~ ~ ~ ~ ~ ~ ~ ~ ~ .',
+      '~ =D:4 =D:4 ~ =O:5 =B:5 ~ =G:6 =A:6 ~ .',
+    ],
+    ports: [],
+    pirate: [7,3],
+    tokens: [[1,1,5,'vp'],[1,2,5,'vp'],[1,4,0,'vp'],[1,5,5,'vp'],[1,7,5,'vp'],[7,2,3,'vp'],[7,4,2,'vp'],[7,5,3,'vp'],[7,7,2,'vp'],[7,8,2,'vp'],[1,1,4,'dev'],[1,8,1,'dev'],[1,5,0,'dev'],[7,1,4,'dev'],[7,8,1,'dev'],[7,4,3,'dev'],[1,4,5,'any'],[1,2,0,'grain'],[1,7,0,'lumber'],[1,8,0,'any'],[7,1,3,'brick'],[7,2,2,'wool'],[7,5,2,'ore'],[7,7,3,'any']],
   },
 };

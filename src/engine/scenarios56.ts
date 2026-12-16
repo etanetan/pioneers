@@ -36,6 +36,9 @@ export const SCENARIOS56: Partial<Record<Impl, ScenarioDef>> = {
   }),
   // p.7: fixed map (63 hexes, 38 discs, 5 deserts)
   desert: def56('desert', {}),
+
+  // p.8: three fixed rows of 29 numbered hexes + six numberless 2-hex islets with 10 VP tokens, 6 development cards and 8 harbours on their edges
+  tribe: def56('tribe', { portPool: undefined, tokens: MAPS56.tribe.tokens as NonNullable<ScenarioDef['p56']>['tokens'], robber: { terrain: 'desert' } }),
 };
 
 export const SCENARIOS56_IDS = Object.keys(SCENARIOS56) as Impl[];

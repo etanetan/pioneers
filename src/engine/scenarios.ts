@@ -32,6 +32,8 @@ export interface Def56 {
   pirate: [number, number] | null;
   /** robber start: first hex with this terrain / number (else a desert, else a 12) */
   robber?: { terrain: Terrain; number?: number };
+  /** Forgotten Tribe: printed token spots [row, col, edge, kind] (VP token, face-down development card, or a harbour a ship can take) */
+  tokens?: [number, number, number, 'vp' | 'dev' | Harbor['type']][];
   /** fog stacks (face-down terrain hexes and number discs) */
   fog?: { terrains: Terrain[]; numbers: number[] };
 }
@@ -228,6 +230,12 @@ function pool(n: number, w: Partial<Record<Resource | 'gold', number>>): Terrain
   return keys.flatMap(k => Array(out.get(k)!).fill(k));
 }
 
+/** Edge id of hex (row, col) of a scenario map; edge index 0 NE, 1 E, 2 SE, 3 SW, 4 W, 5 NW (maps56.ts). */
+export function mapEdge(b: { hexes: Hex[]; edges: Edge[] }, r: number, c: number, k: number): number {
+  const h = b.hexes.find(x => x.r === r && x.q === c - (r - (r & 1)) / 2); if (!h) throw new Error(`no hex at ${r},${c}`);
+  const a = h.vertices[k], z = h.vertices[(k + 1) % 6];
+  return b.edges.find(x => (x.a === a && x.b === z) || (x.a === z && x.b === a))!.id;
+}
 export interface Built { board: Board; robber: number | null; pirate: number | null; fogHexes: { terrain: Terrain }[]; fogNumbers: number[] }
 
 const isLandT = (t: Terrain) => t !== 'sea' && t !== 'fog';
@@ -306,13 +314,10 @@ export function buildScenarioBoard(def: ScenarioDef, rng: { rng: number }): Buil
   // harbours (New World places its ports during the 'ports' phase instead)
   const at = (r: number, c: number) => hexes.find(h => h.r === r && h.q === c - (r - (r & 1)) / 2)!;
   let harbors: Harbor[];
-  if (def.p56 && def.id !== 'newWorld') { // official fixed harbour spots; types fixed or drawn face down
-    const types = def.p56.portTypes ?? shuffle(rng, def.p56.portPool!);
-    harbors = def.p56.ports.map(([r, c, k], i) => {
-      const h = at(r, c); const a = h.vertices[k], b = h.vertices[(k + 1) % 6];
-      const e = edges.find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))!;
-      return { type: types[i], edge: e.id };
-    });
+  if (def.p56 && def.id !== 'newWorld') {
+    if (def.p56.ports.length === 0 && !def.p56.portTypes && !def.p56.portPool) { /* ports are tokens on the sea (Forgotten Tribe) */ } // official fixed harbour spots; types fixed or drawn face down
+    const types = def.p56.portTypes ?? (def.p56.portPool ? shuffle(rng, def.p56.portPool) : []);
+    harbors = def.p56.ports.map(([r, c, k], i) => ({ type: types[i], edge: mapEdge({ hexes, edges }, r, c, k) }));
   } else harbors = def.id === 'newWorld' ? [] : placeHarbors(hexes, vertices, edges, def.ports, rng);
   // robber / pirate
   const desert = hexes.find(h => h.terrain === 'desert');

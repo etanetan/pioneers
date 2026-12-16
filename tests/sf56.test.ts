@@ -30,6 +30,8 @@ const TABLE: Record<string, { terr: Partial<Record<Terrain, number>>; discs: num
     fog: { terr: { sea: 3, gold: 3, brick: 2, lumber: 2, wool: 2, grain: 2, ore: 3, desert: 1 }, discs: [2, 2, 1, 2, 1, 1, 1, 1, 2, 1] },
   },
   // p.7 Through the Desert: gold 3, hills/forests/pastures/fields/mountains 7, deserts 5; discs 3 4 4 4 4 4 4 4 4 3
+  // p.8 The Forgotten Tribe: gold 3, hills/forests/pastures/fields 7, mountains 6, deserts 4; discs 1 4 4 4 3 3 3 3 3 1; 10 VP + 6 dev-card + 8 harbour tokens on the sea (5 x 2:1, 3 x 3:1), no harbours on the board
+  tribe: { terr: { gold: 3, brick: 7, lumber: 7, wool: 7, grain: 7, ore: 6, desert: 4 }, discs: [1, 4, 4, 4, 3, 3, 3, 3, 3, 1], harbors: [0, 0] },
   desert: { terr: { gold: 3, brick: 7, lumber: 7, wool: 7, grain: 7, ore: 7, desert: 5 }, discs: [3, 4, 4, 4, 4, 4, 4, 4, 4, 3], harbors: [6, 5] },
 };
 const tally = <T extends string | number>(xs: T[]) => { const m = new Map<T, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return m; };
@@ -63,7 +65,13 @@ describe.each(Object.keys(TABLE) as ScenarioId[])('Seafarers 5-6 %s', (id) => {
       }
       expect(b.harbors.filter(h => h.type !== 'any').length).toBe(T.harbors[0]);
       expect(b.harbors.filter(h => h.type === 'any').length).toBe(T.harbors[1]);
-      expect(tally(b.harbors.filter(h => h.type === 'wool').map(h => 1)).get(1)).toBe(2);
+      if (id !== 'tribe') expect(b.harbors.filter(h => h.type === 'wool').length).toBe(2);
+      if (id === 'tribe') {
+        const tk = Object.values(s.sf.tokens); expect(tk.filter(t => t.kind === 'vp').length).toBe(10); expect(tk.filter(t => t.kind === 'dev').length).toBe(6);
+        const pt = tk.filter(t => t.kind === 'port').map(t => (t as { port: string }).port).sort(); expect(pt).toEqual(['any', 'any', 'any', 'brick', 'grain', 'lumber', 'ore', 'wool']);
+        expect(Object.keys(s.sf.tokens).length).toBe(24); expect(s.devDeck.length).toBe(34 - 6);
+        for (const h of land) if (h.number === null) expect(h.region).toBeGreaterThanOrEqual(1); // numberless hexes are the small islets
+      }
     }
   });
 
@@ -89,7 +97,7 @@ describe.each(Object.keys(TABLE) as ScenarioId[])('Seafarers 5-6 %s', (id) => {
       expect(robberHexes(s).length).toBeGreaterThan(5);
       expect(s.sf.pirate !== null && b.hexes[s.sf.pirate].terrain === 'sea').toBe(true);
       expect(pirateHexes(s).length).toBeGreaterThan(5);
-      expect(s.bank.brick).toBe(24); expect(s.devDeck.length).toBe(34);
+      expect(s.bank.brick).toBe(24); expect(s.devDeck.length).toBe(id === 'tribe' ? 28 : 34); // the tribe's 6 development cards are dealt face-down onto the board
       const t = structuredClone(s) as GameState; const total = t.sf.setupRounds * t.players.length;
       for (let i = 0; i < total; i++) {
         t.setup.index = i; const p = setupPlayer(t);
