@@ -8,6 +8,8 @@ import { newGame, GameState, ScenarioId, SCENARIOS56_IDS, SCENARIOS56, legalSetu
 import { fuzzGame } from '../scripts/fuzzsf';
 import { Action, Hand, RESOURCES, apply, autoMove, shipMoveOptions, totalVP, actorFor } from '../src/engine';
 import { playGame } from '../src/bots/sim';
+import { newReplay, replayTo } from '../src/engine';
+import { botRng, nextBotStep } from '../src/bots';
 import { BotLevel } from '../src/bots';
 import { cleanSettings } from '../server/hub';
 
@@ -198,4 +200,19 @@ describe.each(SCENARIOS56_IDS)('Seafarers 5-6 bots %s', (id) => {
     }
     expect(illegal).toBe(0); expect(fb).toBe(0); expect(fin).toBe(20);
   }, 300000);
+});
+
+describe('Seafarers 5-6 replays', () => {
+  it.each(SCENARIOS56_IDS)('SF56-REPLAY-%s a 5-6 player bot game replays state-for-state from seed + actions (paired markers, fog, ports, ships)', (id) => {
+    for (const n of [5, 6]) {
+      const opts = { scenario: id, rollForFirst: true }; const nm = NAMES.slice(0, n);
+      const log = newReplay(31 + n, nm, opts); let s = newGame(31 + n, nm, opts);
+      const lv: Record<number, BotLevel> = {}; for (let i = 0; i < n; i++) lv[i] = 'smart'; const rnd = botRng(3); let k = 0;
+      while (s.phase !== 'over' && k++ < 20000) { const st = nextBotStep(s, lv, rnd)!; log.actions.push(st.action); s = must(s, st.action); }
+      const back = replayTo(log);
+      expect(back.pp).toEqual(s.pp); expect(back.winner).toBe(s.winner); expect(back.turn).toBe(s.turn);
+      expect(JSON.stringify(back.board)).toBe(JSON.stringify(s.board)); expect(JSON.stringify(back.sf)).toBe(JSON.stringify(s.sf));
+      expect(JSON.stringify(back.players)).toBe(JSON.stringify(s.players));
+    }
+  }, 120000);
 });
