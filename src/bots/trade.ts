@@ -71,6 +71,7 @@ export function proposedThisTurn(s: GameState, p: number): boolean {
  * overpays (1:1 first, 2:1 only when the deal is still clearly worth it to p).
  */
 export function proposeTradeFor(s: GameState, p: number, cost: Partial<Hand> | null, rnd: Rnd): Action | null {
+  if (s.pp?.part === 2) return null; // Paired Players: player 2 may only trade with the bank
   if (s.phase !== 'main' || s.current !== p || s.trade || !cost) return null;
   if (proposedThisTurn(s, p)) return null;
   if (rnd() > PROPOSE_CHANCE) return null;
@@ -108,6 +109,7 @@ export function proposeTradeFor(s: GameState, p: number, cost: Partial<Hand> | n
  * targets that cannot cover it auto-decline. At most one proposal per turn (shares `proposedThisTurn`), null when nothing clear.
  */
 export function proposeCkTrade(s: GameState, p: number, rnd: Rnd, wantRes: Array<'ore' | 'grain' | 'wool'> = []): Action | null {
+  if (s.pp?.part === 2) return null; // Paired Players: player 2 may only trade with the bank
   const ck = s.ck;
   if (!ck || s.phase !== 'main' || s.current !== p || s.trade || s.players.length < 2) return null;
   if (proposedThisTurn(s, p)) return null;

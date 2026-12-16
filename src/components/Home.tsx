@@ -43,7 +43,7 @@ export default function Home() {
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2 || maxPlayers >= 5} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
-            {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger 30-hex board; after every turn each other player gets a Special Building Phase (build only, no trading). Base game or Cities & Knights.</p>}
+            {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger 30-hex board; player 1 takes the turn, then player 2 (third seat to the left) builds and trades with the bank (official Paired Players; the older Special Building Phase is a lobby option). Base game or Cities & Knights.</p>}
             {maxPlayers === 2 && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
             {ck && ckOk
               ? <label>Victory points <b data-testid="scenario-vp">{ckVpTarget(scenario)} (Cities &amp; Knights{scenario === 'base' ? '' : `, scenario +2`})</b></label>

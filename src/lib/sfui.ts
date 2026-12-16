@@ -122,6 +122,7 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   if (s.phase === 'discard') return o.iOweDiscard ? 'Pick cards to discard, then confirm' : 'Waiting for discards';
   if (s.phase === 'robber') return o.myTurn ? (sc === 'pirates' ? 'Choose who to steal from' : s.sf.pirateInPlay ? 'Tap a land hex (robber) or a sea hex (pirate)' : 'Tap a glowing hex') : 'Waiting for the robber';
   if (s.phase === 'roadBuilding') return o.myTurn ? 'Tap glowing spots for your free pieces' : 'Waiting';
+  if (s.pp && s.pp.part === 2 && s.phase === 'main' && o.myTurn && !o.mode) return 'Player 2: build, trade with the bank, or end — no roll, no player trades';
   if (s.phase === 'sbp') return o.myTurn ? 'Special Building: build or buy a dev card — no trades' : 'Special Building Phase — only the builder acts';
   if (s.phase === 'roll') return o.myTurn ? (s.ck ? 'Roll the dice (Alchemy can be played first)' : sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : 'Roll the dice (you may also play a Knight first)') : 'Waiting for the roll';
   if (!o.myTurn) return 'Watch the log — trade offers appear here';

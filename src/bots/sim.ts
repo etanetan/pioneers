@@ -9,13 +9,13 @@ export interface SimResult {
   autoFallbacks: number;
   capped: boolean; illegal: number; vp: number[]; state: GameState;
 }
-export interface SimOpts { maxTurns?: number; maxActions?: number; vpTarget?: number; scenario?: ScenarioId; ck?: boolean }
+export interface SimOpts { maxTurns?: number; maxActions?: number; vpTarget?: number; scenario?: ScenarioId; ck?: boolean; classicSbp?: boolean }
 
 /** Play one full game with bots in every seat. Deterministic given (seed, levels, scenario). */
 export function playGame(seed: number, levels: BotLevel[], opts: SimOpts = {}): SimResult {
   const scenario = opts.scenario ?? 'base';
   const maxTurns = opts.maxTurns ?? 300, maxActions = opts.maxActions ?? (scenario === 'base' && !opts.ck ? 6000 : 20000);
-  let s = newGame(seed, levels.map((l, i) => `${l}${i}`), { vpTarget: opts.vpTarget, scenario, ck: opts.ck });
+  let s = newGame(seed, levels.map((l, i) => `${l}${i}`), { vpTarget: opts.vpTarget, scenario, ck: opts.ck, classicSbp: opts.classicSbp });
   const lv: Record<number, BotLevel> = {}; levels.forEach((l, i) => (lv[i] = l));
   const rnd = botRng(seed * 7919 + 13);
   let actions = 0, fallbacks = 0, autoFallbacks = 0, illegal = 0;

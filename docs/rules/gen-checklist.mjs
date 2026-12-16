@@ -328,6 +328,22 @@ md += '\n## 5-6 player extension (base game + Cities & Knights; docs/rules/p56.m
   }
 }
 
+// --- Paired Players (docs/rules/p56.md "Paired Players"): tests/paired.test.ts, IDs PP-* ---
+md += '\n## 5-6 players: Paired Players turn rule (docs/rules/p56.md; paired-players-2021 pp.1-4, p56-2022 pp.6-7, ck56-2023 p.3, sf56-2025 p.2)\n\n' + HEAD + '\n';
+{
+  const seenPP = new Map();
+  for (const t of tests.filter(t => t.file.endsWith('paired.test.ts') && /^PP-[A-Z0-9-]+ /.test(t.title))) {
+    const id = t.title.split(' ')[0];
+    if (!seenPP.has(id)) seenPP.set(id, []);
+    seenPP.get(id).push(t);
+  }
+  for (const [id, ts] of seenPP) {
+    const rule = ts.length === 1 ? ts[0].title.slice(id.length + 1) : ts.map(x => x.title.slice(id.length + 1)).join(' ; ');
+    const all = ts.every(x => x.status === 'passed');
+    md += row(id, rule, 'docs/rules/p56.md', all ? ts[0] : { ...ts[0], status: 'failed' }) + '\n';
+  }
+}
+
 writeFileSync(new URL('./CHECKLIST.md', import.meta.url), md);
 const base = md.split('## Seafarers')[0];
 const done = (base.match(/\| \[x\] \|/g) || []).length, open = (base.match(/\| \[ \] \|/g) || []).length;

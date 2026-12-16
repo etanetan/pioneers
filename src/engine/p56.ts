@@ -31,6 +31,14 @@ export const P56_DEV: Record<string, number> = { knight: 20, victoryPoint: 5, ro
 export const P56_COMMODITIES = 18;
 
 export const isP56 = (s: Pick<GameState, 'players'>): boolean => s.players.length >= 5;
+/** 5-6 players with the official Paired Players turn structure (the default). */
+export const usesPaired = (s: Pick<GameState, 'players' | 'p56'>): boolean => isP56(s) && s.p56 === 'paired';
+/** 5-6 players with the classic Special Building Phase (older editions; also games saved before Paired Players existed). */
+export const usesSbp = (s: Pick<GameState, 'players' | 'p56'>): boolean => isP56(s) && s.p56 !== 'paired';
+/** The third player to the left of player 1 is player 2 (5-6 players: 5p -> two seats before player 1, 6p -> directly opposite). */
+export const pairedP2 = (p1: number, n: number): number => (p1 + 3) % n;
+/** True while the Paired Players "player 2" part of the turn is running (no player trade, no roll). */
+export const isPlayer2Part = (s: Pick<GameState, 'pp'>): boolean => !!s.pp && s.pp.part === 2;
 
 export function generateBoard56(rng: { rng: number }): Board {
   const { hexes, vertices, edges } = geometry(P56_COORDS);

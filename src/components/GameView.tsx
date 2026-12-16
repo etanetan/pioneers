@@ -232,6 +232,9 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (setup) return myTurn
       ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement') : sc ? 'Place a road or a ship next to it' : 'Place your road')
       : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? (setupCity ? 'city' : 'settlement') : sc ? 'road or ship' : 'road'}…`;
+    if (s.pp && s.phase === 'main') return s.pp.part === 2
+      ? (myTurn ? 'You are player 2 — build, trade with the bank, or end' : `${nm(s.current)} is player 2 — building…`)
+      : (myTurn ? 'You are player 1 — your turn' : `${nm(s.current)}'s turn (player 1)`);
     if (s.phase === 'sbp') return myTurn ? 'Special Building Phase — build or skip' : `${nm(s.current)} may build (Special Building Phase)`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
     if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
@@ -276,6 +279,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <div className="topbar">
         <div className="chip">Game <b>{room.code}</b></div>
         <div className="chip">🏆 {s.vpTarget} VP</div>
+        {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
         {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
@@ -383,7 +387,7 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
           <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color, ['--pc' as string]: p.color }} data-testid={`player-${p.id}`}>
             <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
             <div className="pi">
-              <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}</div>
+              <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}{s.pp && (s.pp.p1 === p.id || s.pp.p2 === p.id) && <span className={'ppmark' + (s.pp.p1 === p.id ? ' p1' : ' p2')} data-testid={`marker-${s.pp.p1 === p.id ? 'p1' : 'p2'}`} title={s.pp.p1 === p.id ? 'Player 1: rolls, trades with everyone, builds' : 'Player 2: acts after player 1 — bank trade and building only'}>{s.pp.p1 === p.id ? 'P1' : 'P2'}</span>}</div>
               <div className="ps">
                 <span title="Cards in hand">🃏 {p.handCount}</span>
                 {s.ck ? <>
@@ -657,7 +661,8 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
   const t = s.trade;
   const myTurn = s.current === me;
   const kinds = kindsOf(s);
-  const [tab, setTab] = useState<'players' | 'bank'>('players');
+  const bankOnly = !counter && myTurn && s.pp?.part === 2; // Paired Players: player 2 trades with the bank only
+  const [tab, setTab] = useState<'players' | 'bank'>(bankOnly ? 'bank' : 'players');
   // counter mode: I give what the proposer asked for (t.get) and get what they offered (t.give) by default.
   // opened from a hand card: that resource is preselected as the give side (players: 1 card; bank: give resource; get starts on a different resource).
   const [give, setGive] = useState<Partial<Cards>>(counter && t ? t.get : preset ? { [preset]: 1 } : {});
@@ -705,19 +710,19 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
       <div className="tr-head">
         <div>
           <h3>{counter ? 'Counter offer' : 'Trade'}</h3>
-          <div className="tr-sub">{counter && t ? `Back to ${s.players[t.from].name}` : !myTurn ? 'You can only trade on your turn' : 'Trade with players or the bank — you can always trade 4:1'}</div>
+          <div className="tr-sub">{counter && t ? `Back to ${s.players[t.from].name}` : !myTurn ? 'You can only trade on your turn' : bankOnly ? 'Player 2 may only trade with the bank (4:1, or your port rate)' : 'Trade with players or the bank — you can always trade 4:1'}</div>
         </div>
         <button className="tr-close" data-testid="trade-close" aria-label="Close trade" onClick={onClose}>✕</button>
       </div>
 
-      {!counter && myTurn && (
+      {!counter && myTurn && !bankOnly && (
         <div className="tr-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'players'} className={'tr-tab' + (tab === 'players' ? ' on' : '')} data-testid="tab-players" onClick={() => setTab('players')}>Trade players</button>
           <button type="button" role="tab" aria-selected={tab === 'bank'} className={'tr-tab' + (tab === 'bank' ? ' on' : '')} data-testid="tab-bank" onClick={() => setTab('bank')}>Bank &amp; ports</button>
         </div>
       )}
 
-      {(counter || !myTurn || tab === 'players') && (<>
+      {(counter || !myTurn || (tab === 'players' && !bankOnly)) && (<>
         {pending && (
           <div className="tr-pending" data-testid="trade-pending">
             <div className="tr-pending-h"><b>Pending offer</b><span>You give <CardRow h={pending.give} small /> get <CardRow h={pending.get} small /></span></div>

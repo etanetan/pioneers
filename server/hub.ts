@@ -7,6 +7,8 @@ export interface Settings {
   ruleset: 'base'; scenario: ScenarioId; maxPlayers: 2 | 3 | 4 | 5 | 6; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
   /** Cities & Knights (CN3087): base board, 3-4 players, 13 VP. Never combined with 2 players or a Seafarers scenario. */
   ck?: boolean;
+  /** 5-6 players: play the classic Special Building Phase (older editions) instead of the official Paired Players turn. */
+  classicSbp?: boolean;
 }
 export interface Seat { userId: number; name: string; isGuest: boolean; bot?: BotLevel }
 export interface ChatMsg { name: string; seat: number; text: string; at: number; logIndex: number }
@@ -58,6 +60,7 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
     if (Number.isInteger(input.bots) && input.bots >= 0 && input.bots <= 5) s.bots = input.bots;
     if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
     if (typeof input.ck === 'boolean') s.ck = input.ck;
+    if (typeof input.classicSbp === 'boolean') s.classicSbp = input.classicSbp;
   }
   if (s.maxPlayers === 2 || (s.scenario !== 'base' && !CK_LOBBY_SCENARIOS.includes(s.scenario))) s.ck = false; // C&K: 3-4 players; base board or Heading for New Shores / Through the Desert (docs/rules/ck.md §11)
   if (s.ck) s.vpTarget = ckVpTarget(s.scenario); // C&K: 13 VP on the base board (CN3087 p.10), scenario VP + 2 in the Seafarers combo
@@ -164,7 +167,7 @@ export class Hub {
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
     const names = r.seats.map(s => s.name);
-    const opts = { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true };
+    const opts = { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true, ...(r.settings.maxPlayers >= 5 && r.settings.classicSbp ? { classicSbp: true } : {}) };
     r.state = newGame(seed, names, opts);
     r.replay = newReplay(seed, names, opts);
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;

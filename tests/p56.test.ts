@@ -20,7 +20,7 @@ const setHand = (s: GameState, p: number, h: Partial<Hand>) => { for (const r of
 
 /** n-player game in player 0's main phase (empty board, empty hands). */
 function blank(n: number, opts: { ck?: boolean } = {}, seed = 3): GameState {
-  const s = newGame(seed, names(n), opts);
+  const s = newGame(seed, names(n), { classicSbp: true, ...opts }); // these tests cover the classic Special Building Phase; Paired Players: tests/paired.test.ts
   s.phase = 'main'; s.current = 0; s.turn = 1; s.setup = { index: 2 * n, step: 'settlement', lastVertex: null };
   s.dice = [3, 3];
   for (const p of s.players) setHand(s, p.id, {});
@@ -28,7 +28,7 @@ function blank(n: number, opts: { ck?: boolean } = {}, seed = 3): GameState {
 }
 /** Run setup with autoMove until the first roll. */
 function setupDone(n: number, opts: { ck?: boolean } = {}, seed = 9): GameState {
-  let s = newGame(seed, names(n), opts);
+  let s = newGame(seed, names(n), { classicSbp: true, ...opts });
   while (s.phase === 'setup') s = must(s, autoMove(s)!);
   return s;
 }
@@ -292,7 +292,7 @@ describe('5-6 player bots [docs/rules/p56.md]', () => {
   it('P56-BOT-01 bots build during SBP turns (not just skip) in seeded games', () => {
     let sbpBuilds = 0, sbpSkips = 0;
     for (let g = 0; g < 6; g++) {
-      let s = newGame(100 + g, names(6)); const lv: Record<number, BotLevel> = {}; for (let i = 0; i < 6; i++) lv[i] = 'smart';
+      let s = newGame(100 + g, names(6), { classicSbp: true }); const lv: Record<number, BotLevel> = {}; for (let i = 0; i < 6; i++) lv[i] = 'smart';
       const rnd = botRng(g + 5); let n = 0;
       while (s.phase !== 'over' && n++ < 9000) {
         const st = nextBotStep(s, lv, rnd); expect(st).not.toBeNull();
@@ -315,7 +315,7 @@ describe('5-6 player bots [docs/rules/p56.md]', () => {
   }
   it('P56-FUZZ-01 random legal moves (incl. SBP) for 5-6 players never throw, conserve resources and never stall', () => {
     for (const ck of [false, true]) for (let g = 0; g < 4; g++) {
-      let s = newGame(900 + g, names(5 + (g % 2)), { ck }); let n = 0; const r = botRng(g + 1);
+      let s = newGame(900 + g, names(5 + (g % 2)), { ck, classicSbp: g >= 2 }); let n = 0; const r = botRng(g + 1);
       while (s.phase !== 'over' && n++ < 4000) {
         const a = autoMove(s, r)!; expect(a).not.toBeNull();
         const res = apply(s, a); expect(res.ok, `${a.type} ${(res as any).error}`).toBe(true);
@@ -353,7 +353,7 @@ describe('5-6 player server settings [docs/rules/p56.md]', () => {
     for (const ck of [false, true]) {
       const store = new Store(':memory:'); const hub = new Hub(store, Date.now, FAST_PACE);
       const host = store.createGuest('Hugh');
-      const room = hub.create(host, { maxPlayers: 5, bots: 4, botLevel: 'smart', ck });
+      const room = hub.create(host, { maxPlayers: 5, bots: 4, botLevel: 'smart', ck, classicSbp: true });
       expect(hub.start(room, host, 21)).toBeNull();
       let guard = 0, sbpHuman = 0;
       while (room.status === 'playing' && guard++ < 30000) {

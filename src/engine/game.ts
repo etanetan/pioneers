@@ -6,7 +6,7 @@ import { cardTotal, ckBarbarianAttack, ckHandLimit, ckProduce, CK_BARBARIAN_TRAC
 import { ckAction, ckAqueductOwed } from './ckactions';
 import { ckEventDraws, ckInitDecks, ckPlayProgress, ckRespond, ckSettle } from './ckprogress';
 import { generateBoard } from './board';
-import { advanceSbp, generateBoard56, isP56, P56_BANK, P56_COMMODITIES, P56_DEV, SBP_ACTIONS, startSbp } from './p56';
+import { advanceSbp, generateBoard56, isP56, pairedP2, P56_BANK, P56_COMMODITIES, P56_DEV, SBP_ACTIONS, startSbp, usesPaired, usesSbp } from './p56';
 import { SCENARIOS, buildScenarioBoard } from './scenarios';
 import { randInt, shuffle } from './rng';
 import { edgeCoastal, edgeLand, edgeSea, isLandHex, isLandTerrain, vertexCoastal, vertexLand, vertexRegion, hexNeighbors } from './geo';
@@ -28,7 +28,7 @@ const emptyDev = (): DevHand => ({ knight: 0, victoryPoint: 0, roadBuilding: 0, 
 export const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const canAfford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
-export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean }
+export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean; /** 5-6 players: use the classic Special Building Phase instead of Paired Players */ classicSbp?: boolean }
 /** Seafarers scenarios the engine can combine with Cities & Knights (CN3087 p.12 recommends newShores + desert; fourIslands works but is discouraged there). */
 export const CK_SF_SCENARIOS: ScenarioId[] = ['newShores', 'desert', 'fourIslands'];
 /** Scenarios offered with Cities & Knights in the lobby (the two CN3087 p.12 recommends); fourIslands/fog stay disabled there. */
@@ -132,6 +132,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     for (const [k, n] of Object.entries(P56_DEV)) deck.push(...Array(n).fill(k as DevType));
   }
   s.devDeck = ck ? [] : shuffle(s, deck);
+  if (names.length > 4) s.p56 = opts.classicSbp ? 'sbp' : 'paired';
   if (opts.rollForFirst) rollForFirst(s);
   s.log.push(ck ? 'Cities & Knights. Setup round 1: place a settlement and a road; round 2: place a city and a road.'
     : sc === 'base' ? 'Game started. Setup: place a settlement and a road.' : sc === 'newWorld' ? `${SCENARIOS[sc].name}. Place a port in turn, then setup.` : `${SCENARIOS[sc].name}. Setup: place a settlement and a road (or a ship on the coast).`);
@@ -675,6 +676,7 @@ function finishSetupPiece(s: GameState) {
   s.setup.step = 'settlement'; s.setup.lastVertex = null; s.setup.index++;
   if (s.setup.index >= s.sf.setupRounds * s.players.length) {
     s.phase = 'roll'; s.current = s.first; s.turn = 1; s.sf.shipsNew = []; s.log.push('Setup complete. Roll the dice!');
+    if (usesPaired(s)) { s.pp = { p1: s.first, p2: pairedP2(s.first, s.players.length), part: 1 }; s.log.push(`${s.players[s.first].name} is player 1, ${s.players[s.pp.p2].name} is player 2.`); }
   } else s.current = setupPlayer(s);
 }
 
@@ -722,6 +724,7 @@ function step(s: GameState, a: Action): string | null {
   }
 
   if (s.phase === 'sbp') return sbpStep(s, a);
+  if (s.pp?.part === 2 && (a.type === 'playerTrade' || a.type === 'proposeTrade')) return 'Player 2 may only trade with the bank';
 
   switch (a.type) {
     case 'placePort': { // New World: draw the next face-down port tile and place it on a legal coastal edge
@@ -1102,11 +1105,25 @@ function step(s: GameState, a: Action): string | null {
       for (const k of Object.keys(me.newDev) as DevType[]) { me.dev[k] += me.newDev[k]; me.newDev[k] = 0; }
       if (s.scenario === 'cloth') { clothEndTurn(s); if ((s.phase as string) === 'over') return null; }
       const ender = s.current;
+      s.sf.shipsNew = []; s.sf.shipMoved = false; s.devPlayedThisTurn = false;
+      if (s.pp && s.pp.part === 1) { // Paired Players: player 1 is done -> player 2's part (bank trade, build, 1 dev card; no roll)
+        s.pp.part = 2; s.current = s.pp.p2; s.phase = 'main';
+        s.log.push(`${s.players[s.current].name} (player 2) may build or trade with the bank.`);
+        checkWin(s); // player 2 may already be at the target through VPs gained passively during player 1's part
+        return null;
+      }
+      if (s.pp) { // player 2 is done: both markers and the dice pass to the left
+        const p1 = (s.pp.p1 + 1) % s.players.length;
+        s.pp = { p1, p2: pairedP2(p1, s.players.length), part: 1 };
+        s.current = p1; s.turn++;
+        s.phase = 'roll'; s.dice = null;
+        checkWin(s);
+        return null;
+      }
       s.current = (s.current + 1) % s.players.length;
-      if (!isP56(s)) s.turn++; // 5-6 players: the SBP is the last part of this turn (C&K 5-6 p.3), `advanceSbp` bumps the counter when it ends
-      s.phase = 'roll'; s.dice = null; s.devPlayedThisTurn = false;
-      s.sf.shipsNew = []; s.sf.shipMoved = false;
-      if (isP56(s)) { startSbp(s, ender); return null; } // 5-6 players: Special Building Phase before the next turn
+      if (!usesSbp(s)) s.turn++; // classic SBP: the SBP is the last part of this turn (C&K 5-6 p.3), `advanceSbp` bumps the counter when it ends
+      s.phase = 'roll'; s.dice = null;
+      if (usesSbp(s)) { startSbp(s, ender); return null; } // 5-6 players: Special Building Phase before the next turn
       checkWin(s); // CN3081 p.10: VPs gained on others' turns (e.g. Longest Route) win once it is your turn
       return null;
     }

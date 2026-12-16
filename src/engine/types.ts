@@ -237,6 +237,12 @@ export interface GameState {
   ck: CkState | null;
   /** 5-6 players: Special Building Phase in progress (phase 'sbp'). `turn` = whose turn just ended; `order` = players still to build, first = `current`. */
   sbp?: { turn: number; order: number[] } | null;
+  /** 5-6 players turn structure: 'paired' = official Paired Players (2021+ rule, default), 'sbp' = classic Special Building Phase (older editions).
+   *  Absent in games saved before Paired Players existed: those 5-6 player games keep the Special Building Phase. */
+  p56?: 'paired' | 'sbp';
+  /** Paired Players markers (docs/rules/p56.md). `p1` rolls and does the full turn, `p2` (the third player to the left of p1) acts afterwards with
+   *  `part: 2` (bank trade only, no roll). While `part === 2`, `current` is `p2`; otherwise `current === p1`. Null/absent unless p56 === 'paired'. */
+  pp?: { p1: number; p2: number; part: 1 | 2 } | null;
   /** end-of-game statistics (absent in games saved before they existed; created lazily by apply()) */
   stats?: GameStats;
 }
