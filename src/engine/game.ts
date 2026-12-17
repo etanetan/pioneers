@@ -1044,7 +1044,7 @@ function step(s: GameState, a: Action): string | null {
       for (const i of s.trade.to) {
         if (hasCards(s, i, a.get)) continue;
         s.trade.responses[i] = { kind: 'reject', auto: true };
-        s.log.push(`${s.players[i].name} can't afford it and declines.`);
+        s.log.push(`${s.players[i].name} declines the offer.`); // identical to a manual decline: never reveal that the target lacks the cards
       }
       return null;
     }
@@ -1057,7 +1057,7 @@ function step(s: GameState, a: Action): string | null {
           // Stale accept (e.g. the hand changed after the offer): auto-decline instead of erroring.
           if (!t.responses[a.player]?.auto) {
             t.responses[a.player] = { kind: 'reject', auto: true };
-            s.log.push(`${rp.name} can't afford it and declines.`);
+            s.log.push(`${rp.name} declines the offer.`);
           }
           return null;
         }

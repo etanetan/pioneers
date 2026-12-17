@@ -46,6 +46,13 @@ export function viewFor(s: GameState, viewer: number | null): ClientState {
       : null;
     ck = { ...ck, decks: { science: [], trade: [], politics: [] }, handCounts: ck.hands.map(h => h.length), hands: ck.hands.map((h, i) => (i === viewer || over ? h : [])), peek };
   }
+  // Trade privacy: an auto-decline (target lacks the asked cards) must look identical to a manual decline for everyone but its owner.
+  let trade = rest.trade;
+  if (trade) {
+    const responses: typeof trade.responses = {};
+    for (const [k, r] of Object.entries(trade.responses)) responses[Number(k)] = r.auto && Number(k) !== viewer ? { kind: 'reject' } : r;
+    trade = { ...trade, responses };
+  }
   const stats = s.stats ? redactStats(s.stats, viewer, over) : undefined;
-  return structuredClone({ ...rest, stats, ck, sf, players: players.map(cp), devDeckCount: devDeck.length, me: viewer, fogLeft: s.sf.fog?.hexes.length ?? 0 }) as ClientState;
+  return structuredClone({ ...rest, trade, stats, ck, sf, players: players.map(cp), devDeckCount: devDeck.length, me: viewer, fogLeft: s.sf.fog?.hexes.length ?? 0 }) as ClientState;
 }

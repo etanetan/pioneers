@@ -27,4 +27,13 @@ describe('nextHint', () => {
     expect(nextHint({ ...base, phase: 'respond' }, { ...o, me: 2 })).toMatch(/Waiting/);
     expect(nextHint({ ...base, phase: 'sbp' }, { ...o, myTurn: true })).not.toMatch(/Watch the log/);
   });
+  it('roll hint mentions Knight / Alchemy only when the player can actually play one', () => {
+    const o = { me: 0, myTurn: true, iOweGold: false, iOweDiscard: false, mode: null, selShip: null, sc: false };
+    const base: any = { scenario: 'base', phase: 'roll', setup: { step: 'road' }, sf: {}, ck: null };
+    expect(nextHint(base, o)).toBe('Roll the dice');
+    expect(nextHint(base, { ...o, canKnight: true })).toMatch(/Knight/);
+    const ck: any = { ...base, ck: {} };
+    expect(nextHint(ck, o)).toBe('Roll the dice');
+    expect(nextHint(ck, { ...o, canAlchemy: true })).toMatch(/Alchemy/);
+  });
 });

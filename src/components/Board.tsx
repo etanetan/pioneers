@@ -179,12 +179,12 @@ export function boardViewBox(b: ClientState['board'], base: boolean) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const v of b.vertices) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
   if (base) {
-    const r = (HARBOR_R + 2) / S;
+    const r = (HARBOR_R + 1) / S;
     for (let i = 0; i < b.harbors.length; i++) {
       const a = harborAnchor(b, i, true);
       x0 = Math.min(x0, a.x - r); x1 = Math.max(x1, a.x + r); y0 = Math.min(y0, a.y - r); y1 = Math.max(y1, a.y + r);
     }
-    const pad = 8;
+    const pad = 3;
     return { x: x0 * S - pad, y: y0 * S - pad, w: (x1 - x0) * S + 2 * pad, h: (y1 - y0) * S + 2 * pad };
   }
   const pad = 80;
@@ -241,6 +241,13 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
     upd(); const ro = new ResizeObserver(upd); ro.observe(el); return () => ro.disconnect();
   }, [vb.w, vb.h]);
   const vHit = clamp(24 / scale, 34, 62);
+  // phone portrait: pin compact boards to the TOP of their box (like colonist) so the spare ocean sits below, where the trade dock / dice overlay it
+  const [top, setTop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 820px) and (min-height: 501px), (max-width: 599px)');
+    const upd = () => setTop(mq.matches); upd(); mq.addEventListener('change', upd); return () => mq.removeEventListener('change', upd);
+  }, []);
+  const par = top && vb.w / vb.h <= 1.15 ? 'xMidYMin meet' : 'xMidYMid meet';
 
   // Edge taps (road / ship ghosts / own ships to move) are resolved at the svg level: the NEAREST spot to the tap wins,
   // and a tap that lands between two spots opens a small A/B chooser instead of guessing (fixes mis-taps on phones).
@@ -273,7 +280,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
   const wonderOwner = (id: string) => { const o = sf.wonders?.tiles.find(t => t.id === id)?.owner; return o == null ? null : s.players[o]?.color ?? null; };
 
   return (
-    <svg ref={ref} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} aria-label="board" className="board" data-scenario={s.scenario} onClick={onSvgClick}>
+    <svg ref={ref} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} aria-label="board" className="board" preserveAspectRatio={par} data-scenario={s.scenario} onClick={onSvgClick}>
       <defs>
         <filter id="drop"><feDropShadow dx="0" dy="2" stdDeviation="1.5" floodOpacity=".45" /></filter>
         <filter id="landshadow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" floodOpacity=".35" /></filter>

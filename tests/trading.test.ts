@@ -302,6 +302,19 @@ describe('Seafarers: New World turn-order ports and Forgotten Tribe captured por
 });
 
 describe('player offers: auto-decline when a target lacks the cards asked for', () => {
+  it('AUTO-DECLINE-PRIVACY auto-declines look like manual declines in views and the log', () => {
+    const s0 = blank(4); give(s0, 0, { ore: 1 }); give(s0, 1, { wool: 1 });
+    const s = must(s0, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } });
+    expect(s.trade!.responses[2]).toEqual({ kind: 'reject', auto: true }); // engine keeps it server-side
+    for (const viewer of [0, 1, 3, null]) expect(viewFor(s, viewer).trade!.responses[2]).toEqual({ kind: 'reject' });
+    expect(viewFor(s, 2).trade!.responses[2]).toEqual({ kind: 'reject', auto: true }); // the owner may see their own notice
+    expect(s.log.join('\n')).not.toMatch(/afford|lack|cards/i);
+    // a stale accept leaks nothing either
+    const s2 = must(s, { type: 'respondTrade', player: 1, response: 'accept' });
+    s2.players[1].hand.wool = 0;
+    const s3 = must(s2, { type: 'respondTrade', player: 1, response: 'accept' });
+    expect(s3.log.join('\n')).not.toMatch(/afford|lack/i);
+  });
   it('AUTO-DECLINE-01 targets who do not hold the requested cards are declined on propose; targets who can pay are not', () => {
     const s0 = blank(4); give(s0, 0, { ore: 1 }); give(s0, 1, { wool: 1 }); give(s0, 2, { wool: 1 });
     const s = must(s0, { type: 'proposeTrade', give: { ore: 1 }, get: { wool: 1 } });
@@ -309,7 +322,7 @@ describe('player offers: auto-decline when a target lacks the cards asked for', 
     expect(s.trade!.responses[1]).toBeUndefined();
     expect(s.trade!.responses[2]).toBeUndefined();
     expect(s.trade!.responses[3]).toEqual({ kind: 'reject', auto: true }); // D has no wool
-    expect(s.log.filter(l => l === "D can't afford it and declines.")).toHaveLength(1);
+    expect(s.log.filter(l => l === 'D declines the offer.')).toHaveLength(1);
     expect(must(s, { type: 'respondTrade', player: 1, response: 'accept' }).trade!.responses[1]).toEqual({ kind: 'accept' });
     // a bot target that cannot pay is auto-declined too
     const s0b = blank(4); give(s0b, 0, { ore: 1 });

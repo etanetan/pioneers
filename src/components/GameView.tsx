@@ -265,7 +265,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (s.phase === 'displace') return 'Moving Knight';
     return myTurn ? 'Your Turn' : 'Playing';
   })();
-  const hint = ckPick ? 'Tap a glowing target on the board — ✕ Cancel at the top' : nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc });
+  const hint = ckPick ? 'Tap a glowing target on the board — ✕ Cancel at the top' : nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc,
+    canKnight: !s.ck && !s.devPlayedThisTurn && ((mine?.dev?.knight ?? 0) > 0), canAlchemy: !!s.ck && me !== null && (s.ck.hands[me] ?? []).includes('alchemy') });
   // bot pacing: server exposes the bot that is up and its due time -> show "<name> is thinking…" until it acts
   const botThink = room.botSeat !== null && room.botDue !== null && s.phase !== 'over' && s.players[room.botSeat]
     ? s.players[room.botSeat].name.replace(/ \(bot\)$/, '') : null;
@@ -342,8 +343,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} />
       <div className="tsheet-stack" data-testid="trade-stack">
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
-        {panel && s.phase !== 'over' && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
       </div>
+      {panel && s.phase !== 'over' && mine && hand && <div className="tdock" data-testid="trade-dock"><TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} /></div>}
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
       {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
@@ -543,8 +544,10 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, 
   const ck = s.ck; const nProg = ck ? (ck.hands[mine.id]?.length ?? 0) : 0; const nVp = ck ? (ck.vpCards[mine.id]?.length ?? 0) : 0;
   const gained = useHandDiff(hand);
   const canPlay = myTurn && !s.devPlayedThisTurn;
-  const play = (k: string) => {
-    if ((k === 'knight' || k === 'roadBuilding') && typeof window !== 'undefined' && !window.confirm(`Play ${DEV_LABEL[k]}? It can't be undone.`)) return;
+  const [confirmK, setConfirmK] = useState<string | null>(null);
+  const play = (k: string, sure = false) => {
+    if ((k === 'knight' || k === 'roadBuilding') && !sure) { setConfirmK(k); return; }
+    setConfirmK(null);
     if (k === 'knight') act({ type: 'playKnight' });
     else if (k === 'roadBuilding') act({ type: 'playRoadBuilding' });
     else if (k === 'yearOfPlenty' || k === 'monopoly') onDevPick(k);
@@ -556,6 +559,13 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, 
     <>
     {needs && <div className="handhint" data-testid="hand-hint" role="status">{needs}</div>}
     <div className="hand" data-testid="hand" data-kinds={kinds}>
+      {confirmK && (
+        <div className="devconfirm" data-testid="dev-confirm" role="alertdialog" aria-label={`Play ${DEV_LABEL[confirmK]}?`}>
+          <span>Play <b>{DEV_LABEL[confirmK]}</b>? Can't be undone.</span>
+          <button className="sm tb-yes" data-testid="dev-confirm-yes" onClick={() => play(confirmK, true)}>Play</button>
+          <button className="sm tb-no" data-testid="dev-confirm-no" onClick={() => setConfirmK(null)}>Cancel</button>
+        </div>
+      )}
       <div className="gains">{gained.map(g => <span key={g.id} className={'gain ' + (g.n > 0 ? 'plus' : 'minus')}>{g.n > 0 ? '+' : ''}{g.n} {RES_ICON[g.r]}</span>)}</div>
       <div className="handscroll" data-testid="hand-scroll">
         <div className="cards">
@@ -684,24 +694,22 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   if (me === t.from) {
     return (
       <div className="tradeban mine" data-testid="trade-mine">
-        <div className="tb-head"><div className="tb-title">Your offer</div>{chev}</div>
+        <div className="tb-head tb-one"><div className="tb-line"><b>Offer</b><span className="tb-arrow red" aria-label="you give">⬆</span><CardRow h={t.give} small /><span className="tb-arrow green" aria-label="you get">⬇</span><CardRow h={t.get} small /></div>{chev}</div>
         {!col && <>
-          <div className="tb-row"><span className="tb-who">You give</span><span className="tb-arrow red">➜</span><CardRow h={t.give} small /></div>
-          <div className="tb-row"><span className="tb-who">You get</span><span className="tb-arrow green">➜</span><CardRow h={t.get} small /></div>
-          <div className="tb-resps">
+          <div className="tb-resps tb-inline">
             {t.to.map(p => {
               const r = t.responses[p];
               return (
-                <div key={p} className="resp" style={{ borderLeftColor: s.players[p].color }}><b><span className="dot" style={{ background: s.players[p].color }} />{s.players[p].name}</b>
-                  {!r && <span className="hint">thinking…</span>}
-                  {r?.kind === 'reject' && <span className="no">{r.auto ? "declined — can't afford" : 'declined'}</span>}
+                <div key={p} className="resp" style={{ borderLeftColor: s.players[p].color }}><b><span className="dot" style={{ background: s.players[p].color }} />{s.players[p].name.replace(/ \(bot\)$/, '')}</b>
+                  {!r && <span className="hint">…</span>}
+                  {r?.kind === 'reject' && <span className="no">declined</span>}
                   {r?.kind === 'accept' && <><span className="yes">accepted</span><button className="cta sm tb-yes" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
-                  {r?.kind === 'counter' && <><span className="yes">counters — you give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm tb-yes" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept counter</button></>}
+                  {r?.kind === 'counter' && <><span className="yes">counter: <CardRow h={r.give!} small /> ⇄ <CardRow h={r.get!} small /></span><button className="cta sm tb-yes" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept</button></>}
                 </div>
               );
             })}
+            <button className="link tb-cancel" data-testid="cancel-trade" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button>
           </div>
-          <button className="link tb-cancel" data-testid="cancel-trade" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button>
         </>}
       </div>
     );
@@ -713,10 +721,8 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   const hasCards = Object.values(hand).some(n => n > 0); // nothing to counter with → no Counter button
   return (
     <div className="tradeban incoming" data-testid="trade-incoming">
-      <div className="tb-head"><div className="tb-title"><span className="dot" style={{ background: from.color }} />{from.name} offers a trade</div>{chev}</div>
+      <div className="tb-head tb-one"><div className="tb-line"><span className="dot" style={{ background: from.color }} /><b>{from.name.replace(/ \(bot\)$/, '')}</b><span className="tb-arrow green" aria-label="you get" data-testid="trade-row-get">⬇</span><CardRow h={t.give} small /><span className="tb-arrow red" aria-label="you give" data-testid="trade-row-give">⬆</span><CardRow h={t.get} small /></div>{chev}</div>
       {!col && <>
-      <div className="tb-row" data-testid="trade-row-get"><span className="tb-who">{from.name} gives you</span><span className="tb-arrow green">➜</span><CardRow h={t.give} small /></div>
-      <div className="tb-row" data-testid="trade-row-give"><span className="tb-who">You give</span><span className="tb-arrow red">➜</span><CardRow h={t.get} small /></div>
       {r ? (r.kind === 'reject' && r.auto ? (<>
         <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
         {hasCards && <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>}
@@ -735,25 +741,24 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   );
 }
 
-/** One side of a player offer: every resource as a row with your hand count and 44px −/+ buttons. */
-function TradeStepper({ label, slug, h, set, max, kinds }: { label: string; slug: string; h: Partial<Cards>; set: (h: Partial<Cards>) => void; max?: Cards; kinds: CardKind[] }) {
+/** One tappable card face for the trade composer: tap = +1, long-press / right-click / the − dot = −1. Shows the chosen count and (give side) what you hold. */
+function TCard({ r, slug, n, have, badge, sub, disabled, onAdd, onSub }: { r: CardKind; slug: string; n: number; have?: number; badge?: string; sub?: string; disabled?: boolean; onAdd: () => void; onSub: () => void }) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null); const longed = useRef(false);
+  const clear = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
   return (
-    <div className="tr-step" data-testid={`step-${slug}`}>
-      <div className="tr-step-h"><span className="lbl">{label}</span>{max && <span className="sub">Your hand</span>}</div>
-      {kinds.map(r => {
-        const n = h[r] ?? 0; const have = max ? max[r] : undefined;
-        return (
-          <div key={r} className={'tr-row' + (n > 0 ? ' on' : '')} data-testid={`step-${slug}-${r}`} data-count={n}>
-            <span className="tr-ic"><Card r={r} small /></span>
-            <span className="nm"><b>{RES_NAME[r]}</b>{have !== undefined && <span data-testid={`${slug}-have-${r}`}>You have {have}</span>}</span>
-            <span className="pm">
-              <button type="button" aria-label={`One less ${RES_NAME[r]}`} data-testid={`${label}-${r}-minus`} disabled={n < 1} onClick={() => set({ ...h, [r]: Math.max(0, n - 1) })}>−</button>
-              <b data-testid={`${label}-${r}-count`}>{n}</b>
-              <button type="button" aria-label={`One more ${RES_NAME[r]}`} data-testid={`${label}-${r}-plus`} disabled={!!max && n >= max[r]} onClick={() => set({ ...h, [r]: n + 1 })}>+</button>
-            </span>
-          </div>
-        );
-      })}
+    <div className={'tc' + (n > 0 ? ' on' : '') + (disabled ? ' off' : '')} data-testid={`tc-${slug}-${r}`} data-count={n}>
+      <button type="button" className="tc-face" disabled={disabled} aria-label={`${slug === 'give' ? 'Give' : 'Get'} ${RES_NAME[r]}${have !== undefined ? ` — you have ${have}` : ''}${n ? `, ${n} chosen` : ''}`}
+        onPointerDown={() => { longed.current = false; clear(); if (n > 0) timer.current = setTimeout(() => { longed.current = true; onSub(); }, 480); }}
+        onPointerUp={clear} onPointerLeave={clear} onPointerCancel={clear}
+        onContextMenu={e => { e.preventDefault(); if (n > 0) onSub(); }}
+        onClick={() => { if (longed.current) { longed.current = false; return; } onAdd(); }}>
+        <Card r={r} small />
+        {n > 0 && <span className="tc-n" data-testid={`${slug}-${r}-count`}>{n}</span>}
+        {badge && <span className={'tc-rate r' + badge[0]}>{badge}</span>}
+        {have !== undefined && <span className="tc-have" data-testid={`${slug}-have-${r}`}>{have}</span>}
+        {sub && <span className="tc-have">{sub}</span>}
+      </button>
+      {n > 0 && <button type="button" className="tc-minus" data-testid={`${slug}-${r}-minus`} aria-label={`One less ${RES_NAME[r]}`} onClick={onSub}>−</button>}
     </div>
   );
 }
@@ -765,139 +770,135 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
   const bankOnly = !counter && myTurn && s.pp?.part === 2; // Paired Players: player 2 trades with the bank only
   const [tab, setTab] = useState<'players' | 'bank'>(bankOnly ? 'bank' : 'players');
   // counter mode: I give what the proposer asked for (t.get) and get what they offered (t.give) by default.
-  // opened from a hand card: that resource is preselected as the give side (players: 1 card; bank: give resource; get starts on a different resource).
+  // opened from a hand card: that resource is preselected as the give side (1 card, or the bank ratio).
   const [give, setGive] = useState<Partial<Cards>>(counter && t ? t.get : preset ? { [preset]: 1 } : {});
   const [get, setGet] = useState<Partial<Cards>>(counter && t ? t.give : {});
   const [to, setTo] = useState<number[]>([]);
-  const [bg, setBg] = useState<CardKind>(preset ?? 'brick');
-  const [bt, setBt] = useState<CardKind>(preset === 'ore' ? 'brick' : 'ore');
+  const [bg, setBg] = useState<CardKind | null>(preset ?? null);
+  const [bt, setBt] = useState<CardKind | null>(null);
   const others = s.players.filter(p => p.id !== me);
   const rates = {} as Record<CardKind, number>;
   for (const r of kinds) rates[r] = s.ck ? ckBankRatio(s as unknown as GameState, me, r) : tradeRatio(s, me, r as Resource);
   const bankLeft = (r: CardKind) => ((COMMODITIES as string[]).includes(r) ? s.ck?.supply[r as 'paper'] ?? 0 : s.bank[r as Resource]);
-  const ratio = rates[bg];
   const pending = !counter && t && t.from === me ? t : null;
+  const bank = !counter && myTurn && tab === 'bank';
 
-  // --- players tab ---
+  // --- validation ---
   const giveTotal = sum(give), getTotal = sum(get);
   const short = kinds.filter(r => (give[r] ?? 0) > hand[r]);
   const overlap = kinds.find(r => (give[r] ?? 0) > 0 && (get[r] ?? 0) > 0);
   let reason = '';
   if (counter && !t) reason = 'That offer is no longer open';
   else if (!counter && !myTurn) reason = 'You can only trade on your turn';
-  else if (giveTotal < 1) reason = 'Choose at least 1 resource to give';
-  else if (getTotal < 1) reason = 'Choose at least 1 resource to get';
+  else if (giveTotal < 1) reason = 'Tap cards to give';
+  else if (getTotal < 1) reason = 'Tap cards to get';
   else if (short.length) reason = `You only have ${short.map(r => `${hand[r]} ${RES_NAME[r]}`).join(', ')}`;
-  else if (overlap) reason = `Can't give and get the same resource (${RES_NAME[overlap]})`;
+  else if (overlap) reason = `Can't give and get ${RES_NAME[overlap]}`;
   const submit = () => {
     if (counter) act({ type: 'respondTrade', player: me, response: 'counter', give: get, get: give }); // convert to proposer's perspective
     else act({ type: 'proposeTrade', give, get, to });
     onClose();
   };
-
-  // --- bank tab ---
   let bankReason = '';
+  const ratio = bg ? rates[bg] : 4;
   if (!myTurn) bankReason = 'You can only trade on your turn';
-  else if (s.phase !== 'main') bankReason = 'Trade after rolling (Action phase)';
+  else if (s.phase !== 'main') bankReason = 'Trade after rolling';
+  else if (!bg) bankReason = 'Tap a card to give';
+  else if (!bt) bankReason = 'Tap a card to get';
   else if (bg === bt) bankReason = 'Pick two different resources';
-  else if (hand[bg] < ratio) bankReason = `You need ${ratio} ${RES_NAME[bg]} to trade at ${ratio}:1 (you have ${hand[bg]})`;
+  else if (hand[bg] < ratio) bankReason = `Need ${ratio} ${RES_NAME[bg]} (you have ${hand[bg]})`;
   else if (bankLeft(bt) < 1) bankReason = `The bank is out of ${RES_NAME[bt]}`;
-  // pick a resource: if it was the other side, swap the two sides instead of leaving give === get
-  const pickGive = (r: CardKind) => { if (r === bt) setBt(bg); setBg(r); };
-  const pickGet = (r: CardKind) => { if (r === bg) setBg(bt); setBt(r); };
+  const bump = (h: Partial<Cards>, set: (h: Partial<Cards>) => void, r: CardKind, d: number, cap?: number) => set({ ...h, [r]: Math.max(0, Math.min(cap ?? 99, (h[r] ?? 0) + d)) });
+  const toggleTo = (id: number) => {
+    const cur = to.length === 0 ? others.map(p => p.id) : to;
+    const nx = cur.includes(id) ? (to.length === 0 ? [id] : cur.filter(x => x !== id)) : [...cur, id];
+    setTo(nx.length === 0 || nx.length === others.length ? [] : nx);
+  };
+  const chips = (h: Partial<Cards>, set: (h: Partial<Cards>) => void, slug: string) => kinds.filter(r => (h[r] ?? 0) > 0).map(r => (
+    <button type="button" key={r} className="tr-sumchip" data-testid={`sum-${slug}-${r}`} aria-label={`Remove one ${RES_NAME[r]}`} onClick={() => set({ ...h, [r]: (h[r] ?? 0) - 1 })}><Card r={r} small /><b>×{h[r]}</b></button>
+  ));
 
+  if (pending) {
+    return (
+      <div className="tsheet" data-testid="trade-modal"><div className="trade-panel compact" data-tab="pending">
+        <div className="tr-head"><b className="tr-title">Your offer</b><span className="tr-sumline" data-testid="trade-pending">give <CardRow h={pending.give} small /> get <CardRow h={pending.get} small /></span>
+          <button className="tr-close" data-testid="trade-close" aria-label="Close trade" onClick={onClose}>✕</button></div>
+        {pending.to.map(p => {
+          const r = pending.responses[p];
+          return (
+            <div key={p} className="tr-pending-row" data-testid={`pending-${p}`}><span className="dot" style={{ background: s.players[p].color }} /><b>{s.players[p].name}</b>
+              {!r && <span className="tr-wait">thinking…</span>}
+              {r?.kind === 'reject' && <span className="tr-no">declined</span>}
+              {r?.kind === 'accept' && <><span className="tr-yes">accepted</span><button className="cta sm" data-testid={`trade-confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
+              {r?.kind === 'counter' && <><span className="tr-yes">counter: give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm" data-testid={`trade-confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept</button></>}
+            </div>
+          );
+        })}
+        <div className="tr-btns"><button className="tr-cancel2" data-testid="trade-cancel" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button></div>
+      </div></div>
+    );
+  }
+
+  const giveKinds = kinds, getKinds = kinds;
+  const curReason = bank ? bankReason : reason;
+  const rowCls = 'tr-cards n' + kinds.length;
   return (
-    <div className="tsheet" data-testid="trade-modal"><div className="trade-panel" data-tab={counter ? 'counter' : tab}>
+    <div className="tsheet" data-testid="trade-modal"><div className="trade-panel compact" data-tab={counter ? 'counter' : tab}>
       <div className="tr-head">
-        <div>
-          <h3>{counter ? 'Counter offer' : 'Trade'}</h3>
-          <div className="tr-sub">{counter && t ? `Back to ${s.players[t.from].name}` : !myTurn ? 'You can only trade on your turn' : bankOnly ? 'Player 2 may only trade with the bank (4:1, or your port rate)' : 'Trade with players or the bank — you can always trade 4:1'}</div>
-        </div>
+        <b className="tr-title">{counter && t ? `Counter to ${s.players[t.from].name}` : bank ? 'Bank & ports' : 'Trade'}</b>
+        {!counter && myTurn && !bankOnly && (
+          <button type="button" className={'tr-mode' + (bank ? ' on' : '')} data-testid={bank ? 'tab-players' : 'tab-bank'} aria-pressed={bank} onClick={() => setTab(bank ? 'players' : 'bank')}>{bank ? '👥 Players' : '⚓ Bank & ports'}</button>
+        )}
         <button className="tr-close" data-testid="trade-close" aria-label="Close trade" onClick={onClose}>✕</button>
       </div>
 
-      {!counter && myTurn && !bankOnly && (
-        <div className="tr-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'players'} className={'tr-tab' + (tab === 'players' ? ' on' : '')} data-testid="tab-players" onClick={() => setTab('players')}>Trade players</button>
-          <button type="button" role="tab" aria-selected={tab === 'bank'} className={'tr-tab' + (tab === 'bank' ? ' on' : '')} data-testid="tab-bank" onClick={() => setTab('bank')}>Bank &amp; ports</button>
+      <div className="tr-line" data-testid="step-give"><span className="tr-lbl">Give</span>
+        <div className={rowCls}>
+          {giveKinds.map(r => bank ? (
+            <TCard key={r} r={r} slug="give" n={bg === r ? rates[r] : 0} have={hand[r]} badge={`${rates[r]}:1`} disabled={hand[r] < rates[r] || bt === r}
+              onAdd={() => { setBg(r); if (bt === r) setBt(null); }} onSub={() => setBg(null)} />
+          ) : (
+            <TCard key={r} r={r} slug="give" n={give[r] ?? 0} have={hand[r]} disabled={hand[r] < 1 || (get[r] ?? 0) > 0 || ((give[r] ?? 0) >= hand[r])}
+              onAdd={() => bump(give, setGive, r, 1, hand[r])} onSub={() => bump(give, setGive, r, -1)} />
+          ))}
         </div>
-      )}
+      </div>
+      <div className="tr-line" data-testid="step-get"><span className="tr-lbl">Get</span>
+        <div className={rowCls}>
+          {getKinds.map(r => bank ? (
+            <TCard key={r} r={r} slug="get" n={bt === r ? 1 : 0} sub={bankLeft(r) === 0 ? 'empty' : undefined} disabled={bankLeft(r) === 0 || bg === r}
+              onAdd={() => setBt(r)} onSub={() => setBt(null)} />
+          ) : (
+            <TCard key={r} r={r} slug="get" n={get[r] ?? 0} disabled={(give[r] ?? 0) > 0}
+              onAdd={() => bump(get, setGet, r, 1)} onSub={() => bump(get, setGet, r, -1)} />
+          ))}
+        </div>
+      </div>
 
-      {(counter || !myTurn || (tab === 'players' && !bankOnly)) && (<>
-        {pending && (
-          <div className="tr-pending" data-testid="trade-pending">
-            <div className="tr-pending-h"><b>Pending offer</b><span>You give <CardRow h={pending.give} small /> get <CardRow h={pending.get} small /></span></div>
-            {pending.to.map(p => {
-              const r = pending.responses[p];
-              return (
-                <div key={p} className="tr-pending-row" data-testid={`pending-${p}`}><b>{s.players[p].name}</b>
-                  {!r && <span className="tr-wait">thinking…</span>}
-                  {r?.kind === 'reject' && <span className="tr-no">declined</span>}
-                  {r?.kind === 'accept' && <><span className="tr-yes">accepted</span><button className="cta sm" data-testid={`trade-confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
-                  {r?.kind === 'counter' && <><span className="tr-yes">counter — you give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm" data-testid={`trade-confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept counter</button></>}
-                </div>
-              );
+      <div className="tr-sum" data-testid="trade-summary">
+        {(bank ? !!(bg || bt) : giveTotal + getTotal > 0) ? (<>
+          <span className="tr-side">{bank ? (bg ? <span className="tr-sumchip"><Card r={bg} small /><b>×{ratio}</b></span> : <i>?</i>) : chips(give, setGive, 'give')}</span>
+          <span className="tr-swap" aria-hidden="true">⇄</span>
+          <span className="tr-side">{bank ? (bt ? <span className="tr-sumchip"><Card r={bt} small /><b>×1</b></span> : <i>?</i>) : chips(get, setGet, 'get')}</span>
+        </>) : <span className="tr-hint2">Tap a card to give, then one to get</span>}
+        {curReason && (bank ? !!(bg || bt) : giveTotal + getTotal > 0) && <span className="tr-reason2" data-testid={bank ? 'bank-reason' : 'trade-reason'}>{curReason}</span>}
+      </div>
+
+      <div className="tr-btns">
+        {!counter && !bank && others.length > 0 && (
+          <div className="tr-to" data-testid="trade-targets" aria-label="Send offer to">
+            {others.map(p => {
+              const on = to.length === 0 || to.includes(p.id);
+              return <button type="button" key={p.id} className={'tr-dot' + (on ? ' on' : '')} style={{ ['--pc' as string]: p.color } as React.CSSProperties} data-testid={`to-${p.id}`} aria-pressed={on} aria-label={`Offer to ${p.name}`} title={p.name} onClick={() => toggleTo(p.id)}>{p.name.slice(0, 1).toUpperCase()}</button>;
             })}
-            <button className="tr-cancel" data-testid="trade-cancel" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button>
           </div>
         )}
-        {counter && t && <div className="tr-info" data-testid="counter-info">{s.players[t.from].name} offers <CardRow h={t.give} small /> for your <CardRow h={t.get} small /></div>}
-        <div className="tr-cols">
-          <TradeStepper label="You give" slug="give" h={give} set={setGive} max={hand} kinds={kinds} />
-          <TradeStepper label="You get" slug="get" h={get} set={setGet} kinds={kinds} />
-        </div>
-        {!counter && (
-          <div className="tr-target" data-testid="trade-targets">
-            <div className="tr-sec"><span className="lbl">Send offer to</span><span className="sub">{to.length === 0 ? 'Everyone' : `${to.length} player${to.length > 1 ? 's' : ''}`}</span></div>
-            <div className="tr-target-row">
-              <button type="button" className={'tr-chip' + (to.length === 0 ? ' on' : '')} data-testid="to-everyone" onClick={() => setTo([])}>Everyone</button>
-              {others.map(p => (
-                <button type="button" key={p.id} className={'tr-chip' + (to.includes(p.id) ? ' on' : '')} data-testid={`to-${p.id}`} onClick={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])}>
-                  <span className="dot" style={{ background: p.color }} />{p.name}<span className="tr-cnt">🃏 {p.handCount}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="tr-submit">
-          <button className="tr-cta" data-testid="trade-send" disabled={!!reason} onClick={submit}>{counter ? 'Send counter offer' : 'Propose trade'}</button>
-          {reason && <div className="tr-reason" data-testid="trade-reason">{reason}</div>}
-        </div>
-      </>)}
-
-      {!counter && myTurn && tab === 'bank' && (<>
-        <div className="tr-sec"><span className="lbl">1 · You give</span><span className="sub">your rate at your ports</span></div>
-        <div className="tr-grid" role="radiogroup" aria-label="Give resource">
-          {kinds.map(r => (
-            <button type="button" key={r} role="radio" aria-checked={bg === r} className={'tr-res' + (bg === r ? ' on' : '') + (hand[r] < rates[r] ? ' short' : '')} data-testid={`bank-give-${r}`} data-rate={rates[r]} data-on={bg === r ? '1' : '0'} onClick={() => pickGive(r)}>
-              <Card r={r} small />
-              <span className="tr-name">{RES_NAME[r]}</span>
-              <span className={'tr-rate r' + rates[r]} data-testid={`bank-rate-${r}`}>{rates[r] < 4 ? '⚓ ' : ''}{rates[r]}:1</span>
-              <span className="tr-have" data-testid={`bank-have-${r}`}>You have {hand[r]}</span>
-            </button>
-          ))}
-        </div>
-        <div className="tr-sec"><span className="lbl">2 · You get</span><span className="sub">1 resource from the bank</span></div>
-        <div className="tr-grid" role="radiogroup" aria-label="Get resource">
-          {kinds.map(r => (
-            <button type="button" key={r} role="radio" aria-checked={bt === r} className={'tr-res' + (bt === r ? ' on' : '') + (bankLeft(r) === 0 ? ' short' : '')} data-testid={`bank-get-${r}`} data-on={bt === r ? '1' : '0'} onClick={() => pickGet(r)}>
-              <Card r={r} small />
-              <span className="tr-name">{RES_NAME[r]}</span>
-              <span className="tr-have" data-testid={`bank-left-${r}`}>{bankLeft(r) === 0 ? 'Bank empty' : `Bank ${bankLeft(r)}`}</span>
-            </button>
-          ))}
-        </div>
-        <div className="tr-submit">
-          <button className="tr-cta" data-testid="bank-send" disabled={!!bankReason} onClick={() => act({ type: 'bankTrade', give: bg, get: bt })}>
-            {`Trade ${ratio}:1`}{!bankReason ? ` — ${ratio} ${RES_NAME[bg]} for 1 ${RES_NAME[bt]}` : ''}
-          </button>
-          {bankReason ? <div className="tr-reason" data-testid="bank-reason">{bankReason}</div> : <div className="tr-ok" data-testid="bank-ready">Ready: give {ratio} {RES_NAME[bg]}, get 1 {RES_NAME[bt]}.</div>}
-        </div>
-        <div className="tr-foot" data-testid="bank-your-rates">
-          Your rates: {kinds.map(r => <span key={r} className={'tr-pill r' + rates[r]}>{RES_ICON[r]} {rates[r]}:1</span>)}
-          <span className="tr-foot-note">No port? Always 4:1 with the bank.</span>
-        </div>
-      </>)}
+        <span className="tr-spacer" />
+        <button className="tr-cancel2" data-testid="trade-dismiss" onClick={onClose}>Cancel</button>
+        {bank
+          ? <button className="tr-cta" data-testid="bank-send" disabled={!!bankReason} onClick={() => { if (bg && bt) { act({ type: 'bankTrade', give: bg, get: bt }); setBg(null); setBt(null); } }}>{bg ? `Trade ${ratio}:1` : 'Trade'}</button>
+          : <button className="tr-cta" data-testid="trade-send" disabled={!!reason} onClick={submit}>{counter ? 'Counter' : 'Propose'}</button>}
+      </div>
     </div></div>
   );
 }
