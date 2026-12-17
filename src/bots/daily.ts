@@ -44,7 +44,7 @@ export const DAILY_NAMES = ['You', 'Ada (bot)', 'Bram (bot)', 'Cleo (bot)'];
 /** Winnability gate: a smart bot playing your seat must win at least this share of playouts from the start position (different bot RNGs). */
 /** Live-search breadth; scripts/daily-plan.ts raises `variants` for dates the first pass couldn't make winnable. */
 export const DAILY_CFG = { variants: 24 };
-export const DAILY_MIN_WINRATE = 0.5, DAILY_PLAYOUTS = 8, DAILY_MAX_TRIES = 4, DAILY_MAX_DEFICIT = 2;
+export const DAILY_MIN_WINRATE = 0.7, DAILY_PLAYOUTS = 16, DAILY_MAX_TRIES = 4, DAILY_MAX_DEFICIT = 2;
 
 /** Share of playouts a smart bot wins from seat 0 (proxy for "winnable with good play"). Opponents are smart bots too. */
 export function dailyWinRate(s0: GameState, playouts = DAILY_PLAYOUTS, stopAt = Infinity): number {

@@ -112,8 +112,8 @@ describe('daily game', () => {
   it('precomputed plan: every planned date passed the winnability gate and rebuilds to the same start', () => {
     const dates = Object.keys(plan as any);
     expect(dates.length).toBeGreaterThanOrEqual(90);
-    for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.5);
+    for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.7);
     const a = buildDaily('2026-12-17'), b = buildDaily('2026-12-17');
-    expect(a.winRate).toBeGreaterThanOrEqual(0.5); expect(a.state.turn).toBe((plan as any)['2026-12-17'].turn); expect(a).toBe(b);
+    expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)['2026-12-17'].turn); expect(a).toBe(b);
   });
 });
