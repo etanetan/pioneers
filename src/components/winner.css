@@ -39,7 +39,11 @@
   .wn .wn-head h2 { font-size: 20px; } .wn .wn-trophy { font-size: 32px; }
   .wn .wn-tabs .tab { padding: 6px 8px; font-size: 13px; }
 }
-.modal.win { z-index: 60; }
+.modal.win { z-index: 60; position: fixed; height: 100vh; height: 100dvh; }
+.win .panel.wn { max-height: 94vh; max-height: 94dvh; }
+@media (max-width: 820px) { .win .panel.wn { max-height: 92vh; max-height: 92dvh; } .modal.win { place-items: end center; } }
+.wn .wn-actions { position: sticky; bottom: 0; background: #f7f1e1; padding-top: 6px; }
+.wn-pill .wn-pill-lobby { color: #4a3c26; font-weight: 800; text-decoration: none; padding: 0 8px; min-height: 44px; display: flex; align-items: center; flex: none; }
 .wn .wn-board { margin-left: auto; flex: none; min-height: 44px; padding: 6px 12px; border-radius: 12px; background: #ece2c8; border: 2px solid #d5c39d; color: #4a3c26; font-weight: 800; }
 .wn-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 60; display: flex; align-items: center; gap: 10px; background: #f7f1e1; color: #2a2216; border: 2px solid #e8a317; border-radius: 16px; padding: 6px 6px 6px 14px; box-shadow: 0 4px 0 #b9a373, 0 10px 24px #0005; max-width: calc(100vw - 16px); }
 .wn-pill .wn-pill-t { font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
