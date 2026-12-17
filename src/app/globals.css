@@ -736,8 +736,6 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .trade-panel.compact .tr-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 800; color: #2f2618; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trade-panel.compact .tr-sumline { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; flex-wrap: wrap; }
 .trade-panel.compact .tr-close { width: 34px; height: 34px; min-height: 34px; padding: 0; flex: none; }
-.tr-mode { min-height: 34px; height: 34px; padding: 0 10px; font-size: 13px; font-weight: 800; border-radius: 10px; background: #ead9b4; color: #3a2c15; border: 2px solid #cdb98c; box-shadow: 0 2px 0 #b9a373; white-space: nowrap; }
-.tr-mode.on { background: #1c6aa8; color: #fff; border-color: #14507f; box-shadow: 0 2px 0 #0e3a5c; }
 .tr-line { display: flex; align-items: center; gap: 6px; background: #fffaf0; border: 2px solid #e2d3b1; border-radius: 12px; padding: 3px 6px; }
 .tr-lbl { flex: none; width: 30px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .03em; color: #7a6542; }
 .tr-cards { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
@@ -770,7 +768,7 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .tsheet-stack .trade-panel.compact { max-height: none; padding: 6px 10px 8px; }
 .trade-panel.compact .tr-pending-row { min-height: 34px; }
 @media (max-width: 820px) { .trade-panel.compact { border-radius: 14px; padding: 6px 8px 8px; } .tsheet-stack { max-height: none; overflow: visible; } }
-@media (hover: hover) { .tr-mode:hover, .tr-cancel2:hover { filter: brightness(1.04); } .tc:not(.off) .tc-face:hover .card { filter: brightness(1.06); } }
+@media (hover: hover) { .tr-cancel2:hover { filter: brightness(1.04); } .tc:not(.off) .tc-face:hover .card { filter: brightness(1.06); } }
 
 /* ---- X-021 final: compact one-row player tiles (~44px) ---- */
 .gv.gv.gv .players .pp { gap: 1px; padding: 2px 4px 3px; border-top-width: 4px; border-radius: 9px; }
@@ -811,9 +809,6 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 @media (min-width: 821px) { .tdock { left: 300px; right: 244px; } }
 @media (max-height: 500px) and (min-width: 600px) { .tdock { left: 60px; right: 276px; } .tdock .trade-panel.compact { padding: 4px 8px 6px; gap: 3px; } .tdock .tc-face { height: 40px; } .tdock .tc-face .card.small { height: 36px; } .tdock .tr-sum { min-height: 26px; } .tdock .tr-cta, .tdock .tr-cancel2 { min-height: 38px; } }
 @media (min-width: 821px) { .tdock > .tsheet { width: min(440px, 100%); } }
-.hand .devconfirm { position: absolute; right: 6px; bottom: calc(100% + 28px); z-index: 25; display: flex; align-items: center; gap: 6px; background: #fffdf6; color: #2a2216; border: 2px solid #e8720c; border-radius: 12px; padding: 5px 8px; font-size: 13px; box-shadow: 0 4px 14px #0005; max-width: calc(100vw - 12px); }
-.hand .devconfirm .sm { min-height: 36px; padding: 0 12px; border-radius: 9px; font-weight: 800; }
-.hand .devconfirm .tb-yes { background: linear-gradient(#34b865, #1e9b4f); color: #fff; border: 2px solid #146c37; } .hand .devconfirm .tb-no { background: #ead9b4; color: #3a2c15; border: 2px solid #cdb98c; }
 
 /* ---- X-021 polish: hand strip padding, stat pills, real dice, larger action buttons ---- */
 :root { --ds: 54px; --bs: 62px; }
@@ -934,3 +929,20 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 /* spectators have no hand strip: reclaim its height for the board; their dice use the same dark tray as the players' */
 .gv[data-spec] { --strip-h: 0px; }
 .gv[data-spec] .actions.specdice { pointer-events: none; }
+
+/* X-022 unified trade composer: bank button + secondary propose */
+.trade-panel.compact .tr-btns .tr-bank { flex: 1 1 auto; min-width: 0; background: linear-gradient(#2c9a5a, #1f7a43); border-color: #14582f; box-shadow: 0 4px 0 #0f4524; font-size: 14px; white-space: nowrap; padding: 0 6px; letter-spacing: -.2px; }
+.trade-panel.compact .tr-btns .tr-alt { min-height: 44px; padding: 0 6px; font-size: 12px; line-height: 1.1; max-width: 88px; }
+.trade-panel.compact .tr-btns .tr-cta:disabled.tr-bank { background: #cfc0a2; border-color: #b7a68a; box-shadow: 0 4px 0 #a89878; }
+
+/* X-022 dev-card play UI: top-layer portal (not clipped by hand strip / dock / HUD) */
+.topsheet { position: fixed; inset: 0; z-index: 400; background: #0007; display: flex; align-items: flex-end; justify-content: center; padding: 0 8px calc(12px + env(safe-area-inset-bottom)); }
+.topsheet.modal { display: flex; place-items: unset; align-items: flex-end; padding: 0; background: #0007; }
+.topsheet.modal .mh .link { min-width: 44px; min-height: 44px; font-size: 20px; }
+.topsheet.modal .panel { max-height: 92vh; }
+.topsheet .devconfirm { width: min(380px, 100%); box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; background: #fffdf6; color: #2a2216; border: 2px solid #e8720c; border-radius: 16px; padding: 14px; font-size: 16px; box-shadow: 0 10px 30px #0008; }
+.topsheet .dc-ico { font-size: 34px; line-height: 1; }
+.topsheet .dc-btns { grid-column: 1 / -1; display: flex; gap: 8px; }
+.topsheet .dc-btns .sm { flex: 1; min-height: 48px; border-radius: 11px; font-weight: 800; font-size: 16px; }
+.topsheet .tb-yes { background: linear-gradient(#34b865, #1e9b4f); color: #fff; border: 2px solid #146c37; } .topsheet .tb-no { background: #ead9b4; color: #3a2c15; border: 2px solid #cdb98c; }
+@media (min-width: 821px), (max-height: 500px) { .topsheet { align-items: center; padding-bottom: 12px; } .topsheet.modal { align-items: center; } .topsheet.modal .panel { border-radius: 18px; width: 460px; max-width: 94vw; } }

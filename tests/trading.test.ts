@@ -135,6 +135,19 @@ describe('base board: every harbor, vertex and resource agrees with tradeRatio',
     for (const r of RESOURCES.filter(r => r !== 'grain')) expect(tradeRatio(s, 0, r)).toBe(3);
   });
 
+  it('bankTrade with `gets` batches k trades atomically (X-022 unified composer)', () => {
+    const s = blank(); const gen = s.board.harbors.find(x => x.type === 'any')!;
+    bld(s, 0, s.board.edges[gen.edge].a); give(s, 0, { lumber: 7 });
+    const a = { type: 'bankTrade', give: 'lumber', get: 'brick', gets: { brick: 1, ore: 1 } } as const;
+    expect(err(s, { ...a, gets: { brick: 1, ore: 2 } })).not.toBeNull(); // needs 9 lumber, has 7
+    expect(err(s, { ...a, gets: { lumber: 1, ore: 1 } })).not.toBeNull(); // cannot get what you give
+    const t = must(s, a);
+    expect(t.players[0].hand.lumber).toBe(1); expect(t.players[0].hand.brick).toBe(1); expect(t.players[0].hand.ore).toBe(1);
+    expect(t.bank.lumber).toBe(s.bank.lumber + 6); expect(t.bank.brick).toBe(s.bank.brick - 1); expect(t.bank.ore).toBe(s.bank.ore - 1);
+    s.bank.ore = 0; expect(err(s, a)).not.toBeNull(); // bank stock checked up front
+    expect(s.players[0].hand.lumber).toBe(7); // failed trade leaves no partial change
+  });
+
   it('bankTrade applies the right ratio to hand and bank at 4:1, 3:1 and 2:1, and rejects one card short', () => {
     // 4:1 — no building
     let s = blank(); give(s, 0, { ore: 4, wool: 10 } as Partial<Hand>); s.bank.wool = 19;

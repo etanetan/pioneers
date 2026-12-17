@@ -268,7 +268,7 @@ export type Action =
   | { type: 'playRoadBuilding' }
   | { type: 'playYearOfPlenty'; a: Resource; b: Resource }
   | { type: 'playMonopoly'; resource: Resource }
-  | { type: 'bankTrade'; give: Card; get: Card }
+  | { type: 'bankTrade'; give: Card; get: Card; gets?: Partial<Record<Card, number>> }
   | { type: 'playerTrade'; with: number; give: Partial<Cards>; get: Partial<Cards> }
   | { type: 'proposeTrade'; give: Partial<Cards>; get: Partial<Cards>; to?: number[] }
   | { type: 'respondTrade'; player: number; response: 'accept' | 'reject' | 'counter'; give?: Partial<Cards>; get?: Partial<Cards> }

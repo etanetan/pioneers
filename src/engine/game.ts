@@ -1002,6 +1002,24 @@ function step(s: GameState, a: Action): string | null {
     case 'buildWonderLevel': return s.scenario === 'wonders' && s.phase === 'main' ? (buildWonderLevel(s, s.current) ?? (checkWin(s), null)) : 'Not available';
     case 'bankTrade': {
       if (s.phase !== 'main') return 'Cannot trade now';
+      if (a.gets) { // batch: one give type, several gets totalling k, k x ratio given (atomic)
+        const cards = s.ck ? cardsList(s) : (RESOURCES as readonly string[]);
+        const entries = Object.entries(a.gets).filter(([, n]) => (n ?? 0) > 0) as [Card, number][];
+        const k = entries.reduce((x, [, n]) => x + n, 0);
+        if (!cards.includes(a.give) || !entries.length || entries.some(([c, n]) => !cards.includes(c) || c === a.give || !Number.isInteger(n)) || k > 40) return 'Pick different resources';
+        const ratio = s.ck ? ckBankRatio(s, s.current, a.give) : tradeRatio(s, s.current, a.give as Resource);
+        if ((s.ck ? cardCount(s, s.current, a.give) : me.hand[a.give as Resource]) < ratio * k) return `Need ${ratio * k} ${a.give}`;
+        for (const [c, n] of entries) if ((s.ck ? bankOf(s, c) : s.bank[c as Resource]) < n) return 'Bank is out of that resource';
+        if (s.ck) {
+          changeCards(s, s.current, { [a.give]: -ratio * k } as Partial<Cards>); bankChange(s, a.give, ratio * k);
+          for (const [c, n] of entries) { changeCards(s, s.current, { [c]: n } as Partial<Cards>); bankChange(s, c, -n); }
+        } else {
+          me.hand[a.give as Resource] -= ratio * k; s.bank[a.give as Resource] += ratio * k;
+          for (const [c, n] of entries) { me.hand[c as Resource] += n; s.bank[c as Resource] -= n; }
+        }
+        s.log.push(`${name} trades ${ratio * k} ${a.give} for ${entries.map(([c, n]) => `${n} ${c}`).join(', ')}.`);
+        return null;
+      }
       if (a.give === a.get) return 'Pick different resources';
       if (s.ck) {
         // CN3087 p.7: with the supply you may trade resources for commodities; 4:1/3:1 may trade commodities for
