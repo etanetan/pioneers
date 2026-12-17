@@ -2,7 +2,7 @@
 - type: bug
 - priority: P1
 - area: c&k
-- status: done (COMMIT)
+- status: done (9123a4b)
 ## What's wrong / what to improve
 With C&K on phones the player panels wrap into tall narrow cards (121px tall at 320-390px, 93px at 430px) but the barbarian/HUD bar is positioned at a fixed top of 178px (`.cktop`), so it paints over the bottom third of every panel: hand count, dev/progress counts and knight/defence stats are hidden behind it. Only desktop/768px (panels 43px tall) is clean.
 ## Steps to reproduce (or where to look)
