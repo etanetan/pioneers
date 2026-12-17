@@ -76,6 +76,12 @@ function dieRoll(s: GameState, n = 6): number {
   const h = { rng: s.diceRng }; const v = randInt(h, n); s.diceRng = h.rng; return v;
 }
 
+/** Index into a stolen-from hand: uses the dedicated steal stream when the game has one (Daily), else the main rng. */
+export function stealPick(s: GameState, n: number): number {
+  if (s.stealRng === undefined) return randInt(s, n);
+  const h = { rng: s.stealRng }; const v = randInt(h, n); s.stealRng = h.rng; return v;
+}
+
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2-6 players');
   const sc = opts.scenario ?? 'base';
@@ -103,7 +109,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     s.board = b.board; s.robber = b.robber ?? -1; pirate = b.pirate; fogHexes = b.fogHexes; fogNumbers = b.fogNumbers;
     s.vpTarget = opts.vpTarget ?? def.vp;
   }
-  if (opts.fixedDice !== undefined) s.diceRng = (opts.fixedDice ^ 0x9e3779b9) >>> 0;
+  if (opts.fixedDice !== undefined) { s.diceRng = (opts.fixedDice ^ 0x9e3779b9) >>> 0; s.stealRng = (opts.fixedDice ^ 0x85ebca6b) >>> 0; }
   s.buildings = s.board.vertices.map(() => null);
   s.roads = s.board.edges.map(() => null);
   s.sf = emptySf(s.board.edges.length, names.length);
@@ -684,7 +690,7 @@ export function anyFreeRoute(s: GameState, p: number, only: 'road' | 'ship' | nu
 export function steal(s: GameState, thief: number, victim: number) {
   const pool: Card[] = [];
   for (const c of cardsList(s)) for (let i = 0; i < cardCount(s, victim, c); i++) pool.push(c);
-  const c = pool[randInt(s, pool.length)];
+  const c = pool[stealPick(s, pool.length)];
   changeCards(s, victim, { [c]: -1 }); changeCards(s, thief, { [c]: 1 });
   s.log.push(`${s.players[thief].name} steals a card from ${s.players[victim].name}.`);
 }

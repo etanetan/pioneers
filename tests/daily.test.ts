@@ -5,7 +5,7 @@ import { Store } from '../server/db';
 import { Hub } from '../server/hub';
 import { MemoryBackend } from '../server/memory-backend';
 import { dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
-import { apply, newGame, actorFor } from '../src/engine';
+import { apply, newGame, actorFor, steal } from '../src/engine';
 import { totalVP } from '../src/engine';
 import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
 import { nextBotStep, botRng, pendingActors } from '../src/bots';
@@ -115,5 +115,17 @@ describe('daily game', () => {
     for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.7);
     const a = buildDaily('2026-12-17'), b = buildDaily('2026-12-17');
     expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)['2026-12-17'].turn); expect(a).toBe(b);
+  });
+  it('robber steals are deterministic: the Nth steal draws the same card no matter what else happened (main rng differs)', () => {
+    const { state } = buildDaily('2026-12-17');
+    const mk = (burn: number) => {
+      const s: any = structuredClone(state); for (let i = 0; i < burn; i++) s.rng = (s.rng + 12345) >>> 0; // different history on the main rng
+      s.players[1].hand = { brick: 3, lumber: 3, wool: 3, grain: 3, ore: 3 }; s.players[0].hand = { brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 };
+      return s;
+    };
+    const take = (s: any) => { const before = { ...s.players[0].hand }; steal(s, 0, 1); return Object.keys(before).find(k => s.players[0].hand[k] > before[k]); };
+    const a = mk(0), b = mk(777), got = (s: any) => [take(s), take(s), take(s), take(s)];
+    expect(got(a)).toEqual(got(b));
+    expect(new Set(got(mk(5))).size).toBeGreaterThan(1);
   });
 });
