@@ -342,7 +342,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} />
       <div className="tsheet-stack" data-testid="trade-stack">
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
-        {panel && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
+        {panel && s.phase !== 'over' && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
       </div>
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
       {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
