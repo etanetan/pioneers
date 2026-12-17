@@ -12,7 +12,7 @@ import { piratesLine, piratesWarshipCount } from '../engine/sf/pirates';
 import { WONDER_COST, WONDER_LEVELS, wonderOf } from '../engine/sf/wonders';
 import { devPlays, shipMoves } from './legal';
 import type { BotLevel } from './index';
-import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total } from './common';
+import { Rnd, roadAdvance, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, sumP, total } from './common';
 import { proposeTradeFor } from './trade';
 
 type A<K extends Action['type']> = Extract<Action, { type: K }>;
@@ -180,10 +180,12 @@ function futureSpot(s: GameState, p: number, extraRoad?: number): number {
   return best;
 }
 function roadScoreSf(s: GameState, p: number, e: number): number {
-  let sc0 = futureSpot(s, p, e);
+  // a road that brings no currently-legal settlement site closer is only worth building to explore fog
+  const adv = roadAdvance(s, p, e, v => spotValueSf(s, p, v, true));
+  let sc0 = adv > 0 ? Math.max(adv, futureSpot(s, p, e)) : (s.sf.fog ? 0 : -1);
   const ed = s.board.edges[e];
   const touches = (v: number) => s.board.vertices[v].edges.some(x => s.roads[x] === p) || s.buildings[v]?.owner === p;
-  if (!(touches(ed.a) && touches(ed.b))) sc0 += 0.5;
+  if (adv > 0 && !(touches(ed.a) && touches(ed.b))) sc0 += 0.5;
   if (s.sf.fog) sc0 += Math.min(3, new Set([...fogAt(s, ed.a), ...fogAt(s, ed.b)]).size) * 1.8;
   return sc0;
 }
@@ -312,7 +314,7 @@ function setupSf(s: GameState, p: number, level: BotLevel, rnd: Rnd, legal: Acti
     if (s.sf.fog) best += Math.min(3, new Set([...fogAt(s, ed.a), ...fogAt(s, ed.b)]).size) * 1.5;
     return best;
   };
-  const cand: { a: Action; sc: number }[] = roads.map(a => ({ a, sc: roadSc(a.edge) + rnd() * 0.01 }));
+  const cand: { a: Action; sc: number }[] = roads.map(a => ({ a, sc: roadSc(a.edge) + roadAdvance(s, p, a.edge, v => spotValueSf(s, p, v, smart)) * 0.02 + rnd() * 0.01 }));
   if (ships.length && smart) {
     const plan = makePlan(s, p, true);
     for (const a of ships) cand.push({ a, sc: (plan.score[a.edge] > -Infinity ? plan.score[a.edge] : -5) + 0.8 + rnd() * 0.01 }); // a start ship is free
