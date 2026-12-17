@@ -1000,7 +1000,20 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .gv.gv.gv:has(.handhint) .actions { bottom: calc(var(--strip-h) + 28px + env(safe-area-inset-bottom)); }
   .gv.gv.gv:has(.handhint) .floatbtns { bottom: calc(var(--strip-h) + 28px + env(safe-area-inset-bottom)); }
 }
-.gv.gv.gv:has(.buildmenu) .promptbox .hintline { visibility: hidden; }
+/* build popover open: lift the prompt/hint above it instead of hiding it */
+.gv.gv.gv:has(.buildmenu) .promptbox { translate: 0 -200px; }
+/* QA-COL-7: build popover — card-art cost chips, red when short, readable disabled rows */
+.bi .al { white-space: nowrap; } .bi .al small { font-size: 11px; }
+.buildmenu { width: min(252px, calc(100vw - 16px)); padding: 4px; gap: 2px; }
+.bi { min-height: 44px; padding: 2px 8px; gap: 6px; }
+.bi .ai { font-size: 18px; } .bi .al { font-size: 14px; }
+.bi.blocked { opacity: .55; color: #5a4a3a; }
+.bi.blocked .al { color: #5a4a3a; }
+.bi .cost { gap: 3px; align-items: center; }
+.rchip { display: inline-flex; align-items: center; gap: 1px; height: 24px; padding: 0 3px 0 1px; border-radius: 6px; border: 1.5px solid #00000033; color: #fff; font-size: 11px; line-height: 1; }
+.rchip svg { width: 20px; height: 18px; flex: none; }
+.rchip b { font-weight: 800; text-shadow: 0 1px 1px #0008; }
+.rchip.short { outline: 2px solid #d32f2f; outline-offset: -1px; box-shadow: 0 0 0 1px #fff8; }
 
 /* QA-COL-4: incoming offer = one thin row directly under the player tiles (colonist-style), 44px icon buttons */
 .tradeban .tb-head.tb-one { display: flex; align-items: center; gap: 6px; }

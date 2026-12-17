@@ -652,7 +652,10 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   useEffect(() => { setMenu(false); }, [s.turn, s.phase]);
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const Cost = ({ c }: { c: Partial<Hand> }) => (
-    <span className="cost">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
+    <span className="cost">{RESOURCES.filter(r => c[r]).map(r => {
+      const short = (hand[r] ?? 0) < c[r]!;
+      return <span key={r} className={'rchip' + (short ? ' short' : '')} title={`${c[r]} ${RES_NAME[r]}${short ? ' (you are short)' : ''}`} style={{ background: `linear-gradient(165deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }}><svg viewBox="-30 -28 60 52" aria-hidden="true"><TerrainArt terrain={r} x={0} y={0} /></svg>{c[r]! > 1 && <b>×{c[r]}</b>}</span>;
+    })}</span>
   );
   const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
   const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
