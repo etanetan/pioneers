@@ -1,6 +1,8 @@
+import { totalVP } from '../src/engine';
 import { FAST_PACE, Hub, Room } from './hub';
+import { dailyMode, isDateKey, todayKey } from '../src/bots/daily';
 import type { AuthStore, User } from './store';
-import type { Backend } from './backend';
+import { rankDaily, type Backend } from './backend';
 
 /** Sync store for one request: Hub mutates rooms in memory; the route persists them back to the Backend afterwards. */
 export class MemStore implements AuthStore {
@@ -112,6 +114,10 @@ export async function roomOp(
       await backend.deleteRoom(code);
       return { status: 200, body: { gone: true } };
     }
+    if (mem.dirty && room.daily && room.status === 'over' && room.state) { // daily finished: post the score (first one per user per date sticks)
+      const seat = room.seats[0];
+      await backend.submitDailyScore(room.daily.date, { userId: seat.userId, name: seat.name.slice(0, 24), won: room.state.winner === 0, turns: room.daily.turns, vp: totalVP(room.state, 0), at: now });
+    }
     if (mem.dirty) {
       await backend.saveRoom(code, JSON.stringify(room));
       for (const r of mem.results) await backend.recordResult(r.userId, r.won);
@@ -186,4 +192,26 @@ export async function replayOp(backend: Backend, codeRaw: string): Promise<RoomO
   if (room.status !== 'over') return { status: 403, body: { error: 'The replay is available once the game is over' } };
   if (!room.replay) return { status: 404, body: { error: 'No replay was recorded for this game' } };
   return { status: 200, body: { replay: room.replay, seats: room.seats.map(s => ({ name: s.name, bot: s.bot })), winner: room.state?.winner ?? null } };
+}
+
+/** Today's daily game for this user: resume the room if they already started it, otherwise create it (one per user per UTC day). */
+export async function dailyOp(backend: Backend, user: User, now = Date.now()): Promise<RoomOpResult> {
+  const date = todayKey(now);
+  for (const j of await backend.listMine(user.id)) {
+    try { const r = JSON.parse(j); if (r?.daily?.date === date && r.code) return { status: 200, body: { code: r.code, date, resumed: true } }; } catch { /* skip */ }
+  }
+  const mem = new MemStore();
+  const room = new Hub(mem, () => now).createDaily(user, date);
+  await backend.saveRoom(room.code, JSON.stringify(room));
+  return { status: 200, body: { code: room.code, date } };
+}
+
+/** Today's (or a past date's) mode label + top of the leaderboard, plus the caller's own row and rank. */
+export async function dailyBoardOp(backend: Backend, user: User | null, dateIn: string | null, now = Date.now()): Promise<RoomOpResult> {
+  const today = todayKey(now);
+  const date = isDateKey(dateIn) && dateIn <= today && !Number.isNaN(Date.parse(dateIn)) ? dateIn : today;
+  const ranked = rankDaily(await backend.dailyScores(date));
+  const mineIdx = user ? ranked.findIndex(r => r.userId === user.id) : -1;
+  const row = (r: (typeof ranked)[number], i: number) => ({ rank: i + 1, name: r.name, won: r.won, turns: r.turns, vp: r.vp, me: !!user && r.userId === user.id });
+  return { status: 200, body: { date, label: dailyMode(date).label, isToday: date === today, players: ranked.length, wins: ranked.filter(r => r.won).length, top: ranked.slice(0, 10).map(row), me: mineIdx >= 0 ? row(ranked[mineIdx], mineIdx) : null } };
 }

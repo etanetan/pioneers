@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { hasScenario56, Action, GameState, ReplayLog, MAX_REPLAY_ACTIONS, newReplay, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, CK_LOBBY_SCENARIOS, ckVpTarget, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import type { AuthStore, User } from './store';
+import { buildDaily, DAILY_BOT_LEVEL, DAILY_NAMES } from '../src/bots/daily';
 import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeResponses } from '../src/bots';
 
 export interface Settings {
@@ -23,6 +24,8 @@ export interface Room {
   stalls?: number; // consecutive bot no-move count (persisted so serverless requests share it)
   botDue?: number | null; // when the next bot action may run (ms epoch, hub clock); null = no bot pending
   replay?: ReplayLog | null; // seeded action log for the post-game replay viewer (never sent in RoomView; served only when status === 'over')
+  /** Daily game: one shared seeded position + dice per date; `turns` = how many turns the human has rolled so far (the score). */
+  daily?: { date: string; label: string; turns: number };
   botKey?: string; // pending signature of the state the due time was computed for (a new key = a fresh "thinking" pause)
 }
 export interface RoomView {
@@ -33,6 +36,7 @@ export interface RoomView {
   botDue: number | null; botSeat: number | null; // bot pacing: due time of the next bot action + which bot is up
   /** F-006: a human the game is waiting on who has not polled for STALL_WARN_MS; `skippable` once offline for STALL_SKIP_MS (any seated human may then auto-play their move). */
   stall: { seat: number; offlineMs: number; skippable: boolean } | null;
+  daily?: { date: string; label: string; turns: number } | null;
 }
 /** F-006 offline-actor thresholds (ms since the seat last polled). */
 export const STALL_WARN_MS = 60000, STALL_SKIP_MS = 120000;
@@ -120,6 +124,22 @@ export class Hub {
     this.rooms.set(code, r); this.save(r); return r;
   }
 
+  /** Daily game: a private room that starts mid-game from the date's fixed position. The human is seat 0; everyone else is a smart bot. */
+  createDaily(u: User, date: string): Room {
+    let code: string;
+    do { code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join(''); } while (this.rooms.has(code));
+    const { state, mode } = buildDaily(date);
+    const seats: Seat[] = [{ userId: u.id, name: u.name, isGuest: u.isGuest }];
+    for (let i = 1; i < mode.players; i++) seats.push({ userId: -i, name: DAILY_NAMES[i], isGuest: true, bot: DAILY_BOT_LEVEL });
+    state.players[0].name = u.name;
+    const r: Room = {
+      code, host: u.id, status: 'playing', seats, chat: [], state, deadline: null, timerKey: '', recorded: false, created: this.now(), replay: null,
+      settings: { ...DEFAULTS, scenario: mode.scenario, ck: mode.ck, maxPlayers: mode.players as Settings['maxPlayers'], vpTarget: state.vpTarget, bots: mode.players - 1, botLevel: DAILY_BOT_LEVEL },
+      daily: { date, label: mode.label, turns: 0 },
+    };
+    this.rooms.set(code, r); this.touchTimer(r); this.save(r); return r;
+  }
+
   join(code: string, u: User): Room | string {
     const r = this.rooms.get(code.toUpperCase()); if (!r) return 'No such game';
     if (this.seatOf(r, u) !== null) return r; // reconnect
@@ -190,6 +210,7 @@ export class Hub {
    *  Stats were already recorded once in finish(); recorded is re-armed for the next game. A second tap on an already-reset room is a no-op. */
   rematch(r: Room, u: User): string | null {
     const seat = this.seatOf(r, u); if (seat === null) return 'Only players can start a rematch';
+    if (r.daily) return 'The daily game cannot be replayed';
     if (r.status === 'lobby') return null;
     if (r.status !== 'over') return 'Game is not over yet';
     const humans = r.seats.filter(s => !s.bot);
@@ -211,6 +232,7 @@ export class Hub {
   private applyAction(r: Room, action: Action, deferSave = false): string | null {
     const res = apply(r.state!, action);
     if (!res.ok) return res.error;
+    if (r.daily && action.type === 'roll' && actorFor(r.state!, action) === 0) r.daily.turns++;
     r.state = res.state;
     if (r.replay) { if (r.replay.actions.length < MAX_REPLAY_ACTIONS) r.replay.actions.push(action); else r.replay = null; } // too long: no replay rather than an oversized room
     if (r.state.phase === 'over') this.finish(r);
@@ -401,7 +423,7 @@ export class Hub {
       canRejoin: this.reclaimSeat(r, u) !== null,
       game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
       botDue: r.status === 'playing' ? r.botDue ?? null : null, botSeat: this.botSeat(r),
-      stall: this.stall(r),
+      stall: this.stall(r), daily: r.daily ?? null,
     };
   }
 

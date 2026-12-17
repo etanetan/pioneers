@@ -205,6 +205,8 @@ export interface SfState {
 
 export interface GameState {
   seed: number; rng: number;
+  /** Optional separate dice stream (Daily game): when set, dice rolls never touch `rng`, so everyone sees the same rolls. */
+  diceRng?: number;
   scenario: ScenarioId;
   board: Board;
   players: Player[];

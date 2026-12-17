@@ -275,7 +275,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const stealable = s.players.filter(p => p.id !== s.current && p.handCount > 0);
 
   return (
-    <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined}>
+    <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined} data-spec={me === null ? '1' : undefined}>
       <div className="boardwrap">
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
           onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight}
@@ -305,6 +305,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
         {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
+        {room.daily && s.phase !== 'over' && <div className="chip" data-testid="daily-chip" title={room.daily.label}>📅 Daily · turn {room.daily.turns + (s.phase === 'roll' && s.current === me ? 1 : 0)}</div>}
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
@@ -349,7 +350,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
-      {s.dice && !(mine && hand) && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={ck ? ck.eventDie : undefined} />}
+      {s.dice && !(mine && hand) && <div className="actions specdice"><Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={ck ? ck.eventDie : undefined} /></div>}
 
       {iOweDiscard && hand && (ck ? <CkDiscardModal owe={s.discards[me!]} s={s} me={me!} act={act} /> : <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />)}
       {ck && ckTab && mine && me !== null && <CkSheet s={s} me={me} myTurn={myTurn} act={act} tab={ckTab} setTab={setCkTab} onPick={p => { setCkPick(p); setCkTab(null); }} onPlay={playCard} sel={selKnight} onClose={() => { setCkTab(null); setSelKnight(null); }} />}

@@ -2,6 +2,12 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { User } from './store';
 
 /** Async persistence used by the HTTP route handlers (Upstash Redis in prod, in-memory fallback locally/tests). */
+export interface DailyScore { userId: number; name: string; won: boolean; turns: number; vp: number; at: number }
+/** Leaderboard order: winners by fewest turns (then more VP, then earlier), then non-winners by VP. */
+export function rankDaily(rows: DailyScore[]): DailyScore[] {
+  return [...rows].sort((a, b) => Number(b.won) - Number(a.won) || (a.won ? a.turns - b.turns : 0) || b.vp - a.vp || a.at - b.at);
+}
+
 export interface Backend {
   createGuest(name: string): Promise<User>;
   register(username: string, password: string): Promise<User | string>;
@@ -11,6 +17,9 @@ export interface Backend {
   sessionUser(token: string | undefined): Promise<User | null>;
   endSession(token: string): Promise<void>;
   recordResult(userId: number, won: boolean): Promise<void>;
+  /** Daily game leaderboard: first submission per (date, user) wins and is never overwritten. Returns false if the user already had a score. */
+  submitDailyScore(date: string, s: DailyScore): Promise<boolean>;
+  dailyScores(date: string): Promise<DailyScore[]>;
 
   getRoomWithSeen(code: string): Promise<{ json: string | null; seen: Record<number, number> }>;
   saveRoom(code: string, json: string): Promise<void>;

@@ -19,6 +19,7 @@ export class FakeRedis {
       case 'EXPIRE': { if (!this.kv.has(k)) return 0; if (a[1] === 'NX' && this.ttl.has(k)) return 0; this.ttl.set(k, Number(a[0])); return 1; }
       case 'TTL': return this.kv.has(k) ? (this.ttl.get(k) ?? -1) : -2;
       case 'HSET': { const h = this.kv.get(k) ?? {}; h[a[0]] = a[1]; this.kv.set(k, h); return 1; }
+      case 'HSETNX': { const h = this.kv.get(k) ?? {}; if (a[0] in h) return 0; h[a[0]] = a[1]; this.kv.set(k, h); return 1; }
       case 'HGETALL': { const h = this.kv.get(k) ?? {}; return Object.entries(h).flat(); }
       case 'SADD': { const s: Set<string> = this.kv.get(k) ?? new Set(); s.add(a[0]); this.kv.set(k, s); return 1; }
       case 'SREM': { const s: Set<string> = this.kv.get(k); s?.delete(a[0]); if (s && !s.size) this.del(k); return 1; }

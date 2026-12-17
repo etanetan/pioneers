@@ -1,0 +1,111 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { RedisBackend } from '../server/redis-backend';
+import { FakeRedis } from './fake-redis';
+import { Store } from '../server/db';
+import { Hub } from '../server/hub';
+import { MemoryBackend } from '../server/memory-backend';
+import { dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
+import { apply, newGame, actorFor } from '../src/engine';
+import { totalVP } from '../src/engine';
+import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
+import { nextBotStep, botRng, pendingActors } from '../src/bots';
+import { rankDaily } from '../server/backend';
+
+const rollsOf = (s0: any, seedBots: number, maxRolls: number) => {
+  let s = s0; const lv: any = {}; s.players.forEach((_: any, i: number) => (lv[i] = 'smart')); const rnd = botRng(seedBots);
+  const out: number[] = []; let n = 0;
+  while (s.phase !== 'over' && out.length < maxRolls && n++ < 20000) {
+    const st = nextBotStep(s, lv, rnd)!; const before = s;
+    s = (apply(s, st.action) as any).state;
+    if (st.action.type === 'roll') out.push(s.dice[0] + s.dice[1]);
+  }
+  return out;
+};
+
+describe('daily game', () => {
+  it('same date -> identical start position; modes rotate day to day', () => {
+    const a = buildDaily('2026-12-17'), b = buildDaily('2026-12-17');
+    expect(JSON.stringify(a.state)).toBe(JSON.stringify(b.state));
+    expect(dailyMode('2026-12-17').id).not.toBe(dailyMode('2026-12-18').id);
+    expect(dailySeed('2026-12-17')).not.toBe(dailySeed('2026-12-18'));
+  });
+  it('every mode builds a playable position with seat 0 about to roll', () => {
+    for (let i = 0; i < DAILY_MODES.length; i++) {
+      const date = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+      const { state, mode } = buildDaily(date);
+      expect(state.phase).toBe('roll'); expect(state.current).toBe(0); expect(state.players.length).toBe(mode.players);
+    }
+  });
+  it('dice sequence is the same no matter how the game is played (base + C&K)', () => {
+    for (const date of ['2026-12-17', '2026-12-19']) { // base3, ck3
+      const { state } = buildDaily(date);
+      const r1 = rollsOf(state, 1, 25), r2 = rollsOf(state, 999, 25);
+      expect(r1.length).toBeGreaterThan(10);
+      expect(r2.slice(0, r1.length)).toEqual(r1.slice(0, r2.length));
+    }
+  });
+  it('how far in the game you land varies by date, and nobody is about to win', () => {
+    const shares = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const { state } = buildDaily(new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10));
+      const lead = Math.max(...state.players.map(p => totalVP(state, p.id)));
+      expect(state.phase).toBe('roll'); expect(lead).toBeLessThan(state.vpTarget);
+      shares.add(String(Math.round(state.turn / state.players.length)));
+    }
+    expect(shares.size).toBeGreaterThan(5);
+  });
+  it('a game without fixedDice is unchanged (no diceRng)', () => {
+    expect(newGame(5, ['a', 'b', 'c']).diceRng).toBeUndefined();
+  });
+  it('dailyOp creates once per user per day, resumes, counts human rolls, blocks rematch', async () => {
+    const backend = new MemoryBackend(); const store = new Store(':memory:');
+    const u = store.createGuest('Gus'); const now = Date.parse('2026-12-17T15:00:00Z');
+    const r1 = await dailyOp(backend, u, now); const r2 = await dailyOp(backend, u, now + 3600_000);
+    expect(r1.body.code).toBe(r2.body.code); expect(r2.body.resumed).toBe(true);
+    const r3 = await dailyOp(backend, u, Date.parse('2026-12-18T01:00:00Z')); expect(r3.body.code).not.toBe(r1.body.code);
+    const v = await roomOp(backend, r1.body.code, u, null, { fast: true, now });
+    expect(v.body.room.daily.date).toBe('2026-12-17'); expect(v.body.room.mySeat).toBe(0);
+    const roll = await roomOp(backend, r1.body.code, u, { t: 'action', action: { type: 'roll' } }, { fast: true, now });
+    expect(roll.body.error).toBeUndefined(); expect(roll.body.room.daily.turns).toBe(1);
+    const rm = await roomOp(backend, r1.body.code, u, { t: 'rematch' }, { fast: true, now });
+    expect(rm.body.error).toMatch(/daily/);
+  });
+  it('finished daily games post one score; leaderboard ranks winners by fewest turns', async () => {
+    const backend = new MemoryBackend(); const store = new Store(':memory:');
+    const u = store.createGuest('Gus'); const now = Date.parse('2026-12-17T15:00:00Z');
+    const code = (await dailyOp(backend, u, now)).body.code;
+    const rnd = botRng(3); let over = false;
+    for (let i = 0; i < 6000 && !over; i++) {
+      const s = JSON.parse((await backend.getRoomWithSeen(code)).json!).state;
+      if (s.phase === 'over') break;
+      const lv: any = { 0: 'smart', 1: 'smart', 2: 'smart' };
+      const step = nextBotStep(s, lv, rnd)!;
+      if (actorFor(s, step.action) === 0) {
+        const r = await roomOp(backend, code, u, { t: 'action', action: step.action }, { fast: true, now, maxSteps: 1 });
+        expect(r.body.error).toBeUndefined(); over = r.body.room.game.phase === 'over';
+      } else await roomOp(backend, code, u, null, { fast: true, now, maxSteps: 1 });
+    }
+    const room = JSON.parse((await backend.getRoomWithSeen(code)).json!);
+    expect(room.status).toBe('over');
+    const b = await dailyBoardOp(backend, u, null, now);
+    expect(b.body.players).toBe(1); expect(b.body.me.turns).toBe(room.daily.turns); expect(b.body.me.won).toBe(room.state.winner === 0);
+    const again = await backend.submitDailyScore('2026-12-17', { userId: u.id, name: 'x', won: true, turns: 1, vp: 10, at: 1 });
+    expect(again).toBe(false);
+  });
+  it('rankDaily: winners by turns, ties by VP then time, losers last', () => {
+    const r = (userId: number, won: boolean, turns: number, vp: number, at = 0) => ({ userId, name: 'n' + userId, won, turns, vp, at });
+    expect(rankDaily([r(1, false, 9, 9), r(2, true, 12, 10), r(3, true, 8, 10), r(4, true, 8, 11), r(5, true, 8, 11, -1)]).map(x => x.userId)).toEqual([5, 4, 3, 2, 1]);
+  });
+  it('redis backend: first score per user/date sticks, expires, and round-trips', async () => {
+    const fr = new FakeRedis(); vi.stubGlobal('fetch', fr.fetch);
+    try {
+      const b = new RedisBackend('http://fake', 'tok');
+      expect(await b.submitDailyScore('2026-12-17', { userId: 7, name: 'A', won: true, turns: 9, vp: 10, at: 1 })).toBe(true);
+      expect(await b.submitDailyScore('2026-12-17', { userId: 7, name: 'A', won: true, turns: 3, vp: 10, at: 2 })).toBe(false);
+      await b.submitDailyScore('2026-12-17', { userId: 8, name: 'B', won: false, turns: 12, vp: 6, at: 3 });
+      const rows = await b.dailyScores('2026-12-17');
+      expect(rows.map(r => [r.userId, r.turns]).sort()).toEqual([[7, 9], [8, 12]]);
+      expect(fr.ttl.get('p:daily:2026-12-17')).toBe(45 * 86400);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
