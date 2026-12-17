@@ -1061,3 +1061,7 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .vchip i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #0006; flex: none; }
 .vchip small { font-size: 12px; font-weight: 700; opacity: .7; }
 .vchip.vx { min-width: 44px; padding: 0; justify-content: center; }
+
+/* Hand cards are art-only like colonist (name stays in title/aria-label) */
+.hand .card-label { display: none; }
+.hand .card-art { flex: 1; display: flex; align-items: center; justify-content: center; }

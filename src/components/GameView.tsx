@@ -536,7 +536,7 @@ function Feed({ s, room, send, sheet, setSheet, unread }: { s: ClientState; room
 
 function Card({ r, n, dim, onClick, small }: { r: CardKind; n?: number; dim?: boolean; onClick?: () => void; small?: boolean }) {
   return (
-    <div className={'card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (onClick ? ' click' : '')} onClick={onClick} data-testid={`card-${r}`}
+    <div className={'card' + (small ? ' small' : '') + (dim ? ' dim' : '') + (onClick ? ' click' : '')} onClick={onClick} data-testid={`card-${r}`} aria-label={RES_NAME[r]}
       style={{ background: `linear-gradient(165deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }} title={RES_NAME[r]}>
       <div className="card-art"><svg viewBox="-30 -28 60 52" aria-hidden="true"><TerrainArt terrain={r} x={0} y={0} /></svg></div>
       <div className="card-label" style={{ background: TERRAIN_DARK[r] }}>{RES_NAME[r]}</div>
