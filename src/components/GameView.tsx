@@ -296,7 +296,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <Hud s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
+      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
         {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
