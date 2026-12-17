@@ -16,7 +16,7 @@ import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
 import GameFx, { useDiceShuffle } from './Fx';
-import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, Stat } from './Icons';
+import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, ShipIcon, Stat } from './Icons';
 import Hud from './Hud';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
@@ -462,20 +462,20 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
               {s.pp && (s.pp.p1 === p.id || s.pp.p2 === p.id) && <span className={'ppmark' + (s.pp.p1 === p.id ? ' p1' : ' p2')} data-testid={`marker-${s.pp.p1 === p.id ? 'p1' : 'p2'}`} title={s.pp.p1 === p.id ? 'Player 1: rolls, trades with everyone, builds' : 'Player 2: acts after player 1 — bank trade and building only'}>{s.pp.p1 === p.id ? 'P1' : 'P2'}</span>}
             </div>
             <div className="ps">
-              <Stat icon={<CardsIcon />} n={p.handCount} label="Cards in hand" testid={`cards-${p.id}`} />
+              <Stat icon={<CardsIcon flat />} n={p.handCount} label="Cards in hand" testid={`cards-${p.id}`} />
               {ckb
-                ? <Stat icon={<ProgressIcon />} n={ckb.progress} label="Progress cards" testid={`pc-${p.id}`} />
-                : <Stat icon={<DevIcon />} n={p.devCount} label="Development cards" testid={`devs-${p.id}`} />}
+                ? <Stat icon={<ProgressIcon flat />} n={ckb.progress} label="Progress cards" testid={`pc-${p.id}`} />
+                : <Stat icon={<DevIcon flat />} n={p.devCount} label="Development cards" testid={`devs-${p.id}`} />}
               {ckb
-                ? <Stat icon={<ShieldIcon />} n={`${ckb.active}/${ckb.total}`} label="Active knight strength / total" hold={s.largestArmy.holder === p.id} testid={`ks-${p.id}`} />
-                : <Stat icon={<ArmyIcon />} n={p.knightsPlayed} label="Knights played (army)" hold={s.largestArmy.holder === p.id} testid={`army-${p.id}`} />}
-              <Stat icon={<RoadIcon />} n={roadLen} label="Longest road length" hold={s.longestRoad.holder === p.id} testid={`road-${p.id}`} />
+                ? <Stat icon={<ShieldIcon flat />} n={`${ckb.active}/${ckb.total}`} label="Active knight strength / total" hold={s.largestArmy.holder === p.id} testid={`ks-${p.id}`} />
+                : <Stat icon={<ArmyIcon flat />} n={p.knightsPlayed} label="Knights played (army)" hold={s.largestArmy.holder === p.id} testid={`army-${p.id}`} />}
+              <Stat icon={<RoadIcon flat />} n={roadLen} label="Longest road length" hold={s.longestRoad.holder === p.id} testid={`road-${p.id}`} />
             </div>
             {((ckb && (ckb.tokens > 0 || s.ck?.merchant?.owner === p.id)) || s.scenario !== 'base' || bonus > 0 || cloth !== undefined || w || fort || line?.hasFort) && (
               <div className="px">
                 {ckb && ckb.tokens > 0 && <span title="Defender of Catan tokens">⭐{ckb.tokens}</span>}
                 {s.ck?.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
-                {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`}>⛵ {ships}</span>}
+                {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`} aria-label={`Ships on the board: ${ships}`}><ShipIcon size={12} /> {ships}</span>}
                 {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
                 {cloth !== undefined && <span title="Cloth tokens (2 = 1 VP)" data-testid={`cloth-${p.id}`}>🧵 {cloth}</span>}
                 {w && <span title={`Wonder: ${w.id}, level ${w.level}/4`} data-testid={`wonder-lvl-${p.id}`}>🏛️ {w.level}/4</span>}
