@@ -561,4 +561,13 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .cktop { top: calc(106px + var(--players-h, 72px) + 6px + env(safe-area-inset-top)); }
   .gv[data-ck] .sctop { top: calc(106px + var(--players-h, 72px) + 52px + env(safe-area-inset-top)); }
   .gv[data-ck] .boardwrap { top: calc(106px + var(--players-h, 72px) + 32px + env(safe-area-inset-top)); }
+/* X-004: build buttons stay tappable when unaffordable (aria-disabled) so a tap can explain why; phones show a micro cost row */
+.act.blocked { opacity: .45; box-shadow: none; cursor: not-allowed; }
+.act.blocked:active { transform: none; }
+.toast.hint { background: #2a2216; top: auto; bottom: calc(86px + env(safe-area-inset-bottom)); }
+@media (max-width: 820px) {
+  .act .cost { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 0 1px; font-size: 9px; line-height: 1.1; max-width: 100%; white-space: normal; }
+}
+@media (max-width: 380px) {
+  .act .cost { font-size: 8px; }
 }

@@ -9,6 +9,7 @@ import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
 import { CardFlow, CkDiscardModal, CkHud, CkSheet, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
 import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
 import type { CkPick } from '@/lib/ckui';
+import { buildBlockReason } from '@/lib/buildhint';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
@@ -202,6 +203,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const hand = mine?.hand;
   const canBuild = myTurn && bp && !!hand;
   // which build buttons have anywhere to build (disable the rest — no dead-end tap)
+  const [buildNote, setBuildNote] = useState('');
+  useEffect(() => { if (!buildNote) return; const t = setTimeout(() => setBuildNote(''), 2600); return () => clearTimeout(t); }, [buildNote]);
   const spotOk = useMemo(() => {
     const none = { road: false, ship: false, settlement: false, city: false };
     if (!myTurn || !bp) return none;
@@ -296,6 +299,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
           : <div className="hintline" data-testid="next-hint">{hint}</div>)}
       </div>
       {error && <div className="toast" data-testid="toast">{error}</div>}
+      {!error && buildNote && <div className="toast hint" data-testid="build-note" role="status">{buildNote}</div>}
 
       {/* scenario state chips + contextual controls: road/ship toggle, move-ship, pirate-to-frame, wonders */}
       {sc && (
@@ -325,7 +329,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
 
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
@@ -557,15 +561,17 @@ function useHandDiff(hand: Cards) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, spotOk, mode, setMode, act, openTrade, warnEnd, onCk }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
+function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
 }) {
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const Cost = ({ c }: { c: Partial<Hand> }) => (
     <span className="cost" aria-hidden="true">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
   );
+  const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
+  const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
   const B = ({ k, label, icon, c }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
-    <button className={'act' + (mode === k ? ' on' : '')} data-testid={`build-${k}`} disabled={!canBuild || !afford(hand, c) || !spotOk[k]} title={spotOk[k] ? `${label}: ${cost(c)}` : `${label}: nowhere to build`} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => setMode(mode === k ? null : k)}>
+    <button className={'act' + (mode === k ? ' on' : '') + (blocked(k, label, c) ? ' blocked' : '')} data-testid={`build-${k}`} aria-disabled={!!blocked(k, label, c)} title={spotOk[k] ? `${label}: ${cost(c)}` : `${label}: nowhere to build`} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => { const why = blocked(k, label, c); if (why) { setMode(null); note(why); } else setMode(mode === k ? null : k); }}>
       <span className="ai">{icon}</span><span className="al">{label}</span><Cost c={c} /></button>
   );
   return (
@@ -581,7 +587,7 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, mode, setMode, act, op
       <B k="city" label="City" icon="🏙️" c={COSTS.city} />
       {s.ck
         ? <button className="act" data-testid="open-ck" disabled={!onCk} onClick={onCk} title="Knights, city improvements, city walls and progress cards"><span className="ai">⚔️</span><span className="al">Knights</span></button>
-        : <button className="act" data-testid="buy-dev" disabled={!canBuild || !afford(hand, COSTS.dev) || s.devDeckCount < 1} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => act({ type: 'buyDev' })}><span className="ai">📜</span><span className="al">Dev card</span><Cost c={COSTS.dev} /></button>}
+        : <button className={'act' + (devWhy ? ' blocked' : '')} data-testid="buy-dev" aria-disabled={!!devWhy} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => { if (devWhy) note(devWhy); else act({ type: 'buyDev' }); }}><span className="ai">📜</span><span className="al">Dev card</span><Cost c={COSTS.dev} /></button>}
       <button className="act" data-testid="open-trade" disabled={s.phase !== 'main'} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
     </div>
   );
