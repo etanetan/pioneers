@@ -299,7 +299,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       <Hud s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
-        {s.phase !== 'over' && (botThink
+        {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
           ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
           : <div className="hintline" data-testid="next-hint">{hint}</div>)}
       <div className="topbar" data-testid="topbar">
