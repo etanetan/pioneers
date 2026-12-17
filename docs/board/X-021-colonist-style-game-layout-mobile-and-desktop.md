@@ -44,3 +44,12 @@ Follow-ups (not done):
 - Knight / Road Building use window.confirm before playing; replace with an inline confirm.
 - Not browser-verified: Seafarers tiles, spectator/game-over on desktop, +1 VP ribbon and hex highlight screenshots, accepting a trade end to end.
 - Chat/log floating buttons overlap the board's left edge at 360px portrait (board is full width).
+
+## Final pass
+Shots: `docs/board/shots/X-021-final-*.png` (side-by-sides vs Ethan's colonist recording: `-compare-main.png`, `-compare-trade.png`).
+- **Trade**: no steppers, no scroll. One docked panel above the hand strip (colonist keeps it at the bottom too): Give row + Get row of 5 (8 with C&K) tappable card faces, count badge, tap = +1, long-press / right-click / red − dot / tapping a summary chip = −1; cards you don't hold or already chose on the other side are dimmed. Summary strip `give ⇄ get`, per-opponent coloured dots (all lit = everyone), Cancel + Propose. `⚓ Bank & ports` toggles the same rows with `4:1/3:1/2:1` badges and one tap per side (give selects the ratio qty). 260px tall at 360/390/430/1280, 234px landscape; tapping a hand stack pre-selects it. Banners are one-line. Same actions (`proposeTrade`, `bankTrade`, `respondTrade`).
+- **Player tiles**: one ~47px row (VP+name tag, 🃏📜⚔️🛣️ inline); turn state is a thin bar hanging under the active tile; 5-6p = 2 rows of 3. Top chrome above the board on a phone is 110px (was ~185).
+- **Board**: phone-portrait boards ≤1.15 aspect are pinned to the top of their box (spare ocean sits at the bottom, where the trade dock/dice overlay it), tighter viewBox padding. Floating chat/log buttons moved to the lane left of the dice (not over hexes). Landscape/desktop board bottoms clear the hint line; zoom buttons 40px; actions 48px.
+- Dev-card confirm (Knight / Road Building) is inline, not `window.confirm`. Roll hint mentions Knight/Alchemy only when held.
+- **Privacy**: an auto-declined offer is now identical to a manual decline in the client view (`auto` stripped for everyone but the owner) and in the log ("X declines the offer.").
+- Not done / residual: the auto-decline still happens instantly at propose time (a timing tell); landscape 5-6p player column still scrolls; Seafarers tiles with the extra `.px` row are ~60px; transient +1 VP ribbon / producing-hex glow were confirmed in the DOM (`.fx-hexhit`) but no still screenshot was caught; discard modal still uses steppers.
