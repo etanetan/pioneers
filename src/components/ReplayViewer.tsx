@@ -49,7 +49,7 @@ function Player({ code, data }: { code: string; data: { replay: ReplayLog; seats
     code, settings: { ruleset: 'base', scenario: state.scenario, maxPlayers: Math.min(6, Math.max(2, data.seats.length)) as 2, vpTarget: state.vpTarget, bots: 0, botLevel: 'smart', isPublic: false, turnTimer: 0, ck: !!state.ck },
     status: 'playing', hostSeat: 0, mySeat: null,
     seats: data.seats.map((s, k) => ({ name: s.name, color: COLORS[k], online: true, isGuest: true, bot: s.bot as any })),
-    canRejoin: false, game: viewFor(state, null), chat: [], deadline: null, now: 0, botDue: null, botSeat: null,
+    canRejoin: false, game: viewFor(state, null), chat: [], deadline: null, now: 0, botDue: null, botSeat: null, stall: null,
   }), [code, state, data.seats]);
 
   const go = (k: number) => { setPlaying(false); setI(Math.max(0, Math.min(n, k))); };
