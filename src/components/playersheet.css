@@ -1,0 +1,39 @@
+/* X-026: tap-a-player-tile stats sheet. Own block so tile restyles don't collide. */
+.psheet-bd { z-index: 410; align-items: flex-end; padding: 0; }
+.psheet { width: 100%; max-width: 440px; box-sizing: border-box; background: #fffdf6; color: #2a2216; border: 2px solid #d5c39d; border-top: 5px solid var(--pc); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 30px #0007; max-height: 92vh; max-height: 92dvh; overflow: hidden; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.psh-h { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; color: #fff; text-shadow: 0 1px 1px #0006; flex: none; }
+.psh-vp { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fffdf6; background: #2a2216; display: grid; place-items: center; font-weight: 900; font-size: 16px; text-shadow: none; flex: none; }
+.psh-n { flex: 1; min-width: 0; font-weight: 900; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.psh-you { font-weight: 700; opacity: .9; }
+.psh-st { font-size: 11px; font-weight: 800; background: #0004; border-radius: 9px; padding: 2px 8px; flex: none; }
+.psh-st.off { background: #7a2a1a; }
+.psh-x { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: #fff; font-size: 20px; font-weight: 900; cursor: pointer; flex: none; }
+.psh-b { padding: 8px 10px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
+.psh-note { font-size: 12px; font-weight: 800; background: #ffe2b0; border: 1.5px solid #e8720c; border-radius: 9px; padding: 4px 8px; color: #7a3a00; }
+.psh-g { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.psc { display: flex; align-items: center; gap: 7px; background: #efe4c6; box-shadow: inset 0 0 0 1px #d9c9a0; border-radius: 10px; padding: 5px 7px; min-width: 0; }
+.psc.hold { background: #ffe2b0; box-shadow: inset 0 0 0 1.5px #e8720c; }
+.psi { flex: none; display: grid; place-items: center; }
+.pst { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.psl { font-size: 10px; font-weight: 700; color: #6b5a3e; }
+.pst b { font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.pst small { font-size: 10px; font-weight: 700; color: #7a3a00; white-space: normal; }
+.psh-sec { display: flex; flex-direction: column; gap: 3px; }
+.psh-t { font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; color: #8a5a2b; }
+.psh-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.psh-chip { background: #efe4c6; box-shadow: inset 0 0 0 1px #d9c9a0; border-radius: 9px; padding: 2px 7px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.psh-mute { font-size: 12px; color: #8a7a5a; font-weight: 600; }
+.psh-pieces { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 4px; }
+.psh-pc { display: flex; align-items: center; gap: 4px; background: #efe4c6; box-shadow: inset 0 0 0 1px #d9c9a0; border-radius: 9px; padding: 2px 6px; font-size: 13px; }
+.psh-pc b { font-weight: 900; } .psh-pc small { font-size: 9.5px; color: #6b5a3e; font-weight: 700; }
+.psh-vpl { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 14px; font-size: 12.5px; font-weight: 700; color: #4a3c26; }
+.psh-vpl > span { display: flex; justify-content: space-between; border-bottom: 1px dotted #d9c9a0; }
+.psh-vpl b { font-weight: 900; }
+@media (min-width: 821px) { .psheet-bd { align-items: center; } .psheet { border-radius: 16px; } }
+@media (orientation: landscape) and (max-height: 520px) { .psheet-bd { align-items: center; } .psheet { max-width: 560px; border-radius: 14px; max-height: 96dvh; } .psh-g { grid-template-columns: repeat(4, 1fr); } }
+@media (hover: hover) { .psh-x:hover { background: #0003; } }
+/* tile as a button */
+.pp[role=button] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pp[role=button]:focus-visible { outline: 3px solid #e8720c; outline-offset: 1px; }
+.psheet .psh-x { background: transparent; box-shadow: none; border: 0; border-radius: 0; padding: 0; margin: 0; color: #fff; text-shadow: 0 1px 1px #0006; }
+.psheet .psh-x:active { background: #0003; }

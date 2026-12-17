@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { COMMODITIES, COSTS, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
@@ -18,6 +18,7 @@ import Winner from './Winner';
 import GameFx, { useDiceShuffle } from './Fx';
 import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, ShipIcon, Stat } from './Icons';
 import Hud from './Hud';
+import PlayerSheet from './PlayerSheet';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
 type Victim = { hex: number; kind: 'robber' | 'pirate'; via?: number };
@@ -433,6 +434,8 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
   const cur = s.phase === 'setup' ? setupPlayer(s as unknown as GameState) : s.current;
   const wonderOf = (id: number) => s.sf.wonders?.tiles.find(t => t.owner === id);
   const playersRef = useRef<HTMLDivElement>(null);
+  const [sheetId, setSheetId] = useState<number | null>(null); // X-026: tapped tile -> public stats sheet
+  const closeSheet = useCallback(() => setSheetId(null), []);
   // C&K phones: publish the real strip height so the barbarian HUD / board sit below it (V-003)
   useEffect(() => {
     const el = playersRef.current; const gv = el?.closest('.gv') as HTMLElement | null;
@@ -454,7 +457,7 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
         const ckb = s.ck ? ckPlayerBits(s, p.id) : null;
         const roadLen = longestRoadLength(s as unknown as GameState, p.id);
         return (
-          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ ['--pc' as string]: p.color }} data-testid={`player-${p.id}`}>
+          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ ['--pc' as string]: p.color }} data-testid={`player-${p.id}`} role="button" tabIndex={0} aria-label={`${p.name}: show stats`} onClick={() => setSheetId(p.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheetId(p.id); } }}>
             <div className="ptag" style={{ background: p.color }}>
               <span className="vp" title="Victory points">{p.vp}</span>
               <span className="pn" title={p.name}>{p.name.replace(/ \(bot\)$/, '')}{/ \(bot\)$/.test(p.name) && <span aria-label="bot"> 🤖</span>}{s.me === p.id && <span className="you"> (you)</span>}</span>
@@ -489,6 +492,7 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
           </div>
         );
       })}
+      {sheetId !== null && s.players[sheetId] && <PlayerSheet s={s} id={sheetId} online={room.seats[sheetId].online} isCurrent={cur === sheetId && s.phase !== 'over'} onClose={closeSheet} />}
     </div>
   );
 }
