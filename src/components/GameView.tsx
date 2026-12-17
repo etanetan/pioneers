@@ -417,8 +417,11 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
     const el = playersRef.current; const gv = el?.closest('.gv') as HTMLElement | null;
     if (!el || !gv || typeof ResizeObserver === 'undefined') return;
     const set = () => gv.style.setProperty('--players-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
-    set(); const ro = new ResizeObserver(set); ro.observe(el);
-    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); };
+    // --tiles-bottom: tile strip bottom edge inside .gv, so the trade banner can sit directly under the tiles
+    const setB = () => gv.style.setProperty('--tiles-bottom', `${Math.ceil(el.getBoundingClientRect().bottom - gv.getBoundingClientRect().top)}px`);
+    const all = () => { set(); setB(); };
+    all(); const ro = new ResizeObserver(all); ro.observe(el); ro.observe(gv);
+    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); gv.style.removeProperty('--tiles-bottom'); };
   }, []);
   return (
     <div className="players" ref={playersRef}>
@@ -737,23 +740,24 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   const need = kindsOf(s).filter(k => hand[k] < (t.get[k] ?? 0));
   const can = need.length === 0;
   const hasCards = Object.values(hand).some(n => n > 0); // nothing to counter with → no Counter button
+  const pending = !r; // still my decision
+  const line = <div className="tb-line"><span className="dot" style={{ background: from.color }} aria-label={from.name} /><b className="tb-from">{from.name.replace(/ \(bot\)$/, '')}</b><span className="tb-arrow green" aria-label="you get" data-testid="trade-row-get">⬇</span><CardRow h={t.give} small /><span className="tb-arrow red" aria-label="you give" data-testid="trade-row-give">⬆</span><CardRow h={t.get} small /></div>;
+  const counterBtn = hasCards && <button className="tb-ic tb-counter" data-testid="trade-counter" aria-label="Counter offer" title="Counter" onClick={onCounter}>⇄</button>;
   return (
     <div className="tradeban incoming" data-testid="trade-incoming">
-      <div className="tb-head tb-one"><div className="tb-line"><span className="dot" style={{ background: from.color }} /><b>{from.name.replace(/ \(bot\)$/, '')}</b><span className="tb-arrow green" aria-label="you get" data-testid="trade-row-get">⬇</span><CardRow h={t.give} small /><span className="tb-arrow red" aria-label="you give" data-testid="trade-row-give">⬆</span><CardRow h={t.get} small /></div>{chev}</div>
+      <div className="tb-head tb-one">{line}
+        {!r && <div className="tb-actions">
+          <button className="tb-ic tb-yes" data-testid="trade-accept" aria-label="Accept offer" title="Accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>✓</button>
+          <button className="tb-ic tb-no" data-testid="trade-decline" aria-label="Decline offer" title="Decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>✕</button>
+          {counterBtn}
+        </div>}
+        {r && r.kind === 'reject' && r.auto && counterBtn && <div className="tb-actions">{counterBtn}</div>}
+        {chev}</div>
       {!col && <>
-      {r ? (r.kind === 'reject' && r.auto ? (<>
-        <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
-        {hasCards && <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>}
-      </>) : (
-        <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div>
-      )) : (<>
-        {!can && <div className="tb-need" data-testid="trade-incoming-reason">You need {need.map(k => `${(t.get[k] ?? 0) - hand[k]} more ${RES_NAME[k]}`).join(', ')} to accept.</div>}
-        <div className="tb-actions">
-          <button className="sm tb-yes" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>✓ Accept</button>
-          <button className="sm tb-no" data-testid="trade-decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>✕ Decline</button>
-          {hasCards && <button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button>}
-        </div>
-      </>)}
+        {!r && !can && <div className="tb-need" data-testid="trade-incoming-reason">You need {need.map(k => `${(t.get[k] ?? 0) - hand[k]} more ${RES_NAME[k]}`).join(', ')} to accept.</div>}
+        {r && (r.kind === 'reject' && r.auto
+          ? <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
+          : <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div>)}
       </>}
     </div>
   );

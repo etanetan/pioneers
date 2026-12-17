@@ -1001,3 +1001,21 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .gv.gv.gv:has(.handhint) .floatbtns { bottom: calc(var(--strip-h) + 28px + env(safe-area-inset-bottom)); }
 }
 .gv.gv.gv:has(.buildmenu) .promptbox .hintline { visibility: hidden; }
+
+/* QA-COL-4: incoming offer = one thin row directly under the player tiles (colonist-style), 44px icon buttons */
+.tradeban .tb-head.tb-one { display: flex; align-items: center; gap: 6px; }
+.tradeban .tb-head .tb-line { flex: 1 1 0; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.tradeban .tb-head .tb-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 80px; }
+.tradeban .tb-actions { flex: none; display: flex; gap: 4px; flex-wrap: nowrap; }
+.tradeban .tb-ic { width: 44px; height: 44px; min-height: 44px; padding: 0; flex: none; display: grid; place-items: center; font-size: 22px; font-weight: 900; line-height: 1; border-radius: 10px; border: 2px solid; cursor: pointer; }
+.tradeban .tb-ic.tb-yes { background: linear-gradient(#34b865, #1e9b4f); color: #fff; border-color: #146c37; box-shadow: 0 3px 0 #0f5129; }
+.tradeban .tb-ic.tb-yes:disabled { background: #cfc5ab; color: #8d8268; border-color: #b9ad8f; box-shadow: none; cursor: default; }
+.tradeban .tb-ic.tb-no { background: linear-gradient(#e2574a, #c23a2e); color: #fff; border-color: #8f2a21; box-shadow: 0 3px 0 #6b1f18; }
+.tradeban .tb-ic.tb-counter { background: #1c5d9c; color: #fff; border-color: #134577; box-shadow: 0 3px 0 #0e3559; }
+.tradeban .tb-chev { flex: none; width: 36px; height: 44px; min-height: 44px; padding: 0; border: 0; background: none; font-size: 18px; color: #7a6542; cursor: pointer; }
+@media (max-width: 820px) {
+  .gv .tsheet-stack:has(.tradeban) { top: calc(var(--tiles-bottom, 150px) + 4px); width: calc(100vw - 8px); }
+  .tradeban.incoming, .tradeban.mine { box-sizing: border-box; padding: 4px 6px; gap: 2px; border-radius: 12px; font-size: 12px; }
+}
+@media (max-height: 500px) { .gv .tsheet-stack:has(.tradeban) { top: 40px; left: 8px; transform: none; width: calc(100vw - 200px); max-width: 560px; } }
+@media (max-width: 420px) { .tradeban.incoming .tb-from { display: none; } .tradeban .tb-head .tb-line { gap: 3px; } .tradeban .tb-head .tb-line .card.small { width: 24px; height: 32px; } .tradeban .tb-head .tb-line .tb-arrow { font-size: 12px; } .tradeban .tb-chev { width: 30px; } .tradeban .tb-actions { gap: 3px; } }
