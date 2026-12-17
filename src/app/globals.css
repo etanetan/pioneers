@@ -946,3 +946,23 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .topsheet .dc-btns .sm { flex: 1; min-height: 48px; border-radius: 11px; font-weight: 800; font-size: 16px; }
 .topsheet .tb-yes { background: linear-gradient(#34b865, #1e9b4f); color: #fff; border: 2px solid #146c37; } .topsheet .tb-no { background: #ead9b4; color: #3a2c15; border: 2px solid #cdb98c; }
 @media (min-width: 821px), (max-height: 500px) { .topsheet { align-items: center; padding-bottom: 12px; } .topsheet.modal { align-items: center; } .topsheet.modal .panel { border-radius: 18px; width: 460px; max-width: 94vw; } }
+
+/* QA-COL-1: slim phone hand strip - all 5 resource stacks + dev chips fit one row, no scroll */
+@media (max-width: 480px) {
+  :root { --strip-h: 66px; --cw: 40px; --ch: 54px; --stoff: 2px; }
+  .gv.gv .hand { padding: 0 2px env(safe-area-inset-bottom); gap: 0; background: #2a2216; border-top: 2px solid #5a4a2c; box-shadow: 0 -3px 12px #0004; }
+  .hand .handscroll { flex: 0 1 auto; overflow-x: auto; }
+  .hand .cards { gap: 4px; padding: 10px 6px 4px 2px; align-items: flex-end; }
+  .hand .stack { width: calc(var(--cw) + var(--k, 5) * var(--stoff)); }
+  .hand .stack .card, .hand .dev { width: var(--cw); height: var(--ch); }
+  .hand .card-art svg { width: calc(var(--cw) - 14px); height: calc(var(--ch) * .44); } .hand .card-label { font-size: 6.5px; }
+  .hand .badge-n { font-size: 11px; line-height: 16px; min-width: 18px; padding: 0 4px; right: -5px; top: -4px; border-width: 1.5px; }
+  .hand .trade-hint { display: none; }
+  .hand .devs { margin-left: auto; padding: 10px 2px 4px 5px; border-left: 2px solid #5a4a2c; align-items: flex-end; }
+  .hand .dev { width: 34px; height: var(--ch); border-width: 2px; align-items: flex-start; justify-content: flex-start; padding: 3px 0 0 1px; box-sizing: border-box; } .hand .dev .ci { font-size: 15px; line-height: 1; }
+  .hand .dev .badge-n { right: auto; left: 0; top: auto; bottom: 1px; min-width: 14px; font-size: 11px; line-height: 14px; padding: 0 2px; border: 0; border-radius: 7px; background: #fffdf6; color: #2a2216; box-shadow: none; }
+  .hand .devs .dev + .dev { margin-left: -4px; }
+  .hand .devs[data-n="3"] .dev + .dev { margin-left: -12px; }
+  .hand .devs[data-n="4"] .dev + .dev { margin-left: -16px; }
+  .hand .devs:is([data-n="5"], [data-n="6"]) .dev + .dev { margin-left: -20px; }
+}
