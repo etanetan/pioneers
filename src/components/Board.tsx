@@ -160,7 +160,7 @@ export function KnightPiece({ x, y, color, level, active, selected, ghost }: { x
   );
 }
 
-const HARBOR_DIST = 0.72, HARBOR_R = 18;
+const HARBOR_DIST = 0.46, HARBOR_R = 15;
 /** Harbour token anchor (board units): edge midpoint pushed outward, away from the board centre (base) or the land hex. */
 function harborAnchor(b: ClientState['board'], i: number, base: boolean) {
   const h = b.harbors[i]; const e = b.edges[h.edge]; const A = b.vertices[e.a], B = b.vertices[e.b];
@@ -306,10 +306,10 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
             {fog && <g opacity={0.7} fill="#fff"><circle cx={cx - 22} cy={cy - 14} r={14} /><circle cx={cx + 20} cy={cy - 18} r={11} /><circle cx={cx - 8} cy={cy + 20} r={13} /><circle cx={cx + 26} cy={cy + 14} r={10} /></g>}
             {fog && <text x={cx} y={cy + 14} textAnchor="middle" fontSize={40} fontWeight={900} fill="#56626e" stroke="#fff" strokeWidth={1}>?</text>}
             {!sea && !fog && <TerrainArt terrain={h.terrain} x={cx} y={h.number ? cy - 22 : cy} scale={h.number ? 0.84 : 1.08} />}
-            {h.number && (<g filter="url(#drop)">
-              <circle cx={cx} cy={cy + 15} r={19} fill="#fdf8e8" stroke="#b09c70" strokeWidth={1.6} />
-              <text x={cx} y={cy + 15.5} textAnchor="middle" fontSize={20} fontWeight={900} fill={hot ? '#c62828' : '#232323'}>{h.number}</text>
-              <g fill={hot ? '#c62828' : '#333'}>{Array.from({ length: PIPS[h.number!] }).map((_, i) => <circle key={i} cx={cx + (i - (PIPS[h.number!] - 1) / 2) * 4.8} cy={cy + 25.5} r={1.55} />)}</g>
+            {h.number && (<g filter="url(#drop)" data-testid={`num-${h.id}`}>
+              <circle cx={cx} cy={cy + 14} r={22} fill="#fff" stroke="#8d7a4c" strokeWidth={2} />
+              <text x={cx} y={cy + 13} textAnchor="middle" fontSize={23} fontWeight={900} fill={hot ? '#d00000' : '#111'}>{h.number}</text>
+              <g fill={hot ? '#d00000' : '#111'}>{Array.from({ length: PIPS[h.number!] }).map((_, i) => <circle key={i} cx={cx + (i - (PIPS[h.number!] - 1) / 2) * 5.4} cy={cy + 26.5} r={1.9} />)}</g>
             </g>)}
             {h.village && (
               <g data-testid={`village-${h.id}`} filter="url(#drop)">
@@ -353,8 +353,8 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
             <line x1={px(b.vertices[b.edges[h.edge].a].x)} y1={px(b.vertices[b.edges[h.edge].a].y)} x2={hx} y2={hy} stroke="#8a5a2b" strokeWidth={4} strokeLinecap="round" />
             <line x1={px(b.vertices[b.edges[h.edge].b].x)} y1={px(b.vertices[b.edges[h.edge].b].y)} x2={hx} y2={hy} stroke="#8a5a2b" strokeWidth={4} strokeLinecap="round" />
             <circle cx={hx} cy={hy} r={HARBOR_R} fill={h.type === 'any' ? '#f6edd2' : TERRAIN_COLOR[h.type]} stroke="#fff" strokeWidth={2.5} />
-            {h.type !== 'any' && <TerrainArt terrain={h.type} x={hx} y={hy - 5} scale={0.46} />}
-            <text x={hx} y={hy + (h.type === 'any' ? 5 : 11.5)} textAnchor="middle" fontSize={h.type === 'any' ? 14 : 9} fontWeight={900} fill={h.type === 'any' ? '#3a2f18' : '#fff'} stroke={h.type === 'any' ? 'none' : '#0007'} strokeWidth={0.4}>{h.type === 'any' ? '3:1' : '2:1'}</text>
+            {h.type !== 'any' && <TerrainArt terrain={h.type} x={hx} y={hy - 4.5} scale={0.4} />}
+            <text x={hx} y={hy + (h.type === 'any' ? 5 : 10.5)} textAnchor="middle" fontSize={h.type === 'any' ? 13.5 : 9.5} fontWeight={900} fill={h.type === 'any' ? '#3a2f18' : '#fff'} stroke={h.type === 'any' ? 'none' : '#000a'} strokeWidth={0.5}>{h.type === 'any' ? '3:1' : '2:1'}</text>
           </g>
         );
       })}
