@@ -14,6 +14,7 @@ import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
+import Disclaimer from './Disclaimer';
 import GameFx, { SoundToggle, useDiceShuffle } from './Fx';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
@@ -260,6 +261,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
   return (
     <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined}>
+      <Disclaimer variant="game" />
       <div className="boardwrap">
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
           onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight}

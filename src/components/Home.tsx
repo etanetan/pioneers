@@ -6,6 +6,7 @@ import AuthForm from './Auth';
 import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
 import { ckVpTarget, hasScenario56 } from '@/engine';
 import type { ScenarioId } from '@/engine';
+import Disclaimer from './Disclaimer';
 
 export default function Home() {
   const { me, loaded, refresh } = useMe();
@@ -81,6 +82,7 @@ export default function Home() {
           </div>
         </div>
       )}
+      <Disclaimer variant="footer" />
     </div>
   );
 }
