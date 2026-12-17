@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COSTS, RESOURCES } from '@/engine';
 import type { Hand } from '@/engine';
 import type { ClientState } from '@/engine/view';
@@ -15,10 +15,21 @@ type Sheet = null | 'settings' | 'info' | 'build' | 'dev';
 
 /** One compact top row: gear + info (left), bank counts + dev deck (centre), build-cost / dev-card dropdowns (right).
  *  Sheets are absolutely positioned over the board (never push layout) and close on outside tap. */
-export default function Hud({ s, code, mine, onRules, scenarioName }: {
-  s: ClientState; code: string; mine: ClientState['players'][number] | null; onRules?: () => void; scenarioName?: string;
+export default function Hud({ s, code, mine, onRules, scenarioName, dismissKey }: {
+  dismissKey?: string; s: ClientState; code: string; mine: ClientState['players'][number] | null; onRules?: () => void; scenarioName?: string;
 }) {
   const [open, setOpen] = useState<Sheet>(null);
+  // close popovers whenever any other sheet/modal/panel opens or the phase changes
+  useEffect(() => { setOpen(null); }, [dismissKey]);
+  // close on any pointerdown outside the HUD buttons/popover (other layers sit above the scrim), and on Escape
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { const el = e.target as Element | null; if (!el?.closest('.hud-sheet, .hbtn')) setOpen(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null); };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key); };
+  }, [open]);
   const tog = (k: Exclude<Sheet, null>) => setOpen(open === k ? null : k);
   const ck = !!s.ck;
   const showShip = s.scenario !== 'base';

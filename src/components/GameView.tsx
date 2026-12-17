@@ -296,10 +296,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <Hud s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
+      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
-        {s.phase !== 'over' && (botThink
+        {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
           ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
           : <div className="hintline" data-testid="next-hint">{hint}</div>)}
       <div className="topbar" data-testid="topbar">
@@ -359,17 +359,18 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {ck && me !== null && s.phase === 'respond' && <RespondModal s={s} me={me} act={act} onSkipPlace={() => act({ type: 'ckRespond', vertex: -1 })} />}
       {iOweGold && hand && <GoldModal owe={goldDue(g, me!)} bank={s.bank} act={act} me={me!} />}
       {victim && (
-        <div className="modal" data-testid="victim-modal"><div className="panel">
-          <div className="mh"><h3>{victim.kind === 'pirate' ? '🏴‍☠️ Steal from…' : 'Steal from…'}</h3><button className="link" onClick={() => setVictim(null)}>✕</button></div>
-          <div className="row">{victimList.flatMap(v => {
+        <div className="victimbar" data-testid="victim-modal" role="group" aria-label="Steal from">
+          <span className="vb-t">{victim.kind === 'pirate' ? '🏴‍☠️ Steal from' : 'Steal from'}</span>
+          {victimList.flatMap(v => {
             const pl = s.players[v]; const cloth = s.sf.cloth?.held[v] ?? 0;
             const go = (c: boolean) => { act(victim.via !== undefined ? { type: victim.kind === 'pirate' ? 'chasePirate' : 'chaseRobber', from: victim.via, hex: victim.hex, victim: v } : victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
             const out = [];
-            if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="cta" data-testid={`victim-${v}`} style={{ background: pl.color }} onClick={() => go(false)}>{pl.name} ({pl.handCount} cards)</button>);
-            if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="cta" data-testid={`victim-${v}-cloth`} style={{ background: pl.color }} onClick={() => go(true)}>{pl.name} 🧵 cloth ({cloth})</button>);
+            if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="vchip" data-testid={`victim-${v}`} onClick={() => go(false)}><i style={{ background: pl.color }} /><span className="vn">{pl.name}</span><small>{pl.handCount}</small></button>);
+            if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="vchip" data-testid={`victim-${v}-cloth`} onClick={() => go(true)}><i style={{ background: pl.color }} /><span className="vn">{pl.name} 🧵</span><small>{cloth}</small></button>);
             return out;
-          })}</div>
-        </div></div>
+          })}
+          <button className="vchip vx" aria-label="Cancel" onClick={() => setVictim(null)}>✕</button>
+        </div>
       )}
       {myTurn && s.phase === 'robber' && robberFree && (
         <div className="modal" data-testid="steal-modal"><div className="panel">
@@ -417,8 +418,11 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
     const el = playersRef.current; const gv = el?.closest('.gv') as HTMLElement | null;
     if (!el || !gv || typeof ResizeObserver === 'undefined') return;
     const set = () => gv.style.setProperty('--players-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
-    set(); const ro = new ResizeObserver(set); ro.observe(el);
-    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); };
+    // --tiles-bottom: tile strip bottom edge inside .gv, so the trade banner can sit directly under the tiles
+    const setB = () => gv.style.setProperty('--tiles-bottom', `${Math.ceil(el.getBoundingClientRect().bottom - gv.getBoundingClientRect().top)}px`);
+    const all = () => { set(); setB(); };
+    all(); const ro = new ResizeObserver(all); ro.observe(el); ro.observe(gv);
+    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); gv.style.removeProperty('--tiles-bottom'); };
   }, []);
   return (
     <div className="players" ref={playersRef}>
@@ -648,7 +652,10 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   useEffect(() => { setMenu(false); }, [s.turn, s.phase]);
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const Cost = ({ c }: { c: Partial<Hand> }) => (
-    <span className="cost">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
+    <span className="cost">{RESOURCES.filter(r => c[r]).map(r => {
+      const short = (hand[r] ?? 0) < c[r]!;
+      return <span key={r} className={'rchip' + (short ? ' short' : '')} title={`${c[r]} ${RES_NAME[r]}${short ? ' (you are short)' : ''}`} style={{ background: `linear-gradient(165deg, ${TERRAIN_COLOR[r]}, ${TERRAIN_DARK[r]})` }}><svg viewBox="-30 -28 60 52" aria-hidden="true"><TerrainArt terrain={r} x={0} y={0} /></svg>{c[r]! > 1 && <b>×{c[r]}</b>}</span>;
+    })}</span>
   );
   const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
   const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
@@ -737,23 +744,24 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   const need = kindsOf(s).filter(k => hand[k] < (t.get[k] ?? 0));
   const can = need.length === 0;
   const hasCards = Object.values(hand).some(n => n > 0); // nothing to counter with → no Counter button
+  const pending = !r; // still my decision
+  const line = <div className="tb-line"><span className="dot" style={{ background: from.color }} aria-label={from.name} /><b className="tb-from">{from.name.replace(/ \(bot\)$/, '')}</b><span className="tb-arrow green" aria-label="you get" data-testid="trade-row-get">⬇</span><CardRow h={t.give} small /><span className="tb-arrow red" aria-label="you give" data-testid="trade-row-give">⬆</span><CardRow h={t.get} small /></div>;
+  const counterBtn = hasCards && <button className="tb-ic tb-counter" data-testid="trade-counter" aria-label="Counter offer" title="Counter" onClick={onCounter}>⇄</button>;
   return (
     <div className="tradeban incoming" data-testid="trade-incoming">
-      <div className="tb-head tb-one"><div className="tb-line"><span className="dot" style={{ background: from.color }} /><b>{from.name.replace(/ \(bot\)$/, '')}</b><span className="tb-arrow green" aria-label="you get" data-testid="trade-row-get">⬇</span><CardRow h={t.give} small /><span className="tb-arrow red" aria-label="you give" data-testid="trade-row-give">⬆</span><CardRow h={t.get} small /></div>{chev}</div>
+      <div className="tb-head tb-one">{line}
+        {!r && <div className="tb-actions">
+          <button className="tb-ic tb-yes" data-testid="trade-accept" aria-label="Accept offer" title="Accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>✓</button>
+          <button className="tb-ic tb-no" data-testid="trade-decline" aria-label="Decline offer" title="Decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>✕</button>
+          {counterBtn}
+        </div>}
+        {r && r.kind === 'reject' && r.auto && counterBtn && <div className="tb-actions">{counterBtn}</div>}
+        {chev}</div>
       {!col && <>
-      {r ? (r.kind === 'reject' && r.auto ? (<>
-        <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
-        {hasCards && <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>}
-      </>) : (
-        <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div>
-      )) : (<>
-        {!can && <div className="tb-need" data-testid="trade-incoming-reason">You need {need.map(k => `${(t.get[k] ?? 0) - hand[k]} more ${RES_NAME[k]}`).join(', ')} to accept.</div>}
-        <div className="tb-actions">
-          <button className="sm tb-yes" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>✓ Accept</button>
-          <button className="sm tb-no" data-testid="trade-decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>✕ Decline</button>
-          {hasCards && <button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button>}
-        </div>
-      </>)}
+        {!r && !can && <div className="tb-need" data-testid="trade-incoming-reason">You need {need.map(k => `${(t.get[k] ?? 0) - hand[k]} more ${RES_NAME[k]}`).join(', ')} to accept.</div>}
+        {r && (r.kind === 'reject' && r.auto
+          ? <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
+          : <div className="tb-wait">You {r.kind === 'accept' ? 'accepted' : r.kind === 'reject' ? 'declined' : 'countered'} — waiting for {from.name}.</div>)}
       </>}
     </div>
   );
@@ -916,14 +924,19 @@ function DiscardModal({ owe, hand, act, me }: { owe: number; hand: Hand; act: (a
   const [sel, setSel] = useState<Partial<Hand>>({});
   const n = sum(sel);
   return (
-    <div className="modal" data-testid="discard-modal"><div className="panel wide">
+    <div className="modal" data-testid="discard-modal"><div className="panel wide dsc-panel">
       <h3>Rolled a 7 — discard {owe} cards <span className="hint">({n}/{owe})</span></h3>
-      <div className="srow">{RESOURCES.map(r => (
-        <div key={r} className="sc"><Card r={r} n={hand[r] - (sel[r] ?? 0)} dim={hand[r] === 0} />
-          <div className="pm"><button onClick={() => setSel({ ...sel, [r]: Math.max(0, (sel[r] ?? 0) - 1) })}>−</button>
-            <b>{sel[r] ?? 0}</b>
-            <button data-testid={`discard-${r}-plus`} disabled={(sel[r] ?? 0) >= hand[r] || n >= owe} onClick={() => setSel({ ...sel, [r]: (sel[r] ?? 0) + 1 })}>+</button></div></div>))}</div>
-      <button className="cta" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>Discard</button>
+      <div className="dsc-row">{RESOURCES.map(r => {
+        const s = sel[r] ?? 0;
+        return (
+          <div key={r} className={'dsc-t' + (s ? ' picked' : '')}>
+            <button type="button" className="dsc-card" data-testid={`discard-${r}-plus`} disabled={hand[r] === 0 || s >= hand[r] || n >= owe} aria-label={`Discard one ${RES_NAME[r]}`} onClick={() => setSel({ ...sel, [r]: s + 1 })}>
+              <Card r={r} n={hand[r] - s} dim={hand[r] === 0} />
+            </button>
+            {s > 0 && <button type="button" className="dsc-badge" data-testid={`discard-${r}-minus`} aria-label={`Keep one ${RES_NAME[r]}`} onClick={() => setSel({ ...sel, [r]: s - 1 })}>−{s}</button>}
+          </div>);
+      })}</div>
+      <button className="cta dsc-go" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>{n === owe ? 'Discard' : `Pick ${owe - n} more`}</button>
     </div></div>
   );
 }

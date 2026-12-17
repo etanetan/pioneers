@@ -330,13 +330,19 @@ export function CkDiscardModal({ owe, s, me, act }: { owe: number; s: ClientStat
   const kinds: CardKind[] = [...RESOURCES, ...COMMODITIES];
   const have = (k: CardKind) => (k in mine.hand! ? mine.hand![k as Resource] : mine.comm![k as Commodity]);
   return (
-    <div className="modal" data-testid="discard-modal"><div className="panel wide">
+    <div className="modal" data-testid="discard-modal"><div className="panel wide dsc-panel">
       <h3>Rolled a 7 — discard {owe} cards <span className="hint">({n}/{owe})</span></h3>
-      <div className="srow">{kinds.map(k => (
-        <div key={k} className="sc"><KindCard k={k} n={have(k) - (sel[k] ?? 0)} dim={have(k) === 0} />
-          <div className="pm"><button onClick={() => setSel({ ...sel, [k]: Math.max(0, (sel[k] ?? 0) - 1) })}>−</button><b>{sel[k] ?? 0}</b>
-            <button data-testid={`discard-${k}-plus`} disabled={(sel[k] ?? 0) >= have(k) || n >= owe} onClick={() => setSel({ ...sel, [k]: (sel[k] ?? 0) + 1 })}>+</button></div></div>))}</div>
-      <button className="cta" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>Discard</button>
+      <div className="dsc-row">{kinds.map(k => {
+        const s = sel[k] ?? 0;
+        return (
+          <div key={k} className={'dsc-t' + (s ? ' picked' : '')}>
+            <button type="button" className="dsc-card" data-testid={`discard-${k}-plus`} disabled={have(k) === 0 || s >= have(k) || n >= owe} aria-label={`Discard one ${kindName(k)}`} onClick={() => setSel({ ...sel, [k]: s + 1 })}>
+              <KindCard k={k} n={have(k) - s} dim={have(k) === 0} />
+            </button>
+            {s > 0 && <button type="button" className="dsc-badge" data-testid={`discard-${k}-minus`} aria-label={`Keep one ${kindName(k)}`} onClick={() => setSel({ ...sel, [k]: s - 1 })}>−{s}</button>}
+          </div>);
+      })}</div>
+      <button className="cta dsc-go" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>{n === owe ? 'Discard' : `Pick ${owe - n} more`}</button>
     </div></div>
   );
 }

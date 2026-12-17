@@ -337,7 +337,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
             </g>}
             {sf.pirate === h.id && <PiratePiece x={cx} y={cy - 6} />}
             {fleetHex === h.id && <PiratePiece x={cx} y={cy - 6} fleet />}
-            {can && <polygon points={hexPts(h)} fill="#fff" fillOpacity={0.3} stroke="#fff" strokeOpacity={0.8} strokeWidth={2} className="pulse" />}
+            {can && <g className="hexhot" transform={`translate(${cx},${cy}) scale(0.88) translate(${-cx},${-cy})`}><polygon points={hexPts(h)} fill="#fff" fillOpacity={0.2} stroke="#ffd75e" strokeOpacity={0.7} strokeWidth={10} strokeLinejoin="round" vectorEffect="non-scaling-stroke" /><polygon points={hexPts(h)} fill="none" stroke="#fff" strokeWidth={3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></g>}
           </g>
         );
       })}

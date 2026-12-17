@@ -124,7 +124,7 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   if (s.phase === 'roadBuilding') return o.myTurn ? 'Tap glowing spots for your free pieces' : 'Waiting';
   if (s.pp && s.pp.part === 2 && s.phase === 'main' && o.myTurn && !o.mode) return 'Player 2: build, trade with the bank, or end — no roll, no player trades';
   if (s.phase === 'sbp') return o.myTurn ? 'Special Building: build or buy a dev card — no trades' : 'Special Building Phase — only the builder acts';
-  if (s.phase === 'roll') return o.myTurn ? (s.ck ? (o.canAlchemy ? 'Roll the dice (Alchemy can be played first)' : 'Roll the dice') : sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : (o.canKnight ? 'Roll the dice (you may also play a Knight first)' : 'Roll the dice')) : 'Waiting for the roll';
+  if (s.phase === 'roll') return o.myTurn ? (s.ck ? (o.canAlchemy ? 'Roll the dice (Alchemy can be played first)' : 'Roll the dice') : sc === 'pirates' ? 'Roll — the pirate fleet moves with the smaller die' : (o.canKnight ? 'Roll (or play a Knight)' : 'Roll the dice')) : 'Waiting for the roll';
   if (!o.myTurn) return 'Watch the log — trade offers appear here';
   if (o.mode === 'moveShip') return o.selShip === null ? 'Tap one of your glowing ships' : 'Tap a destination for the ship';
   if (o.mode === 'ship') return 'Tap a ghost ship (two close? a chooser opens)';

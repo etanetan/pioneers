@@ -61,6 +61,7 @@ export default function Winner({ s, room, send }: { s: ClientState; room: RoomVi
   if (peek) return (
     <div className="wn-pill" data-testid="winner-pill" role="status">
       <span className="wn-pill-t">🏆 {winner.name} wins · {winner.vp} VP</span>
+      <a className="wn-pill-lobby" data-testid="pill-back-to-lobby" href="/">Lobby</a>
       <button className="cta" data-testid="show-results" onClick={() => setPeek(false)}>Results</button>
     </div>
   );
