@@ -7,3 +7,8 @@
 - Guild/Espionage responder modals (other side of those cards), live-finished C&K/Seafarers stats screens, hear-test the sounds.
 - C&K+Seafarers: only New Shores + Through the Desert (rulebook only supports those); open question on +2 VP for token/wonder scenarios.
 - colonist in-game screenshots from Ethan would help any further UI matching.
+
+## Before public launch / payments (decided Dec 2026: friends-only for now, exact Catan expansion names kept)
+- IP: 1-hr lawyer consult; decide on expansion names ("Seafarers", "Cities & Knights" are Catan trademarks; colonist uses them unlicensed), art originality check, "not affiliated with Catan" footer, no "Catan" in SEO/marketing.
+- Security review of the whole site.
+- Payments (Stripe one-time $5 unlock) + real accounts/entitlements.
