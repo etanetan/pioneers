@@ -298,6 +298,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
           ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
           : <div className="hintline" data-testid="next-hint">{hint}</div>)}
       </div>
+      {room.stall && s.phase !== 'over' && s.players[room.stall.seat] && <StallBanner room={room} send={send} />}
       {error && <div className="toast" data-testid="toast">{error}</div>}
       {!error && buildNote && <div className="toast hint" data-testid="build-note" role="status">{buildNote}</div>}
 
@@ -446,6 +447,19 @@ const logIcon = (l: string) => /^Production:/.test(l) ? '📦'
   : /gold/i.test(l) ? '🪙' : /discovers|fog/i.test(l) ? '🌫️' : /moves a ship|ship|warship/i.test(l) ? '⛵'
   : /token|port/i.test(l) ? '🎖️' : /cloth|village/i.test(l) ? '🧵' : /wonder/i.test(l) ? '🏛️' : /new island/i.test(l) ? '🏝️'
   : /steals/.test(l) ? '🥷' : /trade|offer|counter|accepts|declines/.test(l) ? '🤝' : /builds|settlement|city/.test(l) ? '🏠' : /discard/.test(l) ? '🗑️' : /wins/.test(l) ? '🏆' : /Longest|Largest/.test(l) ? '🎖️' : /plays|buys/.test(l) ? '📜' : '•';
+
+/** F-006: the game is waiting on a human who has not polled for a while; seated players may let the server auto-play for them once offline long enough. */
+function StallBanner({ room, send }: { room: RoomView; send: (m: object) => void }) {
+  const st = room.stall!; const name = room.seats[st.seat]?.name ?? 'player';
+  return (
+    <div className="stallban" data-testid="stall-banner">
+      <span>⏸ Waiting for {name} — offline</span>
+      {room.mySeat !== null && room.mySeat !== st.seat && (st.skippable
+        ? <button className="stallskip" data-testid="stall-skip" onClick={() => send({ t: 'skip' })}>Skip {name}&apos;s turn</button>
+        : <span className="stallsoon">Skip available shortly</span>)}
+    </div>
+  );
+}
 
 function Feed({ s, room, send, open, setOpen }: { s: ClientState; room: RoomView; send: (m: object) => void; open: boolean; setOpen: (o: boolean) => void }) {
   const [text, setText] = useState('');

@@ -31,7 +31,11 @@ export interface RoomView {
   canRejoin: boolean; // viewer is an unseated guest who may take back an offline guest seat with their name (see Hub.rejoin)
   game: ClientState | null; chat: ChatMsg[]; deadline: number | null; now: number;
   botDue: number | null; botSeat: number | null; // bot pacing: due time of the next bot action + which bot is up
+  /** F-006: a human the game is waiting on who has not polled for STALL_WARN_MS; `skippable` once offline for STALL_SKIP_MS (any seated human may then auto-play their move). */
+  stall: { seat: number; offlineMs: number; skippable: boolean } | null;
 }
+/** F-006 offline-actor thresholds (ms since the seat last polled). */
+export const STALL_WARN_MS = 60000, STALL_SKIP_MS = 120000;
 
 /** Human-paced bot timing (ms). think = pause before a bot starts its turn / reacts; roll = dice visible before the next action; step = gap between build/dev actions and before endTurn. */
 export interface BotPace { thinkMin: number; thinkMax: number; roll: number; stepMin: number; stepMax: number; }
@@ -79,6 +83,7 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
 
 export class Hub {
   rooms = new Map<string, Room>();
+  seenAt = new Map<string, Map<number, number>>(); // code -> userId -> last poll time (ms); set per request by roomOp (F-006)
   online = new Map<string, Map<number, number>>(); // code -> userId -> connection count
   onChange: (code: string) => void = () => {};
   constructor(public store: AuthStore, public now: () => number = Date.now, public pace: BotPace = BOT_PACE, public botRnd: () => number = Math.random) {
@@ -217,6 +222,51 @@ export class Hub {
     if (!r.recorded) { r.recorded = true; r.seats.forEach((s, i) => this.store.recordResult(s.userId, r.state!.winner === i)); }
   }
 
+  /** Humans the game is waiting on right now: pending actors, plus human targets (no answer yet) of a bot's open offer. */
+  private humanBlockers(r: Room): number[] {
+    const st = r.state; if (!st || r.status !== 'playing') return [];
+    const out = pendingActors(st).slice();
+    if (st.trade && st.phase === 'main' && r.seats[st.trade.from]?.bot) for (const p of st.trade.to) if (!st.trade.responses[p]) out.push(p);
+    return out.filter(p => r.seats[p] && !r.seats[p].bot && r.seats[p].userId > 0);
+  }
+
+  /** F-006: the first blocking human who has been offline long enough to show a banner (needs per-request presence from roomOp). */
+  stall(r: Room): RoomView['stall'] {
+    const seen = this.seenAt.get(r.code); if (!seen) return null;
+    for (const p of this.humanBlockers(r)) {
+      const off = this.now() - (seen.get(r.seats[p].userId) ?? 0);
+      if (off >= STALL_WARN_MS) return { seat: p, offlineMs: off, skippable: off >= STALL_SKIP_MS };
+    }
+    return null;
+  }
+
+  private autoFor(st: GameState, seat: number): Action | null {
+    if (st.phase === 'discard') return st.discards[seat] ? autoMove({ ...st, discards: { [seat]: st.discards[seat] } }) : null;
+    if (st.phase === 'gold') return autoMove({ ...st, sf: { ...st.sf, gold: { [seat]: st.sf.gold[seat] } } });
+    if (st.trade && st.phase === 'main' && st.current !== seat) return { type: 'respondTrade', player: seat, response: 'reject' };
+    return autoMove(st);
+  }
+
+  /** F-006: any seated human may auto-play the offline blocking seat's moves (its whole turn / debt) once it has been offline for STALL_SKIP_MS. */
+  skip(r: Room, u: User): string | null {
+    if (r.status !== 'playing' || !r.state) return 'Game is not running';
+    if (this.seatOf(r, u) === null) return 'You are not in this game';
+    const first = this.stall(r);
+    if (!first || !first.skippable) return first ? 'Not offline long enough yet' : 'Nobody is offline';
+    let n = 0;
+    for (let i = 0; i < 40; i++) {
+      const b = this.stall(r);
+      if (!b || !b.skippable || b.seat !== first.seat) break;
+      const a = this.autoFor(r.state, b.seat);
+      if (!a || this.applyAction(r, a, true)) break;
+      n++;
+      if (r.status !== 'playing') break;
+    }
+    if (!n) return 'Could not skip right now';
+    r.state!.log.push(`${r.seats[first.seat].name} was offline — a move was played for them.`);
+    this.save(r); return null;
+  }
+
   private touchTimer(r: Room) {
     const s = r.state; if (!s || r.status !== 'playing' || !r.settings.turnTimer) { r.deadline = null; return; }
     const key = `${s.phase}|${s.current}|${s.setup.index}|${s.setup.step}|${s.turn}|${Object.keys(s.discards).join(',')}|${s.sf.portTurn}|${s.ck ? s.ck.queue.map(q => q.kind + q.player).join(',') : ''}`;
@@ -351,6 +401,7 @@ export class Hub {
       canRejoin: this.reclaimSeat(r, u) !== null,
       game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
       botDue: r.status === 'playing' ? r.botDue ?? null : null, botSeat: this.botSeat(r),
+      stall: this.stall(r),
     };
   }
 
