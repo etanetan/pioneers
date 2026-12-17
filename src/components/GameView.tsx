@@ -66,12 +66,11 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const myTurn = me !== null && actor === me;
   const sp = actor;
 
-  const compact = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px), (max-height: 500px)').matches;
-  const [feedOpen, setFeedOpen] = useState(!compact);
-  // unread badge = new CHAT messages from other players only (never game-log lines)
-  const seen = useRef(chatFromOthers(room.chat, me));
-  useEffect(() => { if (feedOpen) seen.current = chatFromOthers(room.chat, me); }, [feedOpen, room.chat, me]);
-  const unread = unreadChat(room.chat, me, seen.current);
+  const [sheet, setSheet] = useState<null | 'chat' | 'log'>(null);
+  // unread dot = new CHAT messages from other players only (never game-log lines); clears while the chat sheet is open
+  const [seen, setSeen] = useState(() => chatFromOthers(room.chat, me));
+  useEffect(() => { if (sheet === 'chat') setSeen(chatFromOthers(room.chat, me)); }, [sheet, room.chat, me]);
+  const unread = unreadChat(room.chat, me, seen);
 
   // reset local mode whenever phase/turn changes
   useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); setCkPick(null); setFlow(null); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
@@ -296,7 +295,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <Hud s={s} code={room.code} mine={mine} unread={unread} onChat={() => setFeedOpen(true)} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
+      <Hud s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
         {s.phase !== 'over' && (botThink
@@ -340,9 +339,11 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
       <Players s={s} room={room} chipLabel={chipLabel} />
       {ck && <CkHud s={s} onOpen={() => me !== null && setCkTab('knights')} />}
-      <Feed s={s} room={room} send={send} open={feedOpen} setOpen={setFeedOpen} />
-      <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
-
+      <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} />
+      <div className="tsheet-stack" data-testid="trade-stack">
+        <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
+        {panel && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
+      </div>
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
       {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
@@ -350,7 +351,6 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
       {s.dice && !(mine && hand) && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={ck ? ck.eventDie : undefined} />}
 
-      {panel && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
       {iOweDiscard && hand && (ck ? <CkDiscardModal owe={s.discards[me!]} s={s} me={me!} act={act} /> : <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />)}
       {ck && ckTab && mine && me !== null && <CkSheet s={s} me={me} myTurn={myTurn} act={act} tab={ckTab} setTab={setCkTab} onPick={p => { setCkPick(p); setCkTab(null); }} onPlay={playCard} sel={selKnight} onClose={() => { setCkTab(null); setSelKnight(null); }} />}
       {ck && flow && me !== null && <CardFlow card={flow} s={s} me={me} act={act} onClose={() => setFlow(null)} />}
@@ -495,27 +495,34 @@ function StallBanner({ room, send }: { room: RoomView; send: (m: object) => void
   );
 }
 
-function Feed({ s, room, send, open, setOpen }: { s: ClientState; room: RoomView; send: (m: object) => void; open: boolean; setOpen: (o: boolean) => void }) {
+function Feed({ s, room, send, sheet, setSheet, unread }: { s: ClientState; room: RoomView; send: (m: object) => void; sheet: null | 'chat' | 'log'; setSheet: (o: null | 'chat' | 'log') => void; unread: number }) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLDivElement>(null);
-  const items = useMemo(() => {
-    const out: { k: string; node: React.ReactNode }[] = [];
-    s.log.forEach((l, i) => {
-      room.chat.filter(c => c.logIndex === i).forEach((c, j) => out.push({ k: `c${i}-${j}`, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> }));
-      out.push({ k: `l${i}`, node: <div className="msg"><span className="ic">{logIcon(l)}</span> {colorize(l, s)}</div> });
-    });
-    room.chat.filter(c => c.logIndex >= s.log.length).forEach((c, j) => out.push({ k: `cz${j}`, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> }));
-    return out;
-  }, [s, room.chat, room.seats]);
-  useEffect(() => { ref.current?.scrollTo(0, ref.current.scrollHeight); }, [items.length, open]);
+  const chatNode = (c: RoomView['chat'][number], k: string) => ({ k, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> });
+  const items = useMemo(() => sheet === 'chat' ? room.chat.map((c, i) => chatNode(c, `c${i}`)) : s.log.map((l, i) => ({ k: `l${i}`, node: <div className="msg"><span className="ic">{logIcon(l)}</span> {colorize(l, s)}</div> })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [s, room.chat, room.seats, sheet]);
+  useEffect(() => { ref.current?.scrollTo(0, ref.current.scrollHeight); }, [items.length, sheet]);
+  const toggle = (k: 'chat' | 'log') => setSheet(sheet === k ? null : k);
   return (
-    <div className={'feed' + (open ? '' : ' closed')}>
-      <div className="feedhead" onClick={() => setOpen(!open)}>Log &amp; chat <span>{open ? '▾' : '▴'}</span></div>
-      {open && <>
-        <div className="feedbody" ref={ref} data-testid="feed">{items.map(i => <div key={i.k}>{i.node}</div>)}</div>
-        {room.mySeat !== null && <input className="chatin" data-testid="chat-input" placeholder="Say something…" value={text} maxLength={300} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim()) { send({ t: 'chat', text }); setText(''); } }} />}
-      </>}
-    </div>
+    <>
+      <div className="floatbtns" data-testid="float-btns">
+        <button className={'fbtn' + (sheet === 'log' ? ' on' : '')} data-testid="open-log" aria-label="Game log" title="Game log" aria-pressed={sheet === 'log'} onClick={() => toggle('log')}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M8 3h10a2 2 0 0 1 2 2v12" /><rect x="4" y="7" width="13" height="14" rx="2" /><path d="M7.5 12h6M7.5 16h6" strokeLinecap="round" /></svg>
+        </button>
+        <button className={'fbtn' + (sheet === 'chat' ? ' on' : '')} data-testid="open-chat" aria-label={unread > 0 ? 'Chat (unread messages)' : 'Chat'} title="Chat" aria-pressed={sheet === 'chat'} onClick={() => toggle('chat')}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" /></svg>
+          {unread > 0 && sheet !== 'chat' && <i className="udot" data-testid="unread" aria-hidden="true" />}
+        </button>
+      </div>
+      {sheet && (
+        <div className="feed fsheet" data-testid={sheet === 'chat' ? 'chat-sheet' : 'log-sheet'} role="dialog" aria-label={sheet === 'chat' ? 'Chat' : 'Game log'}>
+          <div className="feedhead" onClick={() => setSheet(null)}>{sheet === 'chat' ? 'Chat' : 'Game log'} <span aria-hidden="true">✕</span></div>
+          <div className="feedbody" ref={ref} data-testid="feed">{items.length === 0 ? <div className="msg">{sheet === 'chat' ? 'No messages yet.' : 'Nothing has happened yet.'}</div> : items.map(i => <div key={i.k}>{i.node}</div>)}</div>
+          {sheet === 'chat' && room.mySeat !== null && <input className="chatin" data-testid="chat-input" placeholder="Say something…" value={text} maxLength={300} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim()) { send({ t: 'chat', text }); setText(''); } }} />}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -670,27 +677,32 @@ function Dice({ d, ev }: { d: [number, number]; ev?: string | null }) {
 }
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {
+  const [col, setCol] = useState(false);
   const t = s.trade; if (!t || me === null) return null;
   const from = s.players[t.from];
+  const chev = <button className="tb-chev" data-testid="trade-collapse" aria-label={col ? 'Expand offer' : 'Collapse offer'} aria-expanded={!col} onClick={() => setCol(!col)}>{col ? '▾' : '▴'}</button>;
   if (me === t.from) {
     return (
-      <div className="tradeban" data-testid="trade-mine">
-        <div className="tb-title">Your offer</div>
-        <div className="tb-terms">You give <CardRow h={t.give} small /> <span className="tb-arrow">⇄</span> You get <CardRow h={t.get} small /></div>
-        <div className="tb-resps">
-          {t.to.map(p => {
-            const r = t.responses[p];
-            return (
-              <div key={p} className="resp"><b><span className="dot" style={{ background: s.players[p].color }} />{s.players[p].name}</b>
-                {!r && <span className="hint">thinking…</span>}
-                {r?.kind === 'reject' && <span className="no">{r.auto ? "declined — can't afford" : 'declined'}</span>}
-                {r?.kind === 'accept' && <><span className="yes">accepted</span><button className="cta sm" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
-                {r?.kind === 'counter' && <><span className="yes">counters — you give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept counter</button></>}
-              </div>
-            );
-          })}
-        </div>
-        <button className="link tb-cancel" data-testid="cancel-trade" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button>
+      <div className="tradeban mine" data-testid="trade-mine">
+        <div className="tb-head"><div className="tb-title">Your offer</div>{chev}</div>
+        {!col && <>
+          <div className="tb-row"><span className="tb-who">You give</span><span className="tb-arrow red">➜</span><CardRow h={t.give} small /></div>
+          <div className="tb-row"><span className="tb-who">You get</span><span className="tb-arrow green">➜</span><CardRow h={t.get} small /></div>
+          <div className="tb-resps">
+            {t.to.map(p => {
+              const r = t.responses[p];
+              return (
+                <div key={p} className="resp" style={{ borderLeftColor: s.players[p].color }}><b><span className="dot" style={{ background: s.players[p].color }} />{s.players[p].name}</b>
+                  {!r && <span className="hint">thinking…</span>}
+                  {r?.kind === 'reject' && <span className="no">{r.auto ? "declined — can't afford" : 'declined'}</span>}
+                  {r?.kind === 'accept' && <><span className="yes">accepted</span><button className="cta sm tb-yes" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Trade</button></>}
+                  {r?.kind === 'counter' && <><span className="yes">counters — you give <CardRow h={r.give!} small /> get <CardRow h={r.get!} small /></span><button className="cta sm tb-yes" data-testid={`confirm-${p}`} onClick={() => act({ type: 'confirmTrade', with: p })}>Accept counter</button></>}
+                </div>
+              );
+            })}
+          </div>
+          <button className="link tb-cancel" data-testid="cancel-trade" onClick={() => act({ type: 'cancelTrade' })}>Cancel offer</button>
+        </>}
       </div>
     );
   }
@@ -701,8 +713,10 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
   const hasCards = Object.values(hand).some(n => n > 0); // nothing to counter with → no Counter button
   return (
     <div className="tradeban incoming" data-testid="trade-incoming">
-      <div className="tb-title"><span className="dot" style={{ background: from.color }} />{from.name} offers a trade</div>
-      <div className="tb-terms">You get <CardRow h={t.give} small /> <span className="tb-arrow">⇄</span> You give <CardRow h={t.get} small /></div>
+      <div className="tb-head"><div className="tb-title"><span className="dot" style={{ background: from.color }} />{from.name} offers a trade</div>{chev}</div>
+      {!col && <>
+      <div className="tb-row" data-testid="trade-row-get"><span className="tb-who">{from.name} gives you</span><span className="tb-arrow green">➜</span><CardRow h={t.give} small /></div>
+      <div className="tb-row" data-testid="trade-row-give"><span className="tb-who">You give</span><span className="tb-arrow red">➜</span><CardRow h={t.get} small /></div>
       {r ? (r.kind === 'reject' && r.auto ? (<>
         <div className="tb-wait" data-testid="trade-incoming-auto">You don't have the cards {from.name} asked for — auto-declined.</div>
         {hasCards && <div className="tb-actions"><button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button></div>}
@@ -711,11 +725,12 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
       )) : (<>
         {!can && <div className="tb-need" data-testid="trade-incoming-reason">You need {need.map(k => `${(t.get[k] ?? 0) - hand[k]} more ${RES_NAME[k]}`).join(', ')} to accept.</div>}
         <div className="tb-actions">
-          <button className="cta sm" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>Accept</button>
-          <button className="sm tb-no" data-testid="trade-decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>Decline</button>
+          <button className="sm tb-yes" data-testid="trade-accept" disabled={!can} onClick={() => act({ type: 'respondTrade', player: me, response: 'accept' })}>✓ Accept</button>
+          <button className="sm tb-no" data-testid="trade-decline" onClick={() => act({ type: 'respondTrade', player: me, response: 'reject' })}>✕ Decline</button>
           {hasCards && <button className="sm tb-counter" data-testid="trade-counter" onClick={onCounter}>Counter</button>}
         </div>
       </>)}
+      </>}
     </div>
   );
 }
@@ -792,7 +807,7 @@ function TradeComposer({ s, me, hand, counter, preset, act, onClose }: { s: Clie
   const pickGet = (r: CardKind) => { if (r === bg) setBg(bt); setBt(r); };
 
   return (
-    <div className="modal" data-testid="trade-modal"><div className="trade-panel" data-tab={counter ? 'counter' : tab}>
+    <div className="tsheet" data-testid="trade-modal"><div className="trade-panel" data-tab={counter ? 'counter' : tab}>
       <div className="tr-head">
         <div>
           <h3>{counter ? 'Counter offer' : 'Trade'}</h3>

@@ -15,8 +15,8 @@ type Sheet = null | 'settings' | 'info' | 'build' | 'dev';
 
 /** One compact top row: gear + info (left), bank counts + dev deck (centre), build-cost / dev-card dropdowns (right).
  *  Sheets are absolutely positioned over the board (never push layout) and close on outside tap. */
-export default function Hud({ s, code, mine, unread, onChat, onRules, scenarioName }: {
-  s: ClientState; code: string; mine: ClientState['players'][number] | null; unread: number; onChat: () => void; onRules?: () => void; scenarioName?: string;
+export default function Hud({ s, code, mine, onRules, scenarioName }: {
+  s: ClientState; code: string; mine: ClientState['players'][number] | null; onRules?: () => void; scenarioName?: string;
 }) {
   const [open, setOpen] = useState<Sheet>(null);
   const tog = (k: Exclude<Sheet, null>) => setOpen(open === k ? null : k);
@@ -31,7 +31,7 @@ export default function Hud({ s, code, mine, unread, onChat, onRules, scenarioNa
       <div className="hud-row">
         <div className="hud-side">
           <button className={'hbtn' + (open === 'settings' ? ' on' : '')} data-testid="hud-settings" aria-label="Settings" aria-expanded={open === 'settings'} onClick={() => tog('settings')}>⚙️</button>
-          <button className={'hbtn' + (open === 'info' ? ' on' : '')} data-testid="hud-info" aria-label="Game info" aria-expanded={open === 'info'} onClick={() => tog('info')}>ℹ️{unread > 0 && <i className="unread" data-testid="unread">{unread}</i>}</button>
+          <button className={'hbtn' + (open === 'info' ? ' on' : '')} data-testid="hud-info" aria-label="Game info" aria-expanded={open === 'info'} onClick={() => tog('info')}>ℹ️</button>
         </div>
         <div className="bank" data-testid="bank-strip" aria-label="Bank">
           {RESOURCES.map(r => (
@@ -59,7 +59,6 @@ export default function Hud({ s, code, mine, unread, onChat, onRules, scenarioNa
           <div className="hs-row"><span>Victory points to win</span><b data-testid="vp-target">🏆 {s.vpTarget}</b></div>
           <div className="hs-row"><span>Players</span><b>{s.players.length}</b></div>
           {scenarioName && <div className="hs-row"><span>Scenario</span><b>{scenarioName}</b></div>}
-          <div className="hs-row"><span>Chat &amp; log</span><button className="chip" data-testid="feed-toggle" onClick={() => { setOpen(null); onChat(); }}>💬 Open{unread > 0 ? ` (${unread})` : ''}</button></div>
         </div>
       )}
       {open === 'build' && (

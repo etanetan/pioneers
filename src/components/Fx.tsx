@@ -22,6 +22,20 @@ function flash(sel: string, cls: string, ms = 700) {
   });
 }
 
+/** Brief fixed overlay (never intercepts input) anchored to a board element's centre; removed when its animation is done. */
+function floater(sel: string, cls: string, text: string, ms: number) {
+  if (reduced() || typeof document === 'undefined') return;
+  requestAnimationFrame(() => {
+    const el = document.querySelector(sel); if (!el) return;
+    const r = (el as Element).getBoundingClientRect(); if (!r.width && !r.height) return;
+    const d = document.createElement('div');
+    d.className = cls; d.textContent = text; d.setAttribute('aria-hidden', 'true');
+    d.style.left = `${r.left + r.width / 2}px`; d.style.top = `${r.top + r.height / 2}px`;
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), ms);
+  });
+}
+
 /**
  * Game feedback driven purely by state diffs (so it works for live games, spectators and replays alike):
  * placement pop (+ thunk sound), road/ship swish, robber drop, dice rattle, resource-gain chime, turn-start nudge, win fanfare.
@@ -34,11 +48,16 @@ export default function GameFx({ s, me }: { s: ClientState; me: number | null })
     if (!p || s.log.length < p.log.length || p.board.hexes.length !== s.board.hexes.length) return; // first render / new game / replay seek backwards: no effects
     if (s.log.length - p.log.length > 12) return; // big jump (scrubbing): stay quiet
     let placed = 0, roads = 0;
-    s.buildings.forEach((b, v) => { const o = p.buildings[v]; if (b && (!o || o.kind !== b.kind || o.owner !== b.owner)) { placed++; flash(`[data-testid="vertex-${v}"]`, 'fx-pop'); } });
+    s.buildings.forEach((b, v) => { const o = p.buildings[v]; if (b && (!o || o.kind !== b.kind || o.owner !== b.owner)) { placed++; flash(`[data-testid="vertex-${v}"]`, 'fx-pop'); floater(`[data-testid="vertex-${v}"]`, 'fx-vp', '+1 VP', 1300); } });
     s.roads.forEach((r, e) => { if (r !== null && p.roads[e] === null) { roads++; flash(`[data-testid="edge-${e}"]`, 'fx-pop'); } });
     s.sf.ships.forEach((r, e) => { if (r !== null && p.sf.ships[e] === null) { roads++; flash(`[data-testid="edge-${e}"]`, 'fx-pop'); } });
     if (placed) play('place'); else if (roads) play('road');
     if (s.robber !== p.robber && s.robber >= 0) { flash(`[data-testid="hex-${s.robber}"]`, 'fx-robber', 900); play('robber'); }
+    const rolled = s.dice && (!p.dice || p.turn !== s.turn || p.dice[0] !== s.dice[0] || p.dice[1] !== s.dice[1]);
+    if (rolled && s.dice && s.dice[0] + s.dice[1] !== 7) { // hexes that produced: matching number, no robber, a building on a corner
+      const tot = s.dice[0] + s.dice[1];
+      s.board.hexes.forEach(h => { if (h.number === tot && h.id !== s.robber && h.vertices.some(v => s.buildings[v])) { flash(`[data-testid="hex-${h.id}"]`, 'fx-hexhit', 1300); floater(`[data-testid="hex-${h.id}"]`, 'fx-hexnum', `${tot}`, 1500); } });
+    }
     if (s.dice && (!p.dice || p.turn !== s.turn || p.dice[0] !== s.dice[0] || p.dice[1] !== s.dice[1])) play('dice');
     if (me !== null) {
       const h = (x: ClientState) => Object.values(x.players[me]?.hand ?? {}).reduce((a, b) => a + b, 0);
