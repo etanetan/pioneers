@@ -359,17 +359,18 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {ck && me !== null && s.phase === 'respond' && <RespondModal s={s} me={me} act={act} onSkipPlace={() => act({ type: 'ckRespond', vertex: -1 })} />}
       {iOweGold && hand && <GoldModal owe={goldDue(g, me!)} bank={s.bank} act={act} me={me!} />}
       {victim && (
-        <div className="modal" data-testid="victim-modal"><div className="panel">
-          <div className="mh"><h3>{victim.kind === 'pirate' ? '🏴‍☠️ Steal from…' : 'Steal from…'}</h3><button className="link" onClick={() => setVictim(null)}>✕</button></div>
-          <div className="row">{victimList.flatMap(v => {
+        <div className="victimbar" data-testid="victim-modal" role="group" aria-label="Steal from">
+          <span className="vb-t">{victim.kind === 'pirate' ? '🏴‍☠️ Steal from' : 'Steal from'}</span>
+          {victimList.flatMap(v => {
             const pl = s.players[v]; const cloth = s.sf.cloth?.held[v] ?? 0;
             const go = (c: boolean) => { act(victim.via !== undefined ? { type: victim.kind === 'pirate' ? 'chasePirate' : 'chaseRobber', from: victim.via, hex: victim.hex, victim: v } : victim.kind === 'pirate' ? { type: 'movePirate', hex: victim.hex, victim: v, cloth: c || undefined } : { type: 'moveRobber', hex: victim.hex, victim: v }); setVictim(null); };
             const out = [];
-            if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="cta" data-testid={`victim-${v}`} style={{ background: pl.color }} onClick={() => go(false)}>{pl.name} ({pl.handCount} cards)</button>);
-            if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="cta" data-testid={`victim-${v}-cloth`} style={{ background: pl.color }} onClick={() => go(true)}>{pl.name} 🧵 cloth ({cloth})</button>);
+            if (victim.kind === 'robber' || pl.handCount > 0) out.push(<button key={v} className="vchip" data-testid={`victim-${v}`} onClick={() => go(false)}><i style={{ background: pl.color }} /><span className="vn">{pl.name}</span><small>{pl.handCount}</small></button>);
+            if (victim.kind === 'pirate' && s.scenario === 'cloth' && cloth > 0) out.push(<button key={v + 'c'} className="vchip" data-testid={`victim-${v}-cloth`} onClick={() => go(true)}><i style={{ background: pl.color }} /><span className="vn">{pl.name} 🧵</span><small>{cloth}</small></button>);
             return out;
-          })}</div>
-        </div></div>
+          })}
+          <button className="vchip vx" aria-label="Cancel" onClick={() => setVictim(null)}>✕</button>
+        </div>
       )}
       {myTurn && s.phase === 'robber' && robberFree && (
         <div className="modal" data-testid="steal-modal"><div className="panel">
