@@ -916,14 +916,19 @@ function DiscardModal({ owe, hand, act, me }: { owe: number; hand: Hand; act: (a
   const [sel, setSel] = useState<Partial<Hand>>({});
   const n = sum(sel);
   return (
-    <div className="modal" data-testid="discard-modal"><div className="panel wide">
+    <div className="modal" data-testid="discard-modal"><div className="panel wide dsc-panel">
       <h3>Rolled a 7 — discard {owe} cards <span className="hint">({n}/{owe})</span></h3>
-      <div className="srow">{RESOURCES.map(r => (
-        <div key={r} className="sc"><Card r={r} n={hand[r] - (sel[r] ?? 0)} dim={hand[r] === 0} />
-          <div className="pm"><button onClick={() => setSel({ ...sel, [r]: Math.max(0, (sel[r] ?? 0) - 1) })}>−</button>
-            <b>{sel[r] ?? 0}</b>
-            <button data-testid={`discard-${r}-plus`} disabled={(sel[r] ?? 0) >= hand[r] || n >= owe} onClick={() => setSel({ ...sel, [r]: (sel[r] ?? 0) + 1 })}>+</button></div></div>))}</div>
-      <button className="cta" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>Discard</button>
+      <div className="dsc-row">{RESOURCES.map(r => {
+        const s = sel[r] ?? 0;
+        return (
+          <div key={r} className={'dsc-t' + (s ? ' picked' : '')}>
+            <button type="button" className="dsc-card" data-testid={`discard-${r}-plus`} disabled={hand[r] === 0 || s >= hand[r] || n >= owe} aria-label={`Discard one ${RES_NAME[r]}`} onClick={() => setSel({ ...sel, [r]: s + 1 })}>
+              <Card r={r} n={hand[r] - s} dim={hand[r] === 0} />
+            </button>
+            {s > 0 && <button type="button" className="dsc-badge" data-testid={`discard-${r}-minus`} aria-label={`Keep one ${RES_NAME[r]}`} onClick={() => setSel({ ...sel, [r]: s - 1 })}>−{s}</button>}
+          </div>);
+      })}</div>
+      <button className="cta dsc-go" data-testid="discard-go" disabled={n !== owe} onClick={() => act({ type: 'discard', player: me, cards: sel })}>{n === owe ? 'Discard' : `Pick ${owe - n} more`}</button>
     </div></div>
   );
 }

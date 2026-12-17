@@ -966,3 +966,26 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .hand .devs[data-n="4"] .dev + .dev { margin-left: -16px; }
   .hand .devs:is([data-n="5"], [data-n="6"]) .dev + .dev { margin-left: -20px; }
 }
+
+/* QA-COL-2: discard picker = tap card tiles (+1), tap the red badge (-1); one confirm button as tall as the card row */
+.dsc-panel { gap: 10px; }
+.dsc-panel h3 { margin: 0; }
+.dsc-row { display: flex; gap: 6px; justify-content: center; }
+.dsc-t { position: relative; flex: 1 1 0; min-width: 0; max-width: 78px; height: 72px; transition: transform .12s; }
+.dsc-t.picked { transform: translateY(-6px); }
+.dsc-card { all: unset; box-sizing: border-box; display: block; width: 100%; height: 100%; cursor: pointer; border-radius: 9px; -webkit-tap-highlight-color: transparent; }
+.dsc-card:disabled { cursor: default; }
+.dsc-card:focus-visible { outline: 3px solid #ff8a1e; outline-offset: 1px; }
+.dsc-card .card, .dsc-card .kcard { width: 100%; height: 100%; }
+.dsc-card .card-art svg, .dsc-card .kcard svg { width: 70%; height: auto; max-height: 34px; }
+.dsc-t.picked .dsc-card { opacity: .8; }
+.dsc-badge { position: absolute; right: -8px; top: -14px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 0; background: transparent; box-shadow: none; text-shadow: none; color: #fff; font-weight: 900; font-size: 15px; cursor: pointer; z-index: 2; }
+.dsc-badge::before { content: ''; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); border-radius: 50%; background: #c62828; border: 2px solid #fffdf6; box-shadow: 0 2px 0 #0003; z-index: -1; }
+.dsc-go { width: 100%; height: 72px; font-size: 18px; box-sizing: border-box; padding: 0 12px; }
+.dsc-go:disabled { background: #e6d9b8; border-color: #cdb98c; color: #7a6a48; box-shadow: 0 4px 0 #cdb98c; text-shadow: none; }
+@media (max-width: 480px) {
+  .modal .panel.dsc-panel { padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .dsc-row { gap: 4px; }
+  .dsc-t, .dsc-go { height: 64px; }
+  .dsc-panel .card-label, .dsc-panel .kcard .kn { font-size: 6.5px; }
+}
