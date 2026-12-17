@@ -1,4 +1,5 @@
 'use client';
+import { ArmyIcon, RoadIcon } from './Icons';
 import { useState } from 'react';
 import type { ClientState } from '@/engine';
 import { CARD_KINDS, GAIN_SOURCES, LOSS_SOURCES, type CardKind, type GameStats, type VpParts } from '@/engine';
@@ -84,9 +85,9 @@ function Standings({ s, ranked, st }: { s: ClientState; ranked: ClientState['pla
             </div>
           </>}
           <div className="wn-chips">
-            <span className="wn-chip">⚔️ Knights <b>{p.knightsPlayed}</b></span>
+            <span className="wn-chip"><ArmyIcon size={16} /> Knights <b>{p.knightsPlayed}</b></span>
             {ps && <>
-              <span className="wn-chip">🛣️ Longest road reached <b>{ps.longestRoad}</b></span>
+              <span className="wn-chip"><RoadIcon size={16} /> Longest road reached <b>{ps.longestRoad}</b></span>
               <span className="wn-chip">🎲 Turns <b>{ps.turns}</b></span>
               <span className="wn-chip">🤝 Trades <b>{ps.trades}</b></span>
               <span className="wn-chip">🥷 Blocked by robber <b>{ps.blocked}</b></span>

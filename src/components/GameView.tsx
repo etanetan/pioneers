@@ -15,6 +15,7 @@ import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
 import GameFx, { useDiceShuffle } from './Fx';
+import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, Stat } from './Icons';
 import Hud from './Hud';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
@@ -435,12 +436,14 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
               {s.pp && (s.pp.p1 === p.id || s.pp.p2 === p.id) && <span className={'ppmark' + (s.pp.p1 === p.id ? ' p1' : ' p2')} data-testid={`marker-${s.pp.p1 === p.id ? 'p1' : 'p2'}`} title={s.pp.p1 === p.id ? 'Player 1: rolls, trades with everyone, builds' : 'Player 2: acts after player 1 — bank trade and building only'}>{s.pp.p1 === p.id ? 'P1' : 'P2'}</span>}
             </div>
             <div className="ps">
-              <span title="Cards in hand">🃏 {p.handCount}</span>
+              <Stat icon={<CardsIcon />} n={p.handCount} label="Cards in hand" testid={`cards-${p.id}`} />
               {ckb
-                ? <span title="Progress cards" data-testid={`pc-${p.id}`}>🂠 {ckb.progress}</span>
-                : <span title="Development cards">📜 {p.devCount}</span>}
-              <span title={ckb ? 'Active knight strength / total' : 'Knights played (army)'} data-testid={ckb ? `ks-${p.id}` : undefined} className={s.largestArmy.holder === p.id ? 'hold' : ''}>{ckb ? <>🛡 {ckb.active}/{ckb.total}</> : <>⚔️ {p.knightsPlayed}</>}</span>
-              <span title="Longest road length" className={s.longestRoad.holder === p.id ? 'hold' : ''}>🛣️ {roadLen}</span>
+                ? <Stat icon={<ProgressIcon />} n={ckb.progress} label="Progress cards" testid={`pc-${p.id}`} />
+                : <Stat icon={<DevIcon />} n={p.devCount} label="Development cards" testid={`devs-${p.id}`} />}
+              {ckb
+                ? <Stat icon={<ShieldIcon />} n={`${ckb.active}/${ckb.total}`} label="Active knight strength / total" hold={s.largestArmy.holder === p.id} testid={`ks-${p.id}`} />
+                : <Stat icon={<ArmyIcon />} n={p.knightsPlayed} label="Knights played (army)" hold={s.largestArmy.holder === p.id} testid={`army-${p.id}`} />}
+              <Stat icon={<RoadIcon />} n={roadLen} label="Longest road length" hold={s.longestRoad.holder === p.id} testid={`road-${p.id}`} />
             </div>
             {((ckb && (ckb.tokens > 0 || s.ck?.merchant?.owner === p.id)) || s.scenario !== 'base' || bonus > 0 || cloth !== undefined || w || fort || line?.hasFort) && (
               <div className="px">
@@ -570,6 +573,7 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, 
           {kindList.map(r => hand[r] > 0 ? (
             <div key={r}
               className={'stack' + (canTrade && onTrade ? ' click' : '')}
+              style={{ ['--k' as string]: Math.min(hand[r], 6) - 1 } as React.CSSProperties}
               data-testid={`hand-${r}`} data-n={hand[r]} data-tradeable={canTrade && onTrade ? '1' : '0'}
               role={canTrade && onTrade ? 'button' : undefined} tabIndex={canTrade && onTrade ? 0 : undefined}
               title={canTrade && onTrade ? `Trade ${RES_NAME[r]}` : RES_NAME[r]}
@@ -583,7 +587,7 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, 
           ) : null)}
         </div>
       </div>
-      <div className="devs" data-testid="hand-devs">
+      <div className="devs" data-testid="hand-devs" data-n={devKinds.length + (ck ? 1 : 0)}>
           {ck && (
             <div className={'dev pcbtn' + (nProg > 0 ? ' click' : '')} data-testid="open-cards" role="button" tabIndex={0} onClick={() => onCards?.()} title={`Progress cards (${nProg}/4)${nVp ? ` · ${nVp} VP card${nVp > 1 ? 's' : ''} played` : ''}`}>
               <div className="ci">🃏</div><div className="dl">Progress</div>
@@ -660,7 +664,7 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   return (
     <div className="actions" ref={ref}>
       {rolling || !s.dice
-        ? <button className={'dicebtn' + (canRoll ? ' go' : '')} data-testid="roll" disabled={!canRoll} aria-label="Roll the dice" title="Roll the dice" onClick={() => act({ type: 'roll' })}><span className="die">{DICE[0]}</span><span className="die">{DICE[1]}</span></button>
+        ? <button className={'dicebtn' + (canRoll ? ' go' : '')} data-testid="roll" disabled={!canRoll} aria-label="Roll the dice" title="Roll the dice" onClick={() => act({ type: 'roll' })}><Die v={5} t={-7} /><Die v={2} t={6} /><span className="rolltxt">{canRoll ? 'Roll' : '…'}</span></button>
         : <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={s.ck ? s.ck.eventDie : undefined} />}
       <div className="cbtns">
         <button className={'sq' + (menu || (mode && mode !== 'moveShip') ? ' on' : '')} data-testid="open-build" aria-label="Build" aria-haspopup="menu" aria-expanded={menu} title="Build" disabled={!myTurn || rolling} onClick={() => setMenu(m => !m)}>🔨</button>
@@ -679,9 +683,19 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   );
 }
 
+const PIPS: Record<number, number[][]> = { 1: [[50, 50]], 2: [[27, 27], [73, 73]], 3: [[27, 27], [50, 50], [73, 73]], 4: [[27, 27], [73, 27], [27, 73], [73, 73]], 5: [[27, 27], [73, 27], [50, 50], [27, 73], [73, 73]], 6: [[27, 24], [73, 24], [27, 50], [73, 50], [27, 76], [73, 76]] };
+function Die({ v, t = 0, red, roll }: { v: number; t?: number; red?: boolean; roll?: boolean }) {
+  return (
+    <span className={'die' + (roll ? ' roll' : '')} data-v={v} style={{ ['--t' as string]: `${t}deg` } as React.CSSProperties}>
+      <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+        {(PIPS[v] ?? []).map(([x, y], i) => <g key={i}><circle cx={x} cy={y + 2} r="10.500" fill="#fff" opacity=".7" /><circle cx={x} cy={y} r="10" fill={red ? '#c62828' : '#2a2216'} /><circle cx={x - 3} cy={y - 3} r="3" fill="#fff" opacity=".28" /></g>)}
+      </svg>
+    </span>
+  );
+}
 function Dice({ d, ev }: { d: [number, number]; ev?: string | null }) {
-  const f = useDiceShuffle(d); // rattles through random faces for ~0.5 s, then shows the real roll (the total below is always the real one)
-  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`}><span className={'die roll' + (ev !== undefined ? ' redd' : '')}>{DICE[f[0]]}</span><span className="die roll">{DICE[f[1]]}</span><b>{d[0] + d[1]}</b>{ev ? <EventDie face={ev} red={d[0]} /> : null}</div>;
+  const f = useDiceShuffle(d); // rattles through random faces for ~0.5 s, then shows the real roll (the total is always the real one)
+  return <div className="dice" data-testid="dice" title={`${d[0] + d[1]}`} aria-label={`Rolled ${d[0]} and ${d[1]}, total ${d[0] + d[1]}`}><Die v={f[0]} t={-6} red={ev !== undefined} roll /><Die v={f[1]} t={5} roll /><b>{d[0] + d[1]}</b>{ev ? <EventDie face={ev} red={d[0]} /> : null}</div>;
 }
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {

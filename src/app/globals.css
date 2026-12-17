@@ -814,3 +814,79 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .hand .devconfirm { position: absolute; right: 6px; bottom: calc(100% + 28px); z-index: 25; display: flex; align-items: center; gap: 6px; background: #fffdf6; color: #2a2216; border: 2px solid #e8720c; border-radius: 12px; padding: 5px 8px; font-size: 13px; box-shadow: 0 4px 14px #0005; max-width: calc(100vw - 12px); }
 .hand .devconfirm .sm { min-height: 36px; padding: 0 12px; border-radius: 9px; font-weight: 800; }
 .hand .devconfirm .tb-yes { background: linear-gradient(#34b865, #1e9b4f); color: #fff; border: 2px solid #146c37; } .hand .devconfirm .tb-no { background: #ead9b4; color: #3a2c15; border: 2px solid #cdb98c; }
+
+/* ---- X-021 polish: hand strip padding, stat pills, real dice, larger action buttons ---- */
+:root { --ds: 54px; --bs: 62px; }
+@media (max-width: 820px) { :root { --strip-h: 94px; --cw: 54px; --ch: 72px; --stoff: 3px; --ds: 50px; --bs: 58px; } }
+@media (max-width: 400px) { :root { --ds: 44px; --bs: 52px; } }
+@media (max-height: 500px) and (min-width: 600px) { :root { --strip-h: 70px; --cw: 40px; --ch: 54px; --ds: 40px; --bs: 46px; } }
+.gv.gv .hand { padding-left: max(8px, env(safe-area-inset-left)); }
+.hand .handscroll { align-items: flex-end; }
+.hand .cards { padding: 16px 16px 8px 14px; gap: 14px; align-items: flex-end; }
+@media (max-height: 500px) and (min-width: 600px) { .hand .cards { padding-top: 12px; padding-bottom: 4px; } }
+.hand .devs { padding: 16px 10px 8px 10px; align-items: flex-end; }
+.hand .badge-n { right: -6px; top: -10px; }
+.hand .trade-hint { left: 2px; top: -10px; width: 20px; height: 20px; font-size: 11px; }
+.hand .stack, .hand.snug .stack, .hand.tight .stack, .hand.tiny .stack { margin-right: 0; }
+.hand .stack .card, .hand .dev { width: var(--cw); height: var(--ch); }
+.hand .card-art svg { width: calc(var(--cw) - 14px); height: calc(var(--ch) * .5); } .hand .card-label { font-size: 9px; }
+.hand .dev .dl { display: block; font-size: 8px; }
+@media (max-width: 820px) { .hand .dev .dl { display: none; } .hand .cards, .hand.snug .cards, .hand.tight .cards, .hand.tiny .cards { gap: 12px; } }
+
+/* player tile stat row: pills with own-art icons */
+.gv.gv.gv .players .ps, .gv.gv.gv[data-many] .players .ps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; height: 19px; line-height: 1; overflow: visible; font-size: 11px; }
+.gv.gv.gv .players .ps .stat { display: inline-flex; align-items: center; justify-content: center; gap: 1px; height: 18px; min-width: 0; padding: 0 2px; border-radius: 9px; background: #efe4c6; box-shadow: inset 0 0 0 1px #d9c9a0; color: #3a2c15; letter-spacing: 0; }
+.gv.gv.gv .players .ps .stat b { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 11px; }
+.gv.gv.gv .players .ps .stat.hold { background: #ffe2b0; box-shadow: inset 0 0 0 1.5px #e8720c; color: #7a3a00; }
+.sico { flex: none; display: block; width: 15px; height: 15px; }
+.gv[data-many] .players .ps .sico { width: 13px; height: 13px; } .gv[data-many] .players .ps .stat b { font-size: 10px; }
+@media (max-width: 400px) { .gv.gv.gv .players .ps .stat { padding: 0 1px; } .gv.gv.gv .players .ps .stat b { font-size: 10.5px; } .gv.gv.gv .players .ps .sico { width: 14px; height: 14px; } }
+@media (min-width: 821px) { .gv.gv.gv .players .ps { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; } .sico { width: 17px; height: 17px; } .gv.gv.gv .players .ps .stat { height: 20px; } .gv.gv.gv .players .ps { height: 21px; } }
+.wn-chip .sico { display: inline-block; vertical-align: -3px; }
+
+/* dice: ivory rounded faces, bevel + soft shadow, slight tilt */
+.die { display: inline-block; width: var(--ds); height: var(--ds); border-radius: 24%; font-size: 0; position: relative; flex: none; transform: rotate(var(--t, 0deg)); background: linear-gradient(145deg, #fffdf4, #efe5c8 70%, #e2d5b0); box-shadow: inset 0 -3px 0 #cdbd92, inset 0 2px 0 #fff, inset 0 0 0 1.5px #d9cca6, 0 3px 0 #a8955f, 0 6px 10px #0004; color: inherit; text-shadow: none; }
+.die svg { position: absolute; inset: 7%; width: 86%; height: 86%; }
+.die.roll { animation: tumble2 .6s cubic-bezier(.2, .8, .3, 1); }
+@keyframes tumble2 { 0% { transform: rotate(calc(var(--t, 0deg) - 380deg)) scale(.3) translateY(-18px); opacity: 0; } 70% { transform: rotate(calc(var(--t, 0deg) + 8deg)) scale(1.08); opacity: 1; } 100% { transform: rotate(var(--t, 0deg)); opacity: 1; } }
+.actions .dice { display: flex; align-items: center; gap: 7px; padding: 5px 12px 7px 8px; background: #2a2216cc; border: 2px solid #d5c39d; border-radius: 16px; box-shadow: 0 4px 0 #0005, 0 6px 14px #0003; }
+.actions .dice b { font-size: calc(var(--ds) * .55); line-height: 1; margin: 0 0 0 2px; min-width: 1.1em; text-align: center; color: #fff7dc; text-shadow: 0 2px 0 #0007; font-weight: 900; font-variant-numeric: tabular-nums; }
+.actions .dice .evd { margin-left: 2px; }
+.dicebtn { align-items: center; gap: 7px; padding: 6px 12px 8px 8px; background: #2a2216cc; border-color: #ffb02e; border-radius: 16px; box-shadow: 0 4px 0 #0005, 0 0 0 3px #ffe2b0; color: #fff7dc; font-size: calc(var(--ds) * .4); font-weight: 900; }
+.dicebtn .die { transition: transform .15s; }
+.dicebtn.go { box-shadow: 0 4px 0 #0005, 0 0 0 3px #ffb02e, 0 0 20px #ffb02e; animation: glow2 .9s ease-in-out infinite alternate; }
+.dicebtn:active:not(:disabled) .die { transform: rotate(calc(var(--t, 0deg) + 20deg)) scale(.94); }
+.dicebtn:disabled { opacity: .85; } .dicebtn:disabled .die { filter: saturate(.7) brightness(.95); }
+.dicebtn .rolltxt { letter-spacing: .03em; text-shadow: 0 2px 0 #0007; }
+@keyframes glow2 { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+.sq, .gv.gv .sq { width: var(--bs); height: var(--bs); min-height: var(--bs); font-size: calc(var(--bs) * .46); border-radius: 14px; }
+.sq.end { font-size: calc(var(--bs) * .62); }
+.actions, .gv.gv.gv .actions { gap: 6px; }
+.cbtns { gap: 5px; }
+@media (prefers-reduced-motion: reduce) { .die.roll { animation: none; } .dicebtn.go { animation: none; } }
+.hand .stack { width: calc(var(--cw) + var(--k, 5) * var(--stoff)); }
+@media (max-width: 820px) and (min-height: 501px), (max-width: 599px) {
+  .gv.gv.gv .floatbtns { bottom: calc(var(--strip-h) + var(--bs) + 62px + env(safe-area-inset-bottom)); }
+  .gv.gv.gv .promptbox { bottom: calc(var(--strip-h) + var(--bs) + 24px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 820px) {
+  .hand .devs { gap: 0; padding: 16px 12px 8px 8px; }
+  .hand .dev { width: 44px; height: 60px; } .hand .dev .ci { font-size: 19px; }
+  .hand .devs[data-n="2"] .dev + .dev { margin-left: -8px; }
+  .hand .devs:is([data-n="3"], [data-n="4"], [data-n="5"], [data-n="6"]) .dev + .dev { margin-left: -22px; }
+}
+/* phone: board stops above the (larger) dice/action row; C&K event die fits at 360 */
+@media (max-width: 820px) and (min-height: 501px), (max-width: 599px) {
+  .gv.gv.gv .boardwrap, .gv.gv.gv:not([data-ck]):not([data-many]) .boardwrap, .gv.gv.gv[data-ck] .boardwrap, .gv.gv.gv[data-many] .boardwrap { bottom: calc(var(--strip-h) + var(--bs) + 26px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 400px) {
+  .gv[data-ck] .actions .dice { --ds: 36px; gap: 4px; padding: 4px 8px 6px 6px; }
+  .gv[data-ck] .actions .dice b { font-size: 20px; margin: 0; }
+  .gv[data-ck] .actions .dice .evd { margin-left: 0; }
+  .gv[data-ck] { --bs: 48px; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  :root { --ds: 34px; --bs: 42px; }
+  .gv.gv.gv .hand, .gv.gv.gv .handhint { right: 286px; }
+  .actions .dice { gap: 4px; padding: 3px 8px 5px 6px; } .actions .dice b { font-size: 20px; }
+}
