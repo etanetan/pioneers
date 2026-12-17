@@ -1,4 +1,5 @@
 import { FAST_PACE, Hub, Room } from './hub';
+import { todayKey } from '../src/bots/daily';
 import type { AuthStore, User } from './store';
 import type { Backend } from './backend';
 
@@ -186,4 +187,16 @@ export async function replayOp(backend: Backend, codeRaw: string): Promise<RoomO
   if (room.status !== 'over') return { status: 403, body: { error: 'The replay is available once the game is over' } };
   if (!room.replay) return { status: 404, body: { error: 'No replay was recorded for this game' } };
   return { status: 200, body: { replay: room.replay, seats: room.seats.map(s => ({ name: s.name, bot: s.bot })), winner: room.state?.winner ?? null } };
+}
+
+/** Today's daily game for this user: resume the room if they already started it, otherwise create it (one per user per UTC day). */
+export async function dailyOp(backend: Backend, user: User, now = Date.now()): Promise<RoomOpResult> {
+  const date = todayKey(now);
+  for (const j of await backend.listMine(user.id)) {
+    try { const r = JSON.parse(j); if (r?.daily?.date === date && r.code) return { status: 200, body: { code: r.code, date, resumed: true } }; } catch { /* skip */ }
+  }
+  const mem = new MemStore();
+  const room = new Hub(mem, () => now).createDaily(user, date);
+  await backend.saveRoom(room.code, JSON.stringify(room));
+  return { status: 200, body: { code: room.code, date } };
 }

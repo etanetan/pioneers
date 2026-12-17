@@ -30,6 +30,24 @@ const SRC_COLOR: Record<string, string> = { production: '#4f9d4f', trade: '#3b82
 
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
+function dailyShare(s: ClientState, room: RoomView): string {
+  const d = room.daily!, won = s.winner === 0, me = s.players[0];
+  const top = [...s.players].sort((a, b) => b.vp - a.vp)[0];
+  return [`Pioneers Daily ${d.date} · ${d.label}`, won ? `🏆 Won in ${d.turns} turns` : `❌ ${s.players[s.winner!].name} won first (I had ${me.vp}/${top.vp} VP after ${d.turns} turns)`, `Final VP: ${s.players.map(p => `${p.id === 0 ? 'me' : p.name.replace(' (bot)', '')} ${p.vp}`).join(' · ')}`].join('\n');
+}
+function DailyResult({ s, room }: { s: ClientState; room: RoomView }) {
+  const [copied, setCopied] = useState(false);
+  const text = dailyShare(s, room);
+  const share = async () => {
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch { /* cancelled: fall through to copy */ }
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+  };
+  return <div className="wn-daily" data-testid="daily-result">
+    <pre style={{ whiteSpace: 'pre-wrap', margin: '0 0 8px', font: 'inherit' }}>{text}</pre>
+    <button className="cta" data-testid="daily-share" onClick={share}>{copied ? 'Copied!' : 'Share result'}</button>
+  </div>;
+}
+
 export default function Winner({ s, room, send }: { s: ClientState; room: RoomView; send: (m: object) => void }) {
   const [tab, setTab] = useState<Tab>('standings');
   const ranked = [...s.players].sort((a, b) => b.vp - a.vp || a.id - b.id);
@@ -46,6 +64,7 @@ export default function Winner({ s, room, send }: { s: ClientState; room: RoomVi
           <div className="wn-sub">{winner.vp} VP · {s.turn} turns · game {room.code}</div>
         </div>
       </div>
+      {room.daily && <DailyResult s={s} room={room} />}
       <div className="wn-tabs" role="tablist">
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' on' : ''}`} data-testid={`stats-tab-${k}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
@@ -56,8 +75,8 @@ export default function Winner({ s, room, send }: { s: ClientState; room: RoomVi
         {tab === 'timeline' && st && <Timeline s={s} st={st} />}
       </div>
       <div className="wn-actions">
-        {seated && <button className="cta" data-testid="rematch-btn" onClick={() => send({ t: 'rematch' })}>Rematch</button>}
-        <a className="link" data-testid="watch-replay" href={`/replay/${room.code}`}>▶ Replay</a>
+        {seated && !room.daily && <button className="cta" data-testid="rematch-btn" onClick={() => send({ t: 'rematch' })}>Rematch</button>}
+        {!room.daily && <a className="link" data-testid="watch-replay" href={`/replay/${room.code}`}>▶ Replay</a>}
         <a className={seated ? 'link' : 'cta'} data-testid="back-to-lobby" href="/">Back to lobby</a>
       </div>
     </div></div>

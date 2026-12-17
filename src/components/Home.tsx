@@ -38,6 +38,13 @@ export default function Home() {
     await api(`/api/room/${r.code}`, { t: 'start' });
     router.push(`/room/${r.code}`);
   };
+  const [dailyBusy, setDailyBusy] = useState(false);
+  const daily = async () => {
+    if (dailyBusy) return; setDailyBusy(true); setQuickErr('');
+    const r = await api('/api/daily', {});
+    if (!r.code) { setQuickErr(r.error ?? 'Could not start the daily game'); setDailyBusy(false); return; }
+    router.push(`/room/${r.code}`);
+  };
   return (
     <div className="home">
       <div className="hero">
@@ -50,6 +57,8 @@ export default function Home() {
             <h2>New game</h2>
             <button className="cta" data-testid="play-vs-bots" disabled={quickBusy} onClick={quick}>{quickBusy ? 'Starting…' : 'Play vs bots'}</button>
             <p className="hint">4 players, 3 smart bots, 10 VP. Starts right away.{quickErr && <b> {quickErr}</b>}</p>
+            <button className="cta" data-testid="daily-game" disabled={dailyBusy} onClick={daily}>{dailyBusy ? 'Loading…' : '📅 Daily game'}</button>
+            <p className="hint">One shared puzzle a day: dropped into a mid-game position against bots, same board and dice rolls for everyone. Win in the fewest turns, then share your score.</p>
             <h3>Custom game</h3>
             <div className="sl">Game</div>
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />

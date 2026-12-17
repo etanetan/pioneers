@@ -29,7 +29,7 @@ const emptyDev = (): DevHand => ({ knight: 0, victoryPoint: 0, roadBuilding: 0, 
 export const total = (h: Partial<Hand>) => Object.values(h).reduce((a, b) => a + (b ?? 0), 0);
 const canAfford = (h: Hand, c: Partial<Hand>) => RESOURCES.every(r => h[r] >= (c[r] ?? 0));
 
-export interface GameOptions { vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean; /** 5-6 players: use the classic Special Building Phase instead of Paired Players */ classicSbp?: boolean; /** 5-6 players: fixed official "Starting Set-up for 5-6 New Players" board (default: shuffled hexes + lettered token spiral) */ beginnerBoard?: boolean; /** 5-6 players: shuffle the 11 harbor pieces over the frame (default: official fixed harbors) */ randomHarbors?: boolean }
+export interface GameOptions { /** Daily game: roll dice from a separate seeded stream (same sequence for every player) */ fixedDice?: number; vpTarget?: number; scenario?: ScenarioId; rollForFirst?: boolean; spiral?: boolean; ck?: boolean; /** 5-6 players: use the classic Special Building Phase instead of Paired Players */ classicSbp?: boolean; /** 5-6 players: fixed official "Starting Set-up for 5-6 New Players" board (default: shuffled hexes + lettered token spiral) */ beginnerBoard?: boolean; /** 5-6 players: shuffle the 11 harbor pieces over the frame (default: official fixed harbors) */ randomHarbors?: boolean }
 /** Seafarers scenarios the engine can combine with Cities & Knights (CN3087 p.12 recommends newShores + desert; fourIslands works but is discouraged there). */
 export const CK_SF_SCENARIOS: ScenarioId[] = ['newShores', 'desert', 'fourIslands'];
 /** Scenarios offered with Cities & Knights in the lobby (the two CN3087 p.12 recommends); fourIslands/fog stay disabled there. */
@@ -70,6 +70,12 @@ export const robberProtected = (s: Pick<GameState, 'players'> & Pick<GameState, 
 /** Cards a player may hold after a 7 before discarding: 9 in 2-player, 7 otherwise. */
 export const discardLimit = (s: Pick<GameState, 'players'>): number => (isTwoPlayer(s) ? 9 : 7);
 
+/** One die roll (1-6, or an index into `n` faces): uses the dedicated dice stream when the game has one. */
+function dieRoll(s: GameState, n = 6): number {
+  if (s.diceRng === undefined) return randInt(s, n);
+  const h = { rng: s.diceRng }; const v = randInt(h, n); s.diceRng = h.rng; return v;
+}
+
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2-6 players');
   const sc = opts.scenario ?? 'base';
@@ -97,6 +103,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     s.board = b.board; s.robber = b.robber ?? -1; pirate = b.pirate; fogHexes = b.fogHexes; fogNumbers = b.fogNumbers;
     s.vpTarget = opts.vpTarget ?? def.vp;
   }
+  if (opts.fixedDice !== undefined) s.diceRng = (opts.fixedDice ^ 0x9e3779b9) >>> 0;
   s.buildings = s.board.vertices.map(() => null);
   s.roads = s.board.edges.map(() => null);
   s.sf = emptySf(s.board.edges.length, names.length);
@@ -867,7 +874,7 @@ function step(s: GameState, a: Action): string | null {
     case 'roll': {
       if (s.phase !== 'roll') return 'Cannot roll now';
       if (s.ck) { ckRoll(s); return null; }
-      const d1 = randInt(s, 6) + 1, d2 = randInt(s, 6) + 1;
+      const d1 = dieRoll(s) + 1, d2 = dieRoll(s) + 1;
       s.dice = [d1, d2];
       const sum = d1 + d2;
       s.log.push(`${name} rolls ${sum}.`);
@@ -1159,9 +1166,10 @@ function ckRoll(s: GameState) {
   const ck = s.ck!;
   const name = s.players[s.current].name;
   // Alchemy (CN3087 p.13): the player sets the production dice; the event die is still rolled
-  const red = ck.alchemy ? ck.alchemy[0] : randInt(s, 6) + 1, yellow = ck.alchemy ? ck.alchemy[1] : randInt(s, 6) + 1;
+  const r0 = dieRoll(s) + 1, y0 = dieRoll(s) + 1; // always drawn, so an Alchemy play never shifts a fixed dice stream
+  const red = ck.alchemy ? ck.alchemy[0] : r0, yellow = ck.alchemy ? ck.alchemy[1] : y0;
   ck.alchemy = null;
-  const face = EVENT_DIE[randInt(s, EVENT_DIE.length)];
+  const face = EVENT_DIE[dieRoll(s, EVENT_DIE.length)];
   s.dice = [red, yellow]; ck.redDie = red; ck.eventDie = face;
   s.log.push(`${name} rolls ${red + yellow} (red ${red}, yellow ${yellow}); event die: ${face}.`);
   // 1. event die first
