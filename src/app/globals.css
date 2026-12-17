@@ -1102,3 +1102,9 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .gv.gv.gv[data-many] .players .ps .stat + .stat { border-left: 1px solid rgba(246, 236, 210, .16); }
 }
 .wn-chip .sico { display: inline-block; vertical-align: -3px; }
+/* placement cancel chip inside the hint pill (44px tap area via ::after) */
+.hintline { display: inline-flex; align-items: center; gap: 6px; }
+.hintline .hinttx { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hintline .hintx { pointer-events: auto; position: relative; flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 0; background: #e8720c; color: #fff; font-size: 12px; font-weight: 900; line-height: 20px; cursor: pointer; }
+.hintline .hintx::after { content: ""; position: absolute; inset: -12px; }
+.gv.gv.gv .hintline .hintx { min-width: 0; min-height: 0; width: 20px; height: 20px; }
