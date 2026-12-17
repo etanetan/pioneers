@@ -277,8 +277,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
       <GameFx s={s} me={me} />
       <div className="topbar">
-        <div className="chip">Game <b>{room.code}</b></div>
-        <div className="chip">🏆 {s.vpTarget} VP</div>
+        <div className="chip" data-testid="code-chip"><span className="gword">Game </span><b>{room.code}</b></div>
+        <div className="chip">🏆 {s.vpTarget}<span className="vpword"> VP</span></div>
         {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
         {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
@@ -286,7 +286,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
         <SoundToggle />
-        {!connected && <div className="chip warn">Reconnecting…</div>}
+        {!connected && <div className="chip warn reconn" data-testid="reconnecting">Reconnecting…</div>}
         <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread" data-testid="unread">{unread}</i> : null}</button>
       </div>
       <div className="promptbox">

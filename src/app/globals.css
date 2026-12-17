@@ -547,4 +547,13 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .modal .srow .sc { min-width: 0; flex: 1 1 0; }
   .modal .srow .pm { flex-direction: column-reverse; gap: 2px; }
   .modal .srow .pm button { width: 44px; min-width: 44px; height: 44px; }
+/* V-002: phone top bar must fit every control (6p Seafarers / C&K) */
+.chip.warn.reconn { flex: none; }
+@media (max-width: 480px) {
+  .topbar { right: 6px; gap: 4px; z-index: 8; }
+  .topbar .chip { padding: 5px 7px; flex: 0 0 auto; }
+  .topbar .gword, .topbar .vpword { display: none; }
+  .topbar .scbanner .mobonly2 { display: none; }
+  .topbar .chip.warn.reconn { position: fixed; left: 50%; transform: translateX(-50%); top: auto; bottom: calc(166px + env(safe-area-inset-bottom)); z-index: 40; padding: 4px 12px; }
+  .topbar .chip.spectating, .topbar .chip.ppchip { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 }
