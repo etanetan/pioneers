@@ -695,8 +695,6 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 @media (min-width: 821px) { .gv .feed { bottom: calc(var(--strip-h) + 8px); } .gv .zoomctl { bottom: calc(var(--strip-h) + 8px); } }
 @media (min-width: 821px) { .gv.gv.gv .players .ps { grid-template-columns: repeat(4, auto); justify-content: space-between; } .gv.gv.gv .players { overflow-y: auto; scrollbar-width: none; padding: 3px; } }
 
-/* Integration: reserve a bottom lane in the hand strip for the in-game disclaimer */
-.gv.gv .hand { padding-bottom: calc(11px + env(safe-area-inset-bottom)); }
 
 /* Integration: short landscape (phones sideways). Board left/center, players column top-right,
    dice/actions bottom-right beside the hand strip. Placed last so it beats the min-width:821 desktop rules. */
