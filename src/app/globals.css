@@ -540,3 +540,14 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .emptyhand .ghost i { position: absolute; right: -5px; top: -6px; font-style: normal; background: #6b5a3e; color: #fff; border-radius: 10px; font-size: 11px; font-weight: 900; padding: 0 6px; }
 .emptyhand .hint { margin: 0; font-size: 12px; }
 @media (max-width: 820px) { .emptyhand .ghost .card { width: 36px; height: 50px; } .emptyhand .ghosts { gap: 6px; } .emptyhand .ghost .card-art svg { width: 26px; height: 22px; } .emptyhand .ghost .card-label { display: none; } }
+
+/* V-002: phone top bar must fit every control (6p Seafarers / C&K) */
+.chip.warn.reconn { flex: none; }
+@media (max-width: 480px) {
+  .topbar { right: 6px; gap: 4px; z-index: 8; }
+  .topbar .chip { padding: 5px 7px; flex: 0 0 auto; }
+  .topbar .gword, .topbar .vpword { display: none; }
+  .topbar .scbanner .mobonly2 { display: none; }
+  .topbar .chip.warn.reconn { position: fixed; left: 50%; transform: translateX(-50%); top: auto; bottom: calc(166px + env(safe-area-inset-bottom)); z-index: 40; padding: 4px 12px; }
+  .topbar .chip.spectating, .topbar .chip.ppchip { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+}
