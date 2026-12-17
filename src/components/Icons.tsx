@@ -53,6 +53,23 @@ export function ProgressIcon({ size = 17 }: { size?: number }) {
     </svg>
   );
 }
+export function HouseIcon({ size = 17 }: { size?: number }) {
+  return (
+    <svg className="sico" viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" focusable="false">
+      <path d="M3.5 9.5L10 3.2l6.5 6.3V17h-13z" fill="#5aa0d6" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
+      <rect x="8.2" y="11.2" width="3.6" height="5.8" rx=".8" fill="#f7f1e1" stroke={INK} strokeWidth=".8" />
+    </svg>
+  );
+}
+export function CityIcon({ size = 17 }: { size?: number }) {
+  return (
+    <svg className="sico" viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" focusable="false">
+      <path d="M2.500 17V9.500h5V17z" fill="#2f6fb0" stroke={INK} strokeWidth="1.200" strokeLinejoin="round" />
+      <path d="M7.500 17V7.500L12 3l4.500 4.500V17z" fill="#5aa0d6" stroke={INK} strokeWidth="1.200" strokeLinejoin="round" />
+      <rect x="10.600" y="11.500" width="2.800" height="5.500" rx=".6" fill="#f7f1e1" stroke={INK} strokeWidth=".7" />
+    </svg>
+  );
+}
 /** Stat pill: icon + number with an aria-label/tooltip. */
 export function Stat({ icon, n, label, hold, testid, className }: { icon: React.ReactNode; n: React.ReactNode; label: string; hold?: boolean; testid?: string; className?: string }) {
   return <span className={'stat' + (hold ? ' hold' : '') + (className ? ' ' + className : '')} title={label} aria-label={`${label}: ${typeof n === 'object' ? '' : n}`} data-testid={testid}>{icon}<b>{n}</b></span>;

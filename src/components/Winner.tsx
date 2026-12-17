@@ -1,5 +1,5 @@
 'use client';
-import { ArmyIcon, RoadIcon } from './Icons';
+import { ArmyIcon, CityIcon, DevIcon, HouseIcon, ProgressIcon, RoadIcon, ShieldIcon } from './Icons';
 import { useState } from 'react';
 import type { ClientState } from '@/engine';
 import { CARD_KINDS, GAIN_SOURCES, LOSS_SOURCES, type CardKind, type GameStats, type VpParts } from '@/engine';
@@ -9,18 +9,18 @@ import './winner.css';
 /** Game-over screen: winner, standings with VP breakdown, and stats tabs (dice, resources, timeline). Seated humans can tap Rematch; spectators just see the result. */
 type Tab = 'standings' | 'dice' | 'resources' | 'timeline';
 
-const VP_ITEMS: { k: keyof VpParts; label: string; icon: string; color: string; always?: boolean }[] = [
-  { k: 'settlements', label: 'Settlements', icon: '🏠', color: '#5aa0d6', always: true },
-  { k: 'cities', label: 'Cities (2 VP each)', icon: '🏙️', color: '#2f6fb0', always: true },
-  { k: 'longestRoad', label: 'Longest Road', icon: '🛣️', color: '#c98a2b', always: true },
-  { k: 'largestArmy', label: 'Largest Army', icon: '⚔️', color: '#b5473a', always: true },
-  { k: 'vpCards', label: 'VP cards', icon: '🎴', color: '#8a5cc2', always: true },
+const VP_ITEMS: { k: keyof VpParts; label: string; icon: React.ReactNode; color: string; always?: boolean }[] = [
+  { k: 'settlements', label: 'Settlements', icon: <HouseIcon size={16} />, color: '#5aa0d6', always: true },
+  { k: 'cities', label: 'Cities (2 VP each)', icon: <CityIcon size={16} />, color: '#2f6fb0', always: true },
+  { k: 'longestRoad', label: 'Longest Road', icon: <RoadIcon size={16} />, color: '#c98a2b', always: true },
+  { k: 'largestArmy', label: 'Largest Army', icon: <ArmyIcon size={16} />, color: '#b5473a', always: true },
+  { k: 'vpCards', label: 'VP cards', icon: <DevIcon size={16} />, color: '#8a5cc2', always: true },
   { k: 'bonus', label: 'Island / bonus', icon: '🏝️', color: '#2aa198' },
   { k: 'cloth', label: 'Cloth', icon: '🧵', color: '#e68ab8' },
-  { k: 'defenders', label: 'Defender tokens', icon: '🛡️', color: '#6b8e23' },
+  { k: 'defenders', label: 'Defender tokens', icon: <ShieldIcon size={16} />, color: '#6b8e23' },
   { k: 'merchant', label: 'Merchant', icon: '⚖️', color: '#d4a017' },
   { k: 'metropolis', label: 'Metropolis', icon: '🏛️', color: '#7b3f98' },
-  { k: 'progressVp', label: 'Progress VP', icon: '📜', color: '#a0522d' },
+  { k: 'progressVp', label: 'Progress VP', icon: <ProgressIcon size={16} />, color: '#a0522d' },
   { k: 'other', label: 'Other', icon: '✨', color: '#888' },
 ];
 const KIND_COLOR: Record<CardKind, string> = { brick: '#c4552d', lumber: '#2f7a3a', wool: '#9bd45a', grain: '#e8c43a', ore: '#8a8f98', paper: '#b08ad8', cloth: '#e68ab8', coin: '#4aa3c9' };
@@ -50,11 +50,18 @@ function DailyResult({ s, room }: { s: ClientState; room: RoomView }) {
 
 export default function Winner({ s, room, send }: { s: ClientState; room: RoomView; send: (m: object) => void }) {
   const [tab, setTab] = useState<Tab>('standings');
+  const [peek, setPeek] = useState(false); // collapse the sheet to a pill so the final board is visible
   const ranked = [...s.players].sort((a, b) => b.vp - a.vp || a.id - b.id);
   const seated = room.mySeat !== null;
   const st = s.stats && s.stats.rolls > 0 ? s.stats : null;
   const winner = s.players[s.winner!];
   const tabs: [Tab, string][] = [['standings', 'Standings'], ...(st ? [['dice', 'Dice'], ['resources', 'Cards'], ['timeline', 'Timeline']] as [Tab, string][] : [])];
+  if (peek) return (
+    <div className="wn-pill" data-testid="winner-pill" role="status">
+      <span className="wn-pill-t">🏆 {winner.name} wins · {winner.vp} VP</span>
+      <button className="cta" data-testid="show-results" onClick={() => setPeek(false)}>Results</button>
+    </div>
+  );
   return (
     <div className="modal win" data-testid="winner"><div className="panel wn">
       <div className="wn-head">
@@ -63,6 +70,7 @@ export default function Winner({ s, room, send }: { s: ClientState; room: RoomVi
           <h2 data-testid="winner-name">{winner.name} wins!</h2>
           <div className="wn-sub">{winner.vp} VP · {s.turn} turns · game {room.code}</div>
         </div>
+        <button className="wn-board" data-testid="view-board" onClick={() => setPeek(true)} aria-label="View the final board">🗺 Board</button>
       </div>
       {room.daily && <DailyResult s={s} room={room} />}
       <div className="wn-tabs" role="tablist">

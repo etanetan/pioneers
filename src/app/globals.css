@@ -890,3 +890,43 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .gv.gv.gv .hand, .gv.gv.gv .handhint { right: 286px; }
   .actions .dice { gap: 4px; padding: 3px 8px 5px 6px; } .actions .dice b { font-size: 20px; }
 }
+
+/* X-021 final2: phone portrait chat/log buttons = 40px round column hugging the left edge, bottom-aligned with the dice/action row (never over hexes/ports);
+   tap target stays 44px via ::after. The action row gives up ~18px at <=400px so the lane is always free. */
+@media (max-width: 820px) and (min-height: 501px), (max-width: 599px) {
+  .gv.gv.gv .floatbtns { top: auto; transform: none; flex-direction: column-reverse; gap: 6px; left: calc(4px + env(safe-area-inset-left)); bottom: calc(var(--strip-h) + 18px + env(safe-area-inset-bottom)); }
+  .gv.gv.gv .fbtn { width: 40px; height: 40px; min-height: 40px; }
+  .gv.gv.gv .fbtn::after { content: ''; position: absolute; inset: -2px; }
+  .gv.gv.gv .fbtn svg { width: 20px; height: 20px; }
+  .gv.gv.gv .udot { top: -1px; right: -1px; width: 12px; height: 12px; }
+  .gv .feed.fsheet { left: calc(52px + env(safe-area-inset-left)); width: min(320px, calc(100vw - 60px)); }
+}
+@media (max-width: 400px) and (min-height: 501px) {
+  .gv.gv.gv { --bs: 48px; }
+  .gv.gv.gv .actions { gap: 4px; } .gv.gv.gv .cbtns { gap: 4px; }
+  .gv.gv.gv .actions .dice { padding: 4px 8px 6px 6px; gap: 5px; }
+}
+
+/* X-021 final2: landscape phones — dice >=44px, buttons >=48px (portrait sizes), hint moved off the board's bottom edge into the empty bottom-right corner,
+   board gets the 20px back, compact player tiles so 5-6 players fit without scrolling. */
+@media (max-height: 500px) and (min-width: 600px) {
+  :root { --ds: 44px; --bs: 48px; }
+  .gv.gv.gv .actions { gap: 6px; bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .gv.gv.gv .cbtns { gap: 4px; }
+  .gv.gv.gv .actions .dice { gap: 5px; padding: 3px 8px 5px 6px; } .gv.gv.gv .actions .dice b { font-size: 24px; }
+  .gv.gv.gv .hand, .gv.gv.gv .handhint { right: 322px; }
+  .gv.gv.gv .players { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .gv.gv.gv .players .pp { padding: 2px 4px; gap: 1px; }
+  .gv.gv.gv .players .ptag { height: 18px; } .gv.gv.gv .players .ptag .vp { width: 16px; height: 16px; font-size: 10px; }
+  .gv.gv.gv .players .ps { height: 17px; line-height: 17px; }
+  .gv.gv.gv .boardwrap, .gv.gv.gv:not([data-ck]):not([data-many]) .boardwrap { inset: 38px 188px calc(var(--strip-h) + 8px) 60px; }
+  .gv.gv.gv[data-ck] .boardwrap { inset: 78px 188px calc(var(--strip-h) + 8px) 60px; }
+  .gv.gv.gv .promptbox { left: auto; right: 188px; transform: none; align-items: flex-end; bottom: calc(var(--strip-h) + 1px); max-width: min(230px, 34vw); }
+  .gv.gv.gv .promptbox .prompt, .gv.gv.gv .promptbox .hintline { text-align: right; }
+}
+/* landscape phones, 6 players: two tile columns so nobody scrolls (the board is height-limited there, the extra width is free) */
+@media (max-height: 500px) and (min-width: 600px) {
+  .gv.gv.gv .players:has(> .pp:nth-child(6)) { width: 340px; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 4px; }
+  .gv.gv.gv:has(.players > .pp:nth-child(6)) .boardwrap { right: 350px; }
+  .gv.gv.gv:has(.players > .pp:nth-child(6)) .promptbox { right: 6px; bottom: calc(66px + env(safe-area-inset-bottom)); max-width: 336px; }
+}

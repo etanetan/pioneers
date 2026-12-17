@@ -36,7 +36,7 @@ export interface RoomView {
   botDue: number | null; botSeat: number | null; // bot pacing: due time of the next bot action + which bot is up
   /** F-006: a human the game is waiting on who has not polled for STALL_WARN_MS; `skippable` once offline for STALL_SKIP_MS (any seated human may then auto-play their move). */
   stall: { seat: number; offlineMs: number; skippable: boolean } | null;
-  daily: { date: string; label: string; turns: number } | null;
+  daily?: { date: string; label: string; turns: number } | null;
 }
 /** F-006 offline-actor thresholds (ms since the seat last polled). */
 export const STALL_WARN_MS = 60000, STALL_SKIP_MS = 120000;

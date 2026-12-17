@@ -4,6 +4,7 @@ import { Hub } from '../server/hub';
 import { MemoryBackend } from '../server/memory-backend';
 import { dailyOp, roomOp } from '../server/room-service';
 import { apply, newGame, actorFor } from '../src/engine';
+import { totalVP } from '../src/engine';
 import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
 import { nextBotStep, botRng } from '../src/bots';
 
@@ -39,6 +40,16 @@ describe('daily game', () => {
       expect(r1.length).toBeGreaterThan(10);
       expect(r2.slice(0, r1.length)).toEqual(r1.slice(0, r2.length));
     }
+  });
+  it('how far in the game you land varies by date, and nobody is about to win', () => {
+    const shares = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const { state } = buildDaily(new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10));
+      const lead = Math.max(...state.players.map(p => totalVP(state, p.id)));
+      expect(state.phase).toBe('roll'); expect(lead).toBeLessThan(state.vpTarget);
+      shares.add(String(Math.round(state.turn / state.players.length)));
+    }
+    expect(shares.size).toBeGreaterThan(5);
   });
   it('a game without fixedDice is unchanged (no diceRng)', () => {
     expect(newGame(5, ['a', 'b', 'c']).diceRng).toBeUndefined();

@@ -1,4 +1,4 @@
-import { GameState, ScenarioId, apply, newGame } from '../engine';
+import { GameState, ScenarioId, apply, newGame, totalVP } from '../engine';
 import { BotLevel, botRng, nextBotStep } from './index';
 
 /** Daily game: same mode, board, bots and dice for everyone on a given date (UTC). You take seat 0 mid-game and race for the fewest turns. */
@@ -12,8 +12,14 @@ export const DAILY_MODES: DailyMode[] = [
   { id: 'sf4', label: 'Seafarers: Four Islands · 4 players', scenario: 'fourIslands', ck: false, players: 4 },
   { id: 'cksf3', label: 'Cities & Knights + Seafarers · 3 players', scenario: 'newShores', ck: true, players: 3 },
 ];
-/** Turns the bots play before you jump in (your own turns, roughly). */
-export const DAILY_WARMUP_ROUNDS = 6;
+/** How far in the game you land varies by date: the bots play until the leader holds this share of the VP target (50-80%), so some days
+ *  are mid-game, some are a late-game sprint. Min rounds and a round cap keep odd days sane. */
+export const DAILY_PROGRESS_MIN = 0.5, DAILY_PROGRESS_MAX = 0.8;
+export const DAILY_MIN_ROUNDS = 6, DAILY_MAX_ROUNDS = 40;
+/** Never start the human when someone is already within this many VP of winning. */
+export const DAILY_MAX_LEAD_GAP = 2;
+export const dailyProgress = (date: string): number => DAILY_PROGRESS_MIN + ((hash(`progress-${date}`) % 1000) / 1000) * (DAILY_PROGRESS_MAX - DAILY_PROGRESS_MIN);
+
 export const DAILY_BOT_LEVEL: BotLevel = 'smart';
 
 export function isDateKey(d: unknown): d is string { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d); }
@@ -34,17 +40,22 @@ export function dailyMode(date: string): DailyMode {
 export const DAILY_NAMES = ['You', 'Ada (bot)', 'Bram (bot)', 'Cleo (bot)'];
 
 /** Build the day's starting position: bots play every seat until seat 0 is about to roll after the warm-up. Deterministic in `date`. */
-export function buildDaily(date: string): { state: GameState; mode: DailyMode; seed: number } {
-  const mode = dailyMode(date), seed = dailySeed(date);
+export function buildDaily(date: string): { state: GameState; mode: DailyMode; seed: number; progress: number } {
+  const mode = dailyMode(date), seed = dailySeed(date), progress = dailyProgress(date);
   const names = DAILY_NAMES.slice(0, mode.players);
   let s = newGame(seed, names, { scenario: mode.scenario, ck: mode.ck, rollForFirst: true, fixedDice: seed });
   const lv: Record<number, BotLevel> = {}; names.forEach((_, i) => (lv[i] = DAILY_BOT_LEVEL));
   const rnd = botRng(seed * 7919 + 13);
-  let setupDone = false, n = 0;
+  let setupDone = false, n = 0, snap: GameState | null = null;
   for (let i = 0; i < 20000; i++) {
-    if (s.phase === 'over') throw new Error('daily: game ended during warm-up');
+    if (s.phase === 'over') { if (!snap) throw new Error('daily: game ended during warm-up'); s = snap; break; } // a bot won between your turns: start from your last turn instead
     if (s.phase !== 'setup' && s.phase !== 'ports') setupDone = true;
-    if (setupDone && s.phase === 'roll' && s.current === 0 && s.turn > mode.players * DAILY_WARMUP_ROUNDS) break;
+    if (setupDone && s.phase === 'roll' && s.current === 0) {
+      snap = s;
+      const lead = Math.max(...s.players.map(p => totalVP(s, p.id)));
+      if (s.turn > mode.players * DAILY_MIN_ROUNDS && lead >= Math.ceil(progress * s.vpTarget)) break;
+      if (lead >= s.vpTarget - DAILY_MAX_LEAD_GAP || s.turn > mode.players * DAILY_MAX_ROUNDS) break; // too close to the end / too slow: start now
+    }
     const step = nextBotStep(s, lv, rnd);
     if (!step) throw new Error('daily: bots stalled');
     const r = apply(s, step.action);
@@ -52,5 +63,5 @@ export function buildDaily(date: string): { state: GameState; mode: DailyMode; s
     s = r.state; n++;
   }
   s.log = s.log.slice(-30);
-  return { state: s, mode, seed };
+  return { state: s, mode, seed, progress };
 }
