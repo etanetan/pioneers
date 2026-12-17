@@ -2,7 +2,7 @@
 - type: bug
 - priority: P1
 - area: mobile
-- status: done (HASH)
+- status: done (0aab189)
 ## What's wrong / what to improve
 `.topbar` is one non-wrapping flex row of chips: Game code, VP, role (`You: player 1` / `Spectating`), scenario banner (`⛵ Rules ▾`), sound, chat (and the `Reconnecting…` warning chip appended in GameView.tsx:289). In 6p Seafarers and C&K it is wider than the phone: sound x 403-435 and chat x 440-476 on a 390px screen, banner half cut. So on those phones the chat button is unreachable, and when the connection drops the Reconnecting chip is clipped to 'Re' (seen at 360 in C&K). Base 4p fits.
 ## Steps to reproduce (or where to look)
