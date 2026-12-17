@@ -6,6 +6,7 @@ import AuthForm from './Auth';
 import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
 import { ckVpTarget, hasScenario56 } from '@/engine';
 import type { ScenarioId } from '@/engine';
+import DailyBoard from './DailyBoard';
 import Disclaimer from './Disclaimer';
 
 export default function Home() {
@@ -59,6 +60,7 @@ export default function Home() {
             <p className="hint">4 players, 3 smart bots, 10 VP. Starts right away.{quickErr && <b> {quickErr}</b>}</p>
             <button className="cta" data-testid="daily-game" disabled={dailyBusy} onClick={daily}>{dailyBusy ? 'Loading…' : '📅 Daily game'}</button>
             <p className="hint">One shared puzzle a day: dropped into a mid-game position against bots, same board and dice rolls for everyone. Win in the fewest turns, then share your score.</p>
+            <DailyBoard />
             <h3>Custom game</h3>
             <div className="sl">Game</div>
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />

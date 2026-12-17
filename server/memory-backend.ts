@@ -1,4 +1,4 @@
-import type { Backend } from './backend';
+import type { Backend, DailyScore } from './backend';
 import { hashPassword, newToken, verifyPassword } from './backend';
 import type { User } from './store';
 
@@ -14,11 +14,13 @@ interface MemState {
   pub: Set<string>;
   hits: Map<string, { n: number; until: number }>;
   idem: Map<string, number>;
+  daily: Map<string, Map<number, DailyScore>>;
 }
 
 const g = globalThis as any;
 function state(): MemState {
   if (!g.__pioneersMemory) g.__pioneersMemory = { uid: 0, users: new Map(), passes: new Map(), unames: new Map(), sessions: new Map(), rooms: new Map(), seen: new Map(), mine: new Map(), pub: new Set(), hits: new Map(), idem: new Map() } as MemState;
+  if (!g.__pioneersMemory.daily) g.__pioneersMemory.daily = new Map();
   return g.__pioneersMemory as MemState;
 }
 
@@ -54,6 +56,12 @@ export class MemoryBackend implements Backend {
     const u = this.s.users.get(userId); if (!u || u.isGuest) return;
     u.games += 1; if (won) u.wins += 1;
   }
+
+  async submitDailyScore(date: string, s: DailyScore): Promise<boolean> {
+    let m = this.s.daily.get(date); if (!m) this.s.daily.set(date, (m = new Map()));
+    if (m.has(s.userId)) return false; m.set(s.userId, s); return true;
+  }
+  async dailyScores(date: string): Promise<DailyScore[]> { return [...(this.s.daily.get(date)?.values() ?? [])]; }
 
   async getRoomWithSeen(code: string): Promise<{ json: string | null; seen: Record<number, number> }> {
     return { json: this.s.rooms.get(code) ?? null, seen: { ...(this.s.seen.get(code) ?? {}) } };

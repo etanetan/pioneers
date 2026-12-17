@@ -1,12 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { RedisBackend } from '../server/redis-backend';
+import { FakeRedis } from './fake-redis';
 import { Store } from '../server/db';
 import { Hub } from '../server/hub';
 import { MemoryBackend } from '../server/memory-backend';
-import { dailyOp, roomOp } from '../server/room-service';
+import { dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
 import { apply, newGame, actorFor } from '../src/engine';
 import { totalVP } from '../src/engine';
 import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
-import { nextBotStep, botRng } from '../src/bots';
+import { nextBotStep, botRng, pendingActors } from '../src/bots';
+import { rankDaily } from '../server/backend';
 
 const rollsOf = (s0: any, seedBots: number, maxRolls: number) => {
   let s = s0; const lv: any = {}; s.players.forEach((_: any, i: number) => (lv[i] = 'smart')); const rnd = botRng(seedBots);
@@ -66,5 +69,43 @@ describe('daily game', () => {
     expect(roll.body.error).toBeUndefined(); expect(roll.body.room.daily.turns).toBe(1);
     const rm = await roomOp(backend, r1.body.code, u, { t: 'rematch' }, { fast: true, now });
     expect(rm.body.error).toMatch(/daily/);
+  });
+  it('finished daily games post one score; leaderboard ranks winners by fewest turns', async () => {
+    const backend = new MemoryBackend(); const store = new Store(':memory:');
+    const u = store.createGuest('Gus'); const now = Date.parse('2026-12-17T15:00:00Z');
+    const code = (await dailyOp(backend, u, now)).body.code;
+    const rnd = botRng(3); let over = false;
+    for (let i = 0; i < 6000 && !over; i++) {
+      const s = JSON.parse((await backend.getRoomWithSeen(code)).json!).state;
+      if (s.phase === 'over') break;
+      const lv: any = { 0: 'smart', 1: 'smart', 2: 'smart' };
+      const step = nextBotStep(s, lv, rnd)!;
+      if (actorFor(s, step.action) === 0) {
+        const r = await roomOp(backend, code, u, { t: 'action', action: step.action }, { fast: true, now, maxSteps: 1 });
+        expect(r.body.error).toBeUndefined(); over = r.body.room.game.phase === 'over';
+      } else await roomOp(backend, code, u, null, { fast: true, now, maxSteps: 1 });
+    }
+    const room = JSON.parse((await backend.getRoomWithSeen(code)).json!);
+    expect(room.status).toBe('over');
+    const b = await dailyBoardOp(backend, u, null, now);
+    expect(b.body.players).toBe(1); expect(b.body.me.turns).toBe(room.daily.turns); expect(b.body.me.won).toBe(room.state.winner === 0);
+    const again = await backend.submitDailyScore('2026-12-17', { userId: u.id, name: 'x', won: true, turns: 1, vp: 10, at: 1 });
+    expect(again).toBe(false);
+  });
+  it('rankDaily: winners by turns, ties by VP then time, losers last', () => {
+    const r = (userId: number, won: boolean, turns: number, vp: number, at = 0) => ({ userId, name: 'n' + userId, won, turns, vp, at });
+    expect(rankDaily([r(1, false, 9, 9), r(2, true, 12, 10), r(3, true, 8, 10), r(4, true, 8, 11), r(5, true, 8, 11, -1)]).map(x => x.userId)).toEqual([5, 4, 3, 2, 1]);
+  });
+  it('redis backend: first score per user/date sticks, expires, and round-trips', async () => {
+    const fr = new FakeRedis(); vi.stubGlobal('fetch', fr.fetch);
+    try {
+      const b = new RedisBackend('http://fake', 'tok');
+      expect(await b.submitDailyScore('2026-12-17', { userId: 7, name: 'A', won: true, turns: 9, vp: 10, at: 1 })).toBe(true);
+      expect(await b.submitDailyScore('2026-12-17', { userId: 7, name: 'A', won: true, turns: 3, vp: 10, at: 2 })).toBe(false);
+      await b.submitDailyScore('2026-12-17', { userId: 8, name: 'B', won: false, turns: 12, vp: 6, at: 3 });
+      const rows = await b.dailyScores('2026-12-17');
+      expect(rows.map(r => [r.userId, r.turns]).sort()).toEqual([[7, 9], [8, 12]]);
+      expect(fr.ttl.get('p:daily:2026-12-17')).toBe(45 * 86400);
+    } finally { vi.unstubAllGlobals(); }
   });
 });

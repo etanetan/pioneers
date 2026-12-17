@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ClientState } from '@/engine';
 import { CARD_KINDS, GAIN_SOURCES, LOSS_SOURCES, type CardKind, type GameStats, type VpParts } from '@/engine';
 import type { RoomView } from '@/lib/api';
+import DailyBoard from './DailyBoard';
 import './winner.css';
 
 /** Game-over screen: winner, standings with VP breakdown, and stats tabs (dice, resources, timeline). Seated humans can tap Rematch; spectators just see the result. */
@@ -45,6 +46,7 @@ function DailyResult({ s, room }: { s: ClientState; room: RoomView }) {
   return <div className="wn-daily" data-testid="daily-result">
     <pre style={{ whiteSpace: 'pre-wrap', margin: '0 0 8px', font: 'inherit' }}>{text}</pre>
     <button className="cta" data-testid="daily-share" onClick={share}>{copied ? 'Copied!' : 'Share result'}</button>
+    <DailyBoard showMode={false} refreshKey={1} />
   </div>;
 }
 

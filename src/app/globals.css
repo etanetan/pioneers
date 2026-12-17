@@ -930,3 +930,7 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .gv.gv.gv:has(.players > .pp:nth-child(6)) .boardwrap { right: 350px; }
   .gv.gv.gv:has(.players > .pp:nth-child(6)) .promptbox { right: 6px; bottom: calc(66px + env(safe-area-inset-bottom)); max-width: 336px; }
 }
+
+/* spectators have no hand strip: reclaim its height for the board; their dice use the same dark tray as the players' */
+.gv[data-spec] { --strip-h: 0px; }
+.gv[data-spec] .actions.specdice { pointer-events: none; }

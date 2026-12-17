@@ -1,4 +1,4 @@
-import type { Backend } from './backend';
+import type { Backend, DailyScore } from './backend';
 import { hashPassword, newToken, verifyPassword } from './backend';
 import type { User } from './store';
 
@@ -86,6 +86,18 @@ export class RedisBackend implements Backend {
     if (!u || u.isGuest) return;
     u.games += 1; u.wins += won ? 1 : 0;
     await this.putUser(u);
+  }
+
+  async submitDailyScore(date: string, s: DailyScore): Promise<boolean> {
+    const key = `p:daily:${date}`;
+    const [added] = await this.r.pipeline([['HSETNX', key, String(s.userId), JSON.stringify(s)], ['EXPIRE', key, 45 * 86400]]);
+    return Number(added) === 1;
+  }
+  async dailyScores(date: string): Promise<DailyScore[]> {
+    const flat = ((await this.r.cmd('HGETALL', `p:daily:${date}`)) as string[] | null) ?? [];
+    const out: DailyScore[] = [];
+    for (let i = 1; i < flat.length; i += 2) { try { out.push(JSON.parse(flat[i])); } catch { /* skip */ } }
+    return out;
   }
 
   async getRoomWithSeen(code: string): Promise<{ json: string | null; seen: Record<number, number> }> {
