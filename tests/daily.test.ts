@@ -9,6 +9,7 @@ import { apply, newGame, actorFor } from '../src/engine';
 import { totalVP } from '../src/engine';
 import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
 import { nextBotStep, botRng, pendingActors } from '../src/bots';
+import plan from '../src/bots/daily-plan.json';
 import { rankDaily } from '../server/backend';
 
 const rollsOf = (s0: any, seedBots: number, maxRolls: number) => {
@@ -107,5 +108,12 @@ describe('daily game', () => {
       expect(rows.map(r => [r.userId, r.turns]).sort()).toEqual([[7, 9], [8, 12]]);
       expect(fr.ttl.get('p:daily:2026-12-17')).toBe(45 * 86400);
     } finally { vi.unstubAllGlobals(); }
+  });
+  it('precomputed plan: every planned date passed the winnability gate and rebuilds to the same start', () => {
+    const dates = Object.keys(plan as any);
+    expect(dates.length).toBeGreaterThanOrEqual(90);
+    for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.5);
+    const a = buildDaily('2026-12-17'), b = buildDaily('2026-12-17');
+    expect(a.winRate).toBeGreaterThanOrEqual(0.5); expect(a.state.turn).toBe((plan as any)['2026-12-17'].turn); expect(a).toBe(b);
   });
 });
