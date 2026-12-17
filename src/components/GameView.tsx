@@ -207,6 +207,25 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // which build buttons have anywhere to build (disable the rest — no dead-end tap)
   const [buildNote, setBuildNote] = useState('');
   useEffect(() => { if (!buildNote) return; const t = setTimeout(() => setBuildNote(''), 2600); return () => clearTimeout(t); }, [buildNote]);
+  // a trade between two OTHER players (or watched as a spectator) just completed: brief non-blocking confirmation, since the log is behind a sheet on phones
+  const [tradeNote, setTradeNote] = useState('');
+  const lastTrade = useRef<{ t: NonNullable<typeof s.trade>; log: number } | null>(null);
+  useEffect(() => {
+    const prev = lastTrade.current;
+    if (prev && !s.trade) {
+      const line = s.log[s.log.length - 1] ?? '';
+      const m = s.log.length > prev.log ? /^(.+) trades with (.+)\.$/.exec(line) : null;
+      const nm = (n: string) => n.replace(/ \(bot\)$/, '');
+      const pa = m && s.players.findIndex(x => x.name === m[2]);
+      if (m && pa !== null && pa >= 0 && me !== prev.t.from && me !== pa) {
+        const c = (h: Partial<Record<string, number>>) => Object.entries(h).filter(([, n]) => n).map(([k, n]) => `${n} ${(RES_NAME[k] ?? k).toLowerCase()}`).join(' + ');
+        const r = prev.t.responses[pa];
+        setTradeNote(`${nm(m[1])} traded ${r?.kind === 'counter' ? '' : `${c(prev.t.give)} for ${c(prev.t.get)} `}with ${nm(m[2])}`);
+      }
+    }
+    lastTrade.current = s.trade ? { t: s.trade, log: s.log.length } : null;
+  }, [s.trade, s.log, s.players, me]);
+  useEffect(() => { if (!tradeNote) return; const t = setTimeout(() => setTradeNote(''), 3200); return () => clearTimeout(t); }, [tradeNote]);
   const spotOk = useMemo(() => {
     const none = { road: false, ship: false, settlement: false, city: false };
     if (!myTurn || !bp) return none;
@@ -316,6 +335,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {room.stall && s.phase !== 'over' && s.players[room.stall.seat] && <StallBanner room={room} send={send} />}
       {error && <div className="toast" data-testid="toast">{error}</div>}
       {!error && buildNote && <div className="toast hint" data-testid="build-note" role="status">{buildNote}</div>}
+      {!error && !buildNote && tradeNote && <div className="toast hint" data-testid="trade-note" role="status">{tradeNote}</div>}
 
       {/* scenario state chips + contextual controls: road/ship toggle, move-ship, pirate-to-frame, wonders */}
       {sc && (
@@ -713,7 +733,7 @@ function Dice({ d, ev }: { d: [number, number]; ev?: string | null }) {
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {
   const [col, setCol] = useState(false);
-  const t = s.trade; if (!t || me === null) return null;
+  const t = s.trade; if (!t) return null;
   const from = s.players[t.from];
   const chev = <button className="tb-chev" data-testid="trade-collapse" aria-label={col ? 'Expand offer' : 'Collapse offer'} aria-expanded={!col} onClick={() => setCol(!col)}>{col ? '▾' : '▴'}</button>;
   if (me === t.from) {
@@ -739,7 +759,23 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
       </div>
     );
   }
-  if (!t.to.includes(me)) return <div className="tradeban"><b>{from.name}</b> is trading with others.</div>;
+  if (me === null || !t.to.includes(me)) { // spectators and players not asked: watch the offer read-only
+    const nm = (p: number) => s.players[p].name.replace(/ \(bot\)$/, '');
+    return (
+      <div className="tradeban watching" data-testid="trade-watch">
+        <div className="tb-head tb-one"><div className="tb-line"><span className="dot" style={{ background: from.color }} aria-label={from.name} /><b className="tb-from">{nm(t.from)}</b><span className="tb-arrow red" aria-label="gives">⬆</span><CardRow h={t.give} small /><span className="tb-arrow green" aria-label="wants">⬇</span><CardRow h={t.get} small /></div>{chev}</div>
+        {!col && <div className="tb-resps tb-inline">
+          {t.to.map(p => { const r = t.responses[p]; return (
+            <div key={p} className="resp" style={{ borderLeftColor: s.players[p].color }}><b><span className="dot" style={{ background: s.players[p].color }} />{nm(p)}</b>
+              {!r && <span className="hint">…</span>}
+              {r?.kind === 'reject' && <span className="no">declined</span>}
+              {r?.kind === 'accept' && <span className="yes">accepted</span>}
+              {r?.kind === 'counter' && <span className="yes">counter: <CardRow h={r.give!} small /> ⇄ <CardRow h={r.get!} small /></span>}
+            </div>); })}
+        </div>}
+      </div>
+    );
+  }
   const r = t.responses[me]; const hand = allCards(s.players[me]);
   const need = kindsOf(s).filter(k => hand[k] < (t.get[k] ?? 0));
   const can = need.length === 0;
