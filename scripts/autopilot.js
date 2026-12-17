@@ -18,10 +18,12 @@ setInterval(() => {
   else if (/roll the dice/.test(prompt)) { const r = q('[data-testid=roll]'); if (r && !r.disabled) r.click(); }
   else if (/free road/.test(prompt)) { const s = spots('edge')[0]; if (s) click(s); }
   else if (/^Your turn$/.test(prompt)) {
-    const active = ['city', 'settlement', 'road'].find(k => q(`[data-testid=build-${k}]`)?.classList.contains('on'));
-    if (active) { const s = [...spots('vertex'), ...spots('edge')][0]; if (s) click(s); else { q(`[data-testid=build-${active}]`).click(); A.skip.add(active); } return; }
-    for (const k of ['city', 'settlement', 'road']) { const b = q(`[data-testid=build-${k}]`); if (b && !b.disabled && !A.skip.has(k)) { b.click(); return; } }
-    const d = q('[data-testid=buy-dev]'); if (d && !d.disabled) { d.click(); return; }
+    const ob = q('[data-testid=open-build]'), menu = q('[data-testid=build-menu]');
+    if (ob && ob.classList.contains('on') && !menu) { const s = [...spots('vertex'), ...spots('edge')][0]; if (s) click(s); else ob.click(); return; }
+    if (ob && !ob.disabled && !menu) { ob.click(); return; }
+    for (const k of ['city', 'settlement', 'road']) { const b = q(`[data-testid=build-${k}]`); if (b && b.getAttribute('aria-disabled') !== 'true') { b.click(); return; } }
+    const d = q('[data-testid=buy-dev]'); if (d && d.getAttribute('aria-disabled') !== 'true') { d.click(); return; }
+    if (menu) ob.click();
     if (A.endTurn) { const e = q('[data-testid=end-turn]'); if (e && !e.disabled) e.click(); }
   }
 }, 300);

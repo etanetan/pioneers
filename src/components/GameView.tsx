@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COMMODITIES, COSTS, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
+import { COMMODITIES, COSTS, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
@@ -15,7 +15,8 @@ import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
 import Disclaimer from './Disclaimer';
-import GameFx, { SoundToggle, useDiceShuffle } from './Fx';
+import GameFx, { useDiceShuffle } from './Fx';
+import Hud from './Hud';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
 type Victim = { hex: number; kind: 'robber' | 'pirate'; via?: number };
@@ -251,6 +252,20 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     return myTurn ? 'Your turn' : `${nm(s.current)}'s turn`;
   })();
 
+  const mustAct = me !== null && s.phase !== 'over' && (iOweDiscard || iOweGold || (myTurn && (setup || portsPhase || s.phase === 'robber' || s.phase === 'roadBuilding')) || (!!ck && ((s.phase === 'respond' && q0?.player === me) || (s.phase === 'displace' && ck.displaced?.player === me))));
+  const chipLabel = (() => {
+    if (s.phase === 'over') return '';
+    if (s.phase === 'discard') return iOweDiscard ? 'Discarding' : 'Waiting';
+    if (setup) return `Placing ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : 'Road'}`;
+    if (s.phase === 'roll') return myTurn ? 'Your Turn' : 'Rolling';
+    if (s.phase === 'robber') return 'Moving Robber';
+    if (s.phase === 'roadBuilding') return 'Placing Road';
+    if (s.phase === 'gold') return 'Picking Gold';
+    if (s.phase === 'sbp') return 'Special Build';
+    if (s.phase === 'respond') return 'Responding';
+    if (s.phase === 'displace') return 'Moving Knight';
+    return myTurn ? 'Your Turn' : 'Playing';
+  })();
   const hint = ckPick ? 'Tap a glowing target on the board — ✕ Cancel at the top' : nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc });
   // bot pacing: server exposes the bot that is up and its due time -> show "<name> is thinking…" until it acts
   const botThink = room.botSeat !== null && room.botDue !== null && s.phase !== 'over' && s.players[room.botSeat]
@@ -281,24 +296,21 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <div className="topbar">
-        <div className="chip" data-testid="code-chip"><span className="gword">Game </span><b>{room.code}</b></div>
-        <div className="chip">🏆 {s.vpTarget}<span className="vpword"> VP</span></div>
+      <Hud s={s} code={room.code} mine={mine} unread={unread} onChat={() => setFeedOpen(true)} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
+      <div className="promptbox">
+        <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
+        {s.phase !== 'over' && (botThink
+          ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
+          : <div className="hintline" data-testid="next-hint">{hint}</div>)}
+      <div className="topbar" data-testid="topbar">
         {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
         {ckPick && <button className="chip warn" data-testid="pick-cancel" onClick={() => setCkPick(null)}>✕ Cancel</button>}
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         <Timer room={room} />
-        <SoundToggle />
         {!connected && <div className="chip warn reconn" data-testid="reconnecting">Reconnecting…</div>}
-        <button className="chip mobonly" data-testid="feed-toggle" onClick={() => setFeedOpen(!feedOpen)}>💬{unread > 0 && !feedOpen ? <i className="unread" data-testid="unread">{unread}</i> : null}</button>
       </div>
-      <div className="promptbox">
-        <div className={'prompt' + (myTurn ? ' mine' : '')} data-testid="prompt">{prompt}</div>
-        {s.phase !== 'over' && (botThink
-          ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
-          : <div className="hintline" data-testid="next-hint">{hint}</div>)}
       </div>
       {room.stall && s.phase !== 'over' && s.players[room.stall.seat] && <StallBanner room={room} send={send} />}
       {error && <div className="toast" data-testid="toast">{error}</div>}
@@ -326,17 +338,17 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         </div>
       )}
 
-      <Players s={s} room={room} />
+      <Players s={s} room={room} chipLabel={chipLabel} />
       {ck && <CkHud s={s} onOpen={() => me !== null && setCkTab('knights')} />}
       <Feed s={s} room={room} send={send} open={feedOpen} setOpen={setFeedOpen} />
       <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
 
-      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} />}
+      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
       {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
-      {s.dice && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={ck ? ck.eventDie : undefined} />}
+      {s.dice && !(mine && hand) && <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={ck ? ck.eventDie : undefined} />}
 
       {panel && mine && hand && <TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} />}
       {iOweDiscard && hand && (ck ? <CkDiscardModal owe={s.discards[me!]} s={s} me={me!} act={act} /> : <DiscardModal owe={s.discards[me!]} hand={hand} act={act} me={me!} />)}
@@ -371,6 +383,19 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   );
 }
 
+function useLeft(room: RoomView) {
+  const [, tick] = useState(0);
+  const skew = useRef(0);
+  useEffect(() => { skew.current = Date.now() - room.now; }, [room.now]);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t); }, []);
+  return room.deadline ? Math.max(0, Math.ceil((room.deadline + skew.current - Date.now()) / 1000)) : null;
+}
+function Clock({ room }: { room: RoomView }) {
+  const left = useLeft(room);
+  if (left === null) return null;
+  return <span className={'pt' + (left <= 10 ? ' warn' : '')} data-testid="chip-timer">{String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</span>;
+}
+
 function Timer({ room }: { room: RoomView }) {
   const [, tick] = useState(0);
   const skew = useRef(0);
@@ -381,7 +406,7 @@ function Timer({ room }: { room: RoomView }) {
   return <div className={'chip' + (left <= 10 ? ' warn' : '')} data-testid="timer">⏱ {left}s</div>;
 }
 
-function Players({ s, room }: { s: ClientState; room: RoomView }) {
+function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipLabel: string }) {
   const cur = s.phase === 'setup' ? setupPlayer(s as unknown as GameState) : s.current;
   const wonderOf = (id: number) => s.sf.wonders?.tiles.find(t => t.owner === id);
   const playersRef = useRef<HTMLDivElement>(null);
@@ -399,33 +424,40 @@ function Players({ s, room }: { s: ClientState; room: RoomView }) {
         const bonus = s.sf.bonus[p.id] ?? 0; const cloth = s.sf.cloth?.held[p.id]; const w = wonderOf(p.id);
         const ships = s.sf.ships.filter(o => o === p.id).length;
         const fort = s.sf.pirates?.fortresses.find(f => f.player === p.id); const line = lineStatus(s, p.id);
+        const active = cur === p.id && s.phase !== 'over';
+        const ckb = s.ck ? ckPlayerBits(s, p.id) : null;
+        const roadLen = longestRoadLength(s as unknown as GameState, p.id);
         return (
-          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ borderLeftColor: p.color, ['--pc' as string]: p.color }} data-testid={`player-${p.id}`}>
-            <div className="av" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}<span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} /></div>
-            <div className="pi">
-              <div className="pn">{p.name}{s.me === p.id && <span className="you"> (you)</span>}{s.pp && (s.pp.p1 === p.id || s.pp.p2 === p.id) && <span className={'ppmark' + (s.pp.p1 === p.id ? ' p1' : ' p2')} data-testid={`marker-${s.pp.p1 === p.id ? 'p1' : 'p2'}`} title={s.pp.p1 === p.id ? 'Player 1: rolls, trades with everyone, builds' : 'Player 2: acts after player 1 — bank trade and building only'}>{s.pp.p1 === p.id ? 'P1' : 'P2'}</span>}</div>
-              <div className="ps">
-                <span title="Cards in hand">🃏 {p.handCount}</span>
-                {s.ck ? <>
-                  <span title="Progress cards" data-testid={`pc-${p.id}`}>🂠 {ckPlayerBits(s, p.id).progress}</span>
-                  <span title="Active knight strength / total" data-testid={`ks-${p.id}`}>🛡 {ckPlayerBits(s, p.id).active}/{ckPlayerBits(s, p.id).total}</span>
-                  {ckPlayerBits(s, p.id).tokens > 0 && <span title="Defender of Catan tokens">⭐{ckPlayerBits(s, p.id).tokens}</span>}
-                  {s.ck.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
-                </> : <>
-                  <span title="Development cards">📜 {p.devCount}</span>
-                  <span title="Knights played">⚔️ {p.knightsPlayed}</span>
-                </>}
-                {s.longestRoad.holder === p.id && <span title="Longest Road">🛣️</span>}
-                {s.largestArmy.holder === p.id && <span title="Largest Army">🛡️</span>}
+          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ ['--pc' as string]: p.color }} data-testid={`player-${p.id}`}>
+            <div className="ptag" style={{ background: p.color }}>
+              <span className="vp" title="Victory points">{p.vp}</span>
+              <span className="pn" title={p.name}>{p.name.replace(/ \(bot\)$/, '')}{/ \(bot\)$/.test(p.name) && <span aria-label="bot"> 🤖</span>}{s.me === p.id && <span className="you"> (you)</span>}</span>
+              <span className={room.seats[p.id].online ? 'on-dot' : 'off-dot'} />
+              {s.pp && (s.pp.p1 === p.id || s.pp.p2 === p.id) && <span className={'ppmark' + (s.pp.p1 === p.id ? ' p1' : ' p2')} data-testid={`marker-${s.pp.p1 === p.id ? 'p1' : 'p2'}`} title={s.pp.p1 === p.id ? 'Player 1: rolls, trades with everyone, builds' : 'Player 2: acts after player 1 — bank trade and building only'}>{s.pp.p1 === p.id ? 'P1' : 'P2'}</span>}
+            </div>
+            <div className="ps">
+              <span title="Cards in hand">🃏 {p.handCount}</span>
+              {ckb
+                ? <span title="Progress cards" data-testid={`pc-${p.id}`}>🂠 {ckb.progress}</span>
+                : <span title="Development cards">📜 {p.devCount}</span>}
+              <span title={ckb ? 'Active knight strength / total' : 'Knights played (army)'} data-testid={ckb ? `ks-${p.id}` : undefined} className={s.largestArmy.holder === p.id ? 'hold' : ''}>{ckb ? <>🛡 {ckb.active}/{ckb.total}</> : <>⚔️ {p.knightsPlayed}</>}</span>
+              <span title="Longest road length" className={s.longestRoad.holder === p.id ? 'hold' : ''}>🛣️ {roadLen}</span>
+            </div>
+            {((ckb && (ckb.tokens > 0 || s.ck?.merchant?.owner === p.id)) || s.scenario !== 'base' || bonus > 0 || cloth !== undefined || w || fort || line?.hasFort) && (
+              <div className="px">
+                {ckb && ckb.tokens > 0 && <span title="Defender of Catan tokens">⭐{ckb.tokens}</span>}
+                {s.ck?.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
                 {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`}>⛵ {ships}</span>}
                 {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
                 {cloth !== undefined && <span title="Cloth tokens (2 = 1 VP)" data-testid={`cloth-${p.id}`}>🧵 {cloth}</span>}
-                {w && <span title={`Wonder: ${w.id}, level ${w.level}/4`} data-testid={`wonder-lvl-${p.id}`}>🏛️ {'▰'.repeat(w.level)}{'▱'.repeat(4 - w.level)}</span>}
+                {w && <span title={`Wonder: ${w.id}, level ${w.level}/4`} data-testid={`wonder-lvl-${p.id}`}>🏛️ {w.level}/4</span>}
                 {fort && <span title={`Pirate fortress: ${fort.captured ? 'captured' : fort.lairs + ' lairs left'}`} data-testid={`fort-${p.id}`}>🏴‍☠️ {fort.captured ? '✓' : fort.lairs}</span>}
                 {line?.hasFort && <span title={line.text} data-testid={`warships-${p.id}`}>⚔ {line.warships}{line.reached ? '!' : ''}</span>}
               </div>
+            )}
+            <div className={'pchip' + (active ? ' on' : '') + (active && s.me === p.id ? ' mine' : '')} data-testid={active ? 'turn-chip' : undefined} aria-hidden={!active}>
+              {active && <><span className="pl">{chipLabel}</span><Clock room={room} /></>}
             </div>
-            <div className="vp" title="Victory points" style={{ background: p.color }}>{p.vp}</div>
           </div>
         );
       })}
@@ -499,12 +531,13 @@ function Card({ r, n, dim, onClick, small }: { r: CardKind; n?: number; dim?: bo
 }
 const CardRow = ({ h, small }: { h: Partial<Cards>; small?: boolean }) => <span className="cardrow">{[...RESOURCES, ...COMMODITIES].filter(r => (h[r] ?? 0) > 0).map(r => <span key={r} className="cardx"><Card r={r} small={small} />{(h[r] ?? 0) > 1 && <i>×{h[r]}</i>}</span>)}</span>;
 
-function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }: { s: ClientState; mine: ClientState['players'][number]; act: (a: Action) => void; myTurn: boolean; canTrade?: boolean; onTrade?: (r: CardKind) => void; onDevPick: (k: 'yearOfPlenty' | 'monopoly') => void; onCards?: () => void }) {
+function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, needs }: { needs?: string; s: ClientState; mine: ClientState['players'][number]; act: (a: Action) => void; myTurn: boolean; canTrade?: boolean; onTrade?: (r: CardKind) => void; onDevPick: (k: 'yearOfPlenty' | 'monopoly') => void; onCards?: () => void }) {
   const hand = allCards(mine); const dev = mine.dev!; const nd = mine.newDev!;
   const ck = s.ck; const nProg = ck ? (ck.hands[mine.id]?.length ?? 0) : 0; const nVp = ck ? (ck.vpCards[mine.id]?.length ?? 0) : 0;
   const gained = useHandDiff(hand);
   const canPlay = myTurn && !s.devPlayedThisTurn;
   const play = (k: string) => {
+    if ((k === 'knight' || k === 'roadBuilding') && typeof window !== 'undefined' && !window.confirm(`Play ${DEV_LABEL[k]}? It can't be undone.`)) return;
     if (k === 'knight') act({ type: 'playKnight' });
     else if (k === 'roadBuilding') act({ type: 'playRoadBuilding' });
     else if (k === 'yearOfPlenty' || k === 'monopoly') onDevPick(k);
@@ -513,7 +546,9 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }
   const kindList = kindsOf(s);
   const kinds = kindList.filter(r => hand[r] > 0).length + devKinds.length + (ck ? 1 : 0);
   return (
-    <div className={'hand' + (handDensity(kinds) ? ' ' + handDensity(kinds) : '')} data-testid="hand">
+    <>
+    {needs && <div className="handhint" data-testid="hand-hint" role="status">{needs}</div>}
+    <div className="hand" data-testid="hand" data-kinds={kinds}>
       <div className="gains">{gained.map(g => <span key={g.id} className={'gain ' + (g.n > 0 ? 'plus' : 'minus')}>{g.n > 0 ? '+' : ''}{g.n} {RES_ICON[g.r]}</span>)}</div>
       <div className="handscroll" data-testid="hand-scroll">
         <div className="cards">
@@ -526,16 +561,14 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }
               aria-label={canTrade && onTrade ? `Trade ${RES_NAME[r]} — you have ${hand[r]}` : undefined}
               onClick={canTrade && onTrade ? () => onTrade(r) : undefined}
               onKeyDown={canTrade && onTrade ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTrade(r); } } : undefined}>
-              {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ left: `calc(${i} * var(--off, 10px))` }}><Card r={r} /></div>)}
+              {Array.from({ length: Math.min(hand[r], 6) }).map((_, i) => <div key={i} className="stk" style={{ ['--i' as string]: i } as React.CSSProperties}><Card r={r} /></div>)}
               <div className="badge-n">{hand[r]}</div>
               {canTrade && onTrade && <span className="trade-hint" aria-hidden="true">⇄</span>}
             </div>
           ) : null)}
-          {sum(hand) === 0 && <div className="emptyhand" data-testid="hand-empty">
-            <div className="ghosts">{RESOURCES.map(r => <div key={r} className="ghost" aria-hidden="true"><Card r={r} /><i>0</i></div>)}</div>
-            <div className="hint">No resource cards yet</div>
-          </div>}
-          {ck && <div className="sep" />}
+        </div>
+      </div>
+      <div className="devs" data-testid="hand-devs">
           {ck && (
             <div className={'dev pcbtn' + (nProg > 0 ? ' click' : '')} data-testid="open-cards" role="button" tabIndex={0} onClick={() => onCards?.()} title={`Progress cards (${nProg}/4)${nVp ? ` · ${nVp} VP card${nVp > 1 ? 's' : ''} played` : ''}`}>
               <div className="ci">🃏</div><div className="dl">Progress</div>
@@ -543,7 +576,6 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }
               {nVp > 0 && <div className="vpb" title="Victory point cards played">🏆{nVp}</div>}
             </div>
           )}
-          {devKinds.length > 0 && <div className="sep" />}
           {devKinds.map(k => {
             const playable = dev[k as keyof typeof dev]; const fresh = nd[k as keyof typeof nd];
             const can = canPlay && playable > 0 && k !== 'victoryPoint' && (s.phase === 'roll' || s.phase === 'main');
@@ -554,9 +586,9 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards }
               </div>
             );
           })}
-        </div>
       </div>
     </div>
+    </>
   );
 }
 
@@ -580,31 +612,54 @@ function useHandDiff(hand: Cards) {
 function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk }: {
   s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
 }) {
+  const [menu, setMenu] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const h = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setMenu(false); };
+    document.addEventListener('pointerdown', h);
+    return () => document.removeEventListener('pointerdown', h);
+  }, [menu]);
+  useEffect(() => { setMenu(false); }, [s.turn, s.phase]);
   const cost = (c: Partial<Hand>) => RESOURCES.filter(r => c[r]).map(r => `${c[r]} ${RES_NAME[r]}`).join(', ');
   const Cost = ({ c }: { c: Partial<Hand> }) => (
-    <span className="cost" aria-hidden="true">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
+    <span className="cost">{RESOURCES.filter(r => c[r]).map(r => <span key={r}>{RES_ICON[r]}{c[r]! > 1 ? c[r] : ''}</span>)}</span>
   );
   const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
   const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
-  const B = ({ k, label, icon, c }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string; c: Partial<Hand> }) => (
-    <button className={'act' + (mode === k ? ' on' : '') + (blocked(k, label, c) ? ' blocked' : '')} data-testid={`build-${k}`} aria-disabled={!!blocked(k, label, c)} title={spotOk[k] ? `${label}: ${cost(c)}` : `${label}: nowhere to build`} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => { const why = blocked(k, label, c); if (why) { setMode(null); note(why); } else setMode(mode === k ? null : k); }}>
-      <span className="ai">{icon}</span><span className="al">{label}</span><Cost c={c} /></button>
-  );
+  const kinds = [['road', 'Road', '🛤️'], ...(s.scenario !== 'base' ? [['ship', 'Ship', '⛵']] : []), ['settlement', 'Settlement', '🏠'], ['city', 'City', '🏙️']] as ['road' | 'ship' | 'settlement' | 'city', string, string][];
+  const anyBuild = kinds.some(([k, l]) => !blocked(k, l, COSTS[k])) || (!s.ck && !devWhy);
+  const B = ({ k, label, icon }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string }) => {
+    const c = COSTS[k];
+    return (
+      <button className={'bi' + (mode === k ? ' on' : '') + (blocked(k, label, c) ? ' blocked' : '')} role="menuitem" data-testid={`build-${k}`} aria-disabled={!!blocked(k, label, c)} aria-label={`${label} — costs ${cost(c)}`} aria-pressed={mode === k} onClick={() => { const why = blocked(k, label, c); if (why) { setMode(null); note(why); } else { setMode(mode === k ? null : k); setMenu(false); } }}>
+        <span className="ai">{icon}</span><span className="al">{label}</span><Cost c={c} /></button>
+    );
+  };
+  const rolling = s.phase === 'roll' || s.phase === 'setup';
+  const canRoll = myTurn && s.phase === 'roll';
+  const sbp = s.phase === 'sbp';
+  const canEnd = sbp ? myTurn : myTurn && s.phase === 'main';
+  const pulse = canEnd && !sbp && !anyBuild;
+  const endLabel = sbp ? (myTurn ? 'Skip building' : 'Special building…') : warnEnd ? 'End turn (you have unused options)' : 'End turn';
   return (
-    <div className="actions">
-      {s.phase === 'roll' || s.phase === 'setup'
-        ? <button className={'primary' + (myTurn && s.phase === 'roll' ? ' go' : '')} data-testid="roll" disabled={!(myTurn && s.phase === 'roll')} onClick={() => act({ type: 'roll' })}>🎲 Roll</button>
-        : s.phase === 'sbp'
-          ? <button className={'primary' + (myTurn ? ' go' : '')} data-testid="sbp-skip" disabled={!myTurn} onClick={() => act({ type: 'endTurn' })}>{myTurn ? 'Skip building ▶' : 'Special building…'}</button>
-          : <button className={'primary' + (myTurn && s.phase === 'main' ? ' go' : '')} data-testid="end-turn" disabled={!(myTurn && s.phase === 'main')} onClick={() => act({ type: 'endTurn' })}>{warnEnd ? 'End turn ⚔' : 'End turn ▶'}</button>}
-      <B k="road" label="Road" icon="🛤️" c={COSTS.road} />
-      {s.scenario !== 'base' && <B k="ship" label="Ship" icon="⛵" c={COSTS.ship} />}
-      <B k="settlement" label="Settlement" icon="🏠" c={COSTS.settlement} />
-      <B k="city" label="City" icon="🏙️" c={COSTS.city} />
-      {s.ck
-        ? <button className="act" data-testid="open-ck" disabled={!onCk} onClick={onCk} title="Knights, city improvements, city walls and progress cards"><span className="ai">⚔️</span><span className="al">Knights</span></button>
-        : <button className={'act' + (devWhy ? ' blocked' : '')} data-testid="buy-dev" aria-disabled={!!devWhy} title={`Development card: ${cost(COSTS.dev)} (${s.devDeckCount} left)`} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => { if (devWhy) note(devWhy); else act({ type: 'buyDev' }); }}><span className="ai">📜</span><span className="al">Dev card</span><Cost c={COSTS.dev} /></button>}
-      <button className="act" data-testid="open-trade" disabled={s.phase !== 'main'} onClick={openTrade}><span className="ai">🤝</span><span className="al">Trade</span></button>
+    <div className="actions" ref={ref}>
+      {rolling || !s.dice
+        ? <button className={'dicebtn' + (canRoll ? ' go' : '')} data-testid="roll" disabled={!canRoll} aria-label="Roll the dice" title="Roll the dice" onClick={() => act({ type: 'roll' })}><span className="die">{DICE[0]}</span><span className="die">{DICE[1]}</span></button>
+        : <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={s.ck ? s.ck.eventDie : undefined} />}
+      <div className="cbtns">
+        <button className={'sq' + (menu || (mode && mode !== 'moveShip') ? ' on' : '')} data-testid="open-build" aria-label="Build" aria-haspopup="menu" aria-expanded={menu} title="Build" disabled={!myTurn || rolling} onClick={() => setMenu(m => !m)}>🔨</button>
+        <button className="sq" data-testid="open-trade" aria-label="Trade" title="Trade" disabled={s.phase !== 'main'} onClick={openTrade}>🤝</button>
+        <button className={'sq end' + (canEnd ? ' go' : '') + (pulse ? ' pulse' : '') + (warnEnd ? ' warn' : '')} data-testid={sbp ? 'sbp-skip' : 'end-turn'} aria-label={endLabel} title={endLabel} disabled={!canEnd} onClick={() => act({ type: 'endTurn' })}>»</button>
+      </div>
+      {menu && (
+        <div className="buildmenu" role="menu" data-testid="build-menu">
+          {kinds.map(([k, l, i]) => <B key={k} k={k} label={l} icon={i} />)}
+          {s.ck
+            ? <button className="bi" role="menuitem" data-testid="open-ck" disabled={!onCk} onClick={() => { setMenu(false); onCk?.(); }}><span className="ai">⚔️</span><span className="al">Knights</span></button>
+            : <button className={'bi' + (devWhy ? ' blocked' : '')} role="menuitem" data-testid="buy-dev" aria-disabled={!!devWhy} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => { if (devWhy) note(devWhy); else { act({ type: 'buyDev' }); setMenu(false); } }}><span className="ai">📜</span><span className="al">Dev card <small>({s.devDeckCount} left)</small></span><Cost c={COSTS.dev} /></button>}
+        </div>
+      )}
     </div>
   );
 }
