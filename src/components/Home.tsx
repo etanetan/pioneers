@@ -10,7 +10,7 @@ import type { ScenarioId } from '@/engine';
 export default function Home() {
   const { me, loaded, refresh } = useMe();
   const router = useRouter();
-  const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(0); const [botLevel, setBotLevel] = useState('smart'); const [scenario, setScenario] = useState<ScenarioId>('base'); const [ck, setCk] = useState(false);
+  const [maxPlayers, setMax] = useState(4); const [vp, setVp] = useState(10); const [timer, setTimer] = useState(0); const [pub, setPub] = useState(false); const [bots, setBots] = useState(3); const [botLevel, setBotLevel] = useState('smart'); const [scenario, setScenario] = useState<ScenarioId>('base'); const [ck, setCk] = useState(false);
   const [mine, setMine] = useState<any[]>([]); const [pubs, setPubs] = useState<any[]>([]); const [code, setCode] = useState('');
   const vpOpts = maxPlayers === 2 ? [10, 12, 15] : [8, 10, 12];
   const ckOk = ckAllowed(scenario, maxPlayers);
@@ -29,6 +29,14 @@ export default function Home() {
     const r = await api('/api/rooms', { scenario, maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub, bots: Math.min(bots, maxPlayers - 1), botLevel, ck: ck && ckOk });
     if (r.code) router.push(`/room/${r.code}`);
   };
+  const [quickBusy, setQuickBusy] = useState(false); const [quickErr, setQuickErr] = useState('');
+  const quick = async () => {
+    if (quickBusy) return; setQuickBusy(true); setQuickErr('');
+    const r = await api('/api/rooms', { scenario: 'base', maxPlayers: 4, vpTarget: 10, turnTimer: 0, isPublic: false, bots: 3, botLevel: 'smart', ck: false });
+    if (!r.code) { setQuickErr(r.error ?? 'Could not create the game'); setQuickBusy(false); return; }
+    await api(`/api/room/${r.code}`, { t: 'start' });
+    router.push(`/room/${r.code}`);
+  };
   return (
     <div className="home">
       <div className="hero">
@@ -39,6 +47,9 @@ export default function Home() {
         <div className="homegrid">
           <div className="panel">
             <h2>New game</h2>
+            <button className="cta" data-testid="play-vs-bots" disabled={quickBusy} onClick={quick}>{quickBusy ? 'Starting…' : 'Play vs bots'}</button>
+            <p className="hint">4 players, 3 smart bots, 10 VP. Starts right away.{quickErr && <b> {quickErr}</b>}</p>
+            <h3>Custom game</h3>
             <div className="sl">Game</div>
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
