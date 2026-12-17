@@ -377,8 +377,17 @@ function Timer({ room }: { room: RoomView }) {
 function Players({ s, room }: { s: ClientState; room: RoomView }) {
   const cur = s.phase === 'setup' ? setupPlayer(s as unknown as GameState) : s.current;
   const wonderOf = (id: number) => s.sf.wonders?.tiles.find(t => t.owner === id);
+  const playersRef = useRef<HTMLDivElement>(null);
+  // C&K phones: publish the real strip height so the barbarian HUD / board sit below it (V-003)
+  useEffect(() => {
+    const el = playersRef.current; const gv = el?.closest('.gv') as HTMLElement | null;
+    if (!el || !gv || typeof ResizeObserver === 'undefined') return;
+    const set = () => gv.style.setProperty('--players-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    set(); const ro = new ResizeObserver(set); ro.observe(el);
+    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); };
+  }, []);
   return (
-    <div className="players">
+    <div className="players" ref={playersRef}>
       {s.players.map(p => {
         const bonus = s.sf.bonus[p.id] ?? 0; const cloth = s.sf.cloth?.held[p.id]; const w = wonderOf(p.id);
         const ships = s.sf.ships.filter(o => o === p.id).length;
