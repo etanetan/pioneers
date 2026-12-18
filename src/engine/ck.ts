@@ -169,7 +169,7 @@ export function ckBarbarianAttack(s: GameState): void {
     const winners = s.players.filter(p => contrib[p.id] === top).map(p => p.id);
     if (winners.length === 1) {
       ck.defenderTokens[winners[0]]++;
-      s.log.push(`${s.players[winners[0]].name} is Defender of Catan (+1 VP).`);
+      s.log.push(`${s.players[winners[0]].name} is Defender of Pioneers (+1 VP).`);
     } else {
       // tied top: no VP token; each tied player draws a progress card of their choice (starting with the current player).
       // Resolved in phase 'respond' (queue order = turn order from the current player).

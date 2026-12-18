@@ -105,7 +105,7 @@ describe('CK2P barbarian attack with one opponent', () => {
     expect(r.buildings.filter(b => b?.owner === 1 && b.kind === 'city').length).toBe(3);
     expect(r.ck!.knights.every(k => !k.active)).toBe(true);
   });
-  it('CK2P-07 barbarians lose: sole top defender is Defender of Catan (+1 VP); a tie draws one progress card each', () => {
+  it('CK2P-07 barbarians lose: sole top defender is Defender of Pioneers (+1 VP); a tie draws one progress card each', () => {
     const { s, vs } = attackState();
     s.ck!.knights.push({ owner: 0, vertex: vs[1], level: 1, active: true } as any, { owner: 1, vertex: vs[21], level: 3, active: true } as any);
     const r = rollAs(s, 1, 2, 'ship'); // 2 cities vs 4

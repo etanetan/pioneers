@@ -83,7 +83,7 @@ export interface CkState {
   improvements: { trade: number; politics: number; science: number }[];
   /** city walls per player (max 3, each +2 hand size on a 7; later slices build them) */
   walls: number[];
-  /** Defender of Catan VP tokens per player (1 VP each, CN3087 p.11) */
+  /** Defender of Pioneers VP tokens per player (1 VP each, CN3087 p.11) */
   defenderTokens: number[];
   /** progress card draw piles (index 0 = top; played/discarded cards go to the bottom). Hidden from clients. */
   decks: Record<Improvement, ProgressCard[]>;

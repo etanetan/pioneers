@@ -494,7 +494,7 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
             </div>
             {((ckb && (ckb.tokens > 0 || s.ck?.merchant?.owner === p.id)) || s.scenario !== 'base' || bonus > 0 || cloth !== undefined || w || fort || line?.hasFort) && (
               <div className="px">
-                {ckb && ckb.tokens > 0 && <span title="Defender of Catan tokens">⭐{ckb.tokens}</span>}
+                {ckb && ckb.tokens > 0 && <span title="Defender of Pioneers tokens">⭐{ckb.tokens}</span>}
                 {s.ck?.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
                 {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`} aria-label={`Ships on the board: ${ships}`}><ShipIcon size={12} /> {ships}</span>}
                 {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
@@ -525,7 +525,7 @@ function colorize(text: string, s: ClientState) {
 }
 const logIcon = (l: string) => /^Production:/.test(l) ? '📦'
   : /rolls/.test(l) ? '🎲'
-  : /barbarian|Barbarians|pillage|loses a city/i.test(l) ? '🏴‍☠️' : /recruits a knight|promotes a knight|activates a knight|moves a knight|displaces|chases away|knight has nowhere|loses a knight|moves the displaced|deserter|Defender of Catan|share the defence/.test(l) ? '🛡️' : /improves|metropolis|Aqueduct|Trading House|Fortress/.test(l) ? '🏙️'
+  : /barbarian|Barbarians|pillage|loses a city/i.test(l) ? '🏴‍☠️' : /recruits a knight|promotes a knight|activates a knight|moves a knight|displaces|chases away|knight has nowhere|loses a knight|moves the displaced|deserter|Defender of (Pioneers|Catan)|share the defence/.test(l) ? '🛡️' : /improves|metropolis|Aqueduct|Trading House|Fortress/.test(l) ? '🏙️'
   : /progress card|face up|(Constitution|Printing)/.test(l) ? '🃏' : /takes the merchant|merchant/.test(l) ? '💰' : /city wall/.test(l) ? '🧱'
   : /pirate fleet|raid|captur|fortress/i.test(l) ? '🏴‍☠️' : /pirate/i.test(l) ? '🏴‍☠️'
   : /gold/i.test(l) ? '🪙' : /discovers|fog/i.test(l) ? '🌫️' : /moves a ship|ship|warship/i.test(l) ? '⛵'
