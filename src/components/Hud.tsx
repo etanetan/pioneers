@@ -15,7 +15,8 @@ type Sheet = null | 'settings' | 'info' | 'build' | 'dev';
 
 /** One compact top row: gear + info (left), bank counts + dev deck (centre), build-cost / dev-card dropdowns (right).
  *  Sheets are absolutely positioned over the board (never push layout) and close on outside tap. */
-export default function Hud({ s, code, mine, onRules, scenarioName, dismissKey }: {
+export default function Hud({ s, code, mine, onRules, scenarioName, dismissKey, children }: {
+  children?: React.ReactNode;
   dismissKey?: string; s: ClientState; code: string; mine: ClientState['players'][number] | null; onRules?: () => void; scenarioName?: string;
 }) {
   const [open, setOpen] = useState<Sheet>(null);
@@ -62,6 +63,7 @@ export default function Hud({ s, code, mine, onRules, scenarioName, dismissKey }
         <div className="hud-sheet left" data-testid="sheet-settings" role="dialog" aria-label="Settings">
           <div className="hs-row"><span>Sound</span><SoundToggle /></div>
           {onRules && <div className="hs-row"><span>{scenarioName ?? 'Scenario'} rules</span><button className="chip" onClick={() => { setOpen(null); onRules(); }}>Open</button></div>}
+          {children}
         </div>
       )}
       {open === 'info' && (
