@@ -15,7 +15,9 @@ describe('Cities & Knights rooms', () => {
     expect(DEFAULTS.ck ?? false).toBe(false);
     expect(cleanSettings({ ck: true }).ck).toBe(true);
     expect(cleanSettings({ ck: true }).vpTarget).toBe(13);
-    expect(cleanSettings({ ck: true, maxPlayers: 2 }).ck).toBe(false);
+    expect(cleanSettings({ ck: true, maxPlayers: 2 }).ck).toBe(true); // 2p house rule
+    expect(cleanSettings({ ck: true, maxPlayers: 2 }).vpTarget).toBe(13);
+    expect(cleanSettings({ ck: false, maxPlayers: 2 }, { ...DEFAULTS, ck: true, vpTarget: 13, maxPlayers: 2 }).vpTarget).toBe(15);
     expect(cleanSettings({ ck: true, scenario: 'fogIslands' }).ck).toBe(false);
     expect(cleanSettings({ ck: false }, { ...DEFAULTS, ck: true, vpTarget: 13 }).vpTarget).toBe(10);
   });

@@ -6,7 +6,7 @@ import { BotLevel, BOT_LEVELS, botTradeSeat, nextBotStep, pendingActors, tradeRe
 
 export interface Settings {
   ruleset: 'base'; scenario: ScenarioId; maxPlayers: 2 | 3 | 4 | 5 | 6; vpTarget: number; bots: number; botLevel: BotLevel; isPublic: boolean; turnTimer: number; // seconds, 0 = off
-  /** Cities & Knights (CN3087): base board, 3-4 players, 13 VP. Never combined with 2 players or a Seafarers scenario. */
+  /** Cities & Knights (CN3087): base board, 2-4 players on the base board (2p = house rule, docs/rules/ck.md §13), 13 VP. Never combined with 2 players on a Seafarers scenario. */
   ck?: boolean;
   /** 5-6 players: play the classic Special Building Phase (older editions) instead of the official Paired Players turn. */
   classicSbp?: boolean;
@@ -81,9 +81,9 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
   }
   if (s.maxPlayers === 2 || (s.maxPlayers >= 5 && !hasScenario56(s.scenario))) s.scenario = 'base'; // 2-player variant: base only; 5-6 players: base, C&K and the reproduced Seafarers 5-6 scenarios
   if (s.maxPlayers >= 5 && s.scenario !== 'base') { s.ck = false; s.classicSbp = false; } // Seafarers 5-6: no C&K combo, Paired Players only
-  if (s.maxPlayers === 2 || (s.scenario !== 'base' && !CK_LOBBY_SCENARIOS.includes(s.scenario))) s.ck = false; // C&K: 3-4 players; base board or Heading for New Shores / Through the Desert (docs/rules/ck.md §11)
+  if (s.scenario !== 'base' && !CK_LOBBY_SCENARIOS.includes(s.scenario)) s.ck = false; // C&K: 2-4 players (2p = house rule, docs/rules/ck.md); base board or Heading for New Shores / Through the Desert (docs/rules/ck.md §11)
   if (s.ck) s.vpTarget = ckVpTarget(s.scenario); // C&K: 13 VP on the base board (CN3087 p.10), scenario VP + 2 in the Seafarers combo
-  else if (base.ck && s.vpTarget === 13 && !(input && Number.isInteger(input.vpTarget))) s.vpTarget = 10;
+  else if (base.ck && s.vpTarget === 13 && !(input && Number.isInteger(input.vpTarget))) s.vpTarget = s.maxPlayers === 2 ? 15 : 10;
   if (s.bots > s.maxPlayers - 1) s.bots = s.maxPlayers - 1;
   return s;
 }

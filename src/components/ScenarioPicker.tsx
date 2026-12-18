@@ -33,14 +33,14 @@ export default function ScenarioPicker({ value, onChange, disabled, players = 4,
   );
 }
 
-/** Cities & Knights switch (3-4 players; base board, or the Seafarers scenarios Heading for New Shores / Through the Desert). Disabled otherwise. */
-export const ckAllowed = (scenario: ScenarioId, maxPlayers: number) => maxPlayers !== 2 && (scenario === 'base' || (maxPlayers < 5 && CK_LOBBY_SCENARIOS.includes(scenario)));
+/** Cities & Knights switch (2-4 players, 2p = house rule on the base board; base board, or the Seafarers scenarios Heading for New Shores / Through the Desert). Disabled otherwise. */
+export const ckAllowed = (scenario: ScenarioId, maxPlayers: number) => (scenario === 'base' || (maxPlayers > 2 && maxPlayers < 5 && CK_LOBBY_SCENARIOS.includes(scenario)));
 export function CkOption({ value, onChange, disabled, why, host = true, scenario = 'base' }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; why?: string; host?: boolean; scenario?: ScenarioId }) {
   if (!value) return null;
   return (
     <div className={'scard ckopt' + (value ? ' on' : '')} data-testid="ck-option" data-on={value ? '1' : '0'}>
       <div className="sh"><span className="si">🏰</span><b>Cities &amp; Knights</b><span className="svp">{ckVpTarget(scenario)} VP</span></div>
-      <span className="sb" data-testid="ck-note">{disabled && why ? why : scenario === 'base' ? 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 3–6 players, 13 VP.' : `Cities & Knights on ${SCENARIOS[scenario as Exclude<ScenarioId, 'base'>].name}: ships follow the road rules, knights may sail along your routes, the pirate arrives after the first barbarian attack. 3–4 players, ${ckVpTarget(scenario)} VP (scenario + 2).`}</span>
+      <span className="sb" data-testid="ck-note">{disabled && why ? why : scenario === 'base' ? 'Commodities, knights, city improvements, barbarians and progress cards on the base board. 2–6 players (2 players: house rule), 13 VP.' : `Cities & Knights on ${SCENARIOS[scenario as Exclude<ScenarioId, 'base'>].name}: ships follow the road rules, knights may sail along your routes, the pirate arrives after the first barbarian attack. 3–4 players, ${ckVpTarget(scenario)} VP (scenario + 2).`}</span>
       {value && <ul className="sr" data-testid="ck-rules">
         <li>Cities pay a resource + a commodity (paper / cloth / coin) from forest, pasture and mountains.</li>
         <li>The event die moves the barbarian ship; when it lands, knights defend or cities fall.</li>
@@ -64,7 +64,7 @@ const MODES: [Mode, string, string][] = [['classic', '🏝️', 'Classic'], ['sf
 /** Step 1: pick the mode; step 2 (the ScenarioPicker below) picks the map for it. */
 export function ModePicker({ scenario, ck, players, onChange, disabled }: { scenario: ScenarioId; ck: boolean; players: number; onChange: (s: { scenario: ScenarioId; ck: boolean }) => void; disabled?: boolean }) {
   const cur = modeOf(scenario, ck);
-  const ok = (m: Mode) => players === 2 ? m === 'classic' : players >= 5 ? (m === 'classic' || m === 'ck' || (m === 'sf' && (Object.keys(SCENARIOS) as ScenarioId[]).some(hasScenario56))) : true;
+  const ok = (m: Mode) => players === 2 ? (m === 'classic' || m === 'ck') : players >= 5 ? (m === 'classic' || m === 'ck' || (m === 'sf' && (Object.keys(SCENARIOS) as ScenarioId[]).some(hasScenario56))) : true;
   return (
     <div data-testid="mode-picker">
       <div className="sl">Mode</div>

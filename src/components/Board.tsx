@@ -143,19 +143,18 @@ interface Props {
 export const TRACK_COLOR: Record<string, string> = { trade: '#e0a319', politics: '#2f72d0', science: '#2b9a58' };
 export const TRACK_LETTER: Record<string, string> = { trade: 'T', politics: 'P', science: 'S' };
 
-/** Knight piece: a shield in the owner's colour; 1-3 chevrons = basic / strong / mighty; active = bright with a gold ring, inactive = faded and laid back. */
+/** Knight piece: a shield in the owner's colour; 1-3 chevrons = basic / strong / mighty; active = bright and upright, inactive = faded and laid back. */
 export function KnightPiece({ x, y, color, level, active, selected, ghost }: { x: number; y: number; color: string; level: number; active?: boolean; selected?: boolean; ghost?: boolean }) {
   const shield = 'M-10,-13 L10,-13 L10,1 Q10,10 0,15 Q-10,10 -10,1 Z';
   return (
     <g transform={`translate(${x},${y - 4}) scale(1.3)`} opacity={ghost ? 0.8 : 1} className={ghost ? 'pulse' : undefined}>
       <ellipse cx={0} cy={15} rx={11} ry={3.5} fill="#0004" />
-      {(active || selected) && !ghost && <circle cx={0} cy={0} r={19} fill="none" stroke={selected ? '#fff' : '#ffd23e'} strokeWidth={selected ? 3.5 : 3} strokeDasharray={selected ? '5 4' : undefined} />}
+      {selected && !ghost && <circle cx={0} cy={0} r={19} fill="none" stroke="#fff" strokeWidth={3.5} strokeDasharray="5 4" />}
       <g transform={active || ghost ? undefined : 'rotate(-24) scale(.92)'} opacity={active || ghost ? 1 : 0.62}>
         <path d={shield} fill={color} stroke="#fff" strokeWidth={2.6} strokeLinejoin="round" />
         <path d={shield} fill="none" stroke="#000" strokeOpacity={0.5} strokeWidth={1} strokeLinejoin="round" />
         {Array.from({ length: level }).map((_, i) => <path key={i} d={`M-6,${-7 + i * 5.2} L0,${-11 + i * 5.2} L6,${-7 + i * 5.2}`} fill="none" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />)}
       </g>
-      {!active && !ghost && <text x={13} y={-9} fontSize={11} fontWeight={900} fill="#fff" stroke="#000" strokeWidth={0.6}>z</text>}
     </g>
   );
 }

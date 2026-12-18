@@ -323,7 +323,7 @@ describe('Cities & Knights + Seafarers: extras (CKSF)', () => {
     for (const sc of ['newShores', 'fourIslands', 'desert']) { const c = cleanSettings({ ck: true, scenario: sc }); expect(c.ck).toBe(true); expect(c.vpTarget).toBe(SCENARIOS[sc as 'desert'].vp + 2); }
     expect(cleanSettings({ ck: true, scenario: 'base' }).vpTarget).toBe(13);
     for (const sc of ['fogIslands', 'cloth', 'pirates', 'wonders', 'tribe', 'newWorld']) expect(cleanSettings({ ck: true, scenario: sc }).ck).toBe(false);
-    expect(cleanSettings({ ck: true, scenario: 'newShores', maxPlayers: 2 }).ck).toBe(false);
+    { const c = cleanSettings({ ck: true, scenario: 'newShores', maxPlayers: 2 }); expect(c.scenario).toBe('base'); expect(c.vpTarget).toBe(13); } // 2p is base-board only (Seafarers + 2p stays blocked)
   });
 
   it('CKSF-LEGAL the legal-move generator offers sea-intersection knight moves, pirate chases and ship moves that respect knights, and every offered move is accepted by the engine', () => {
