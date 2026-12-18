@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { roomBotNames } from '@/lib/botnames';
 import type { RoomView } from '@/lib/api';
 import ScenarioPicker, { CkOption, ModePicker, scenarioVp, ckAllowed } from './ScenarioPicker';
 import { ckVpTarget, hasScenario56 } from '@/engine';
@@ -37,7 +38,7 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
               {i === room.hostSeat && <span className="badge">host</span>}{s.isGuest && <span className="badge">guest</span>}
               <span className={s.online ? 'on-dot' : 'off-dot'} /></div>
           ))}
-          {Array.from({ length: room.settings.bots }).map((_, i) => <div key={'b' + i} className="seat" data-testid="bot-seat"><span className="dot" style={{ background: '#888' }} /> <b>{['Ada', 'Bram', 'Cleo', 'Dax', 'Edda'][i]} (bot)</b><span className="badge">{room.settings.botLevel}</span><span className="on-dot" /></div>)}
+          {Array.from({ length: room.settings.bots }).map((_, i) => <div key={'b' + i} className="seat" data-testid="bot-seat"><span className="dot" style={{ background: '#888' }} /> <b>{roomBotNames(room.code, room.settings.bots, room.settings.botNames)[i]} (bot)</b><span className="badge">{room.settings.botLevel}</span><span className="on-dot" /></div>)}
           {Array.from({ length: Math.max(0, room.settings.maxPlayers - room.settings.bots - room.seats.length) }).map((_, i) => <div key={i} className="seat empty">Waiting for player…</div>)}
         </div>
         <div className="panel">

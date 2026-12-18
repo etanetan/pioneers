@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { roomBotNames } from '../src/lib/botnames';
 import { hasScenario56, Action, GameState, ReplayLog, MAX_REPLAY_ACTIONS, newReplay, ClientState, COLORS, SCENARIOS, SF_SCENARIOS, ScenarioId, CK_LOBBY_SCENARIOS, ckVpTarget, actorFor, apply, autoMove, newGame, viewFor } from '../src/engine';
 import type { AuthStore, User } from './store';
 import { buildDaily, DAILY_BOT_LEVEL, DAILY_NAMES } from '../src/bots/daily';
@@ -14,6 +15,8 @@ export interface Settings {
   beginnerBoard?: boolean;
   /** 5-6 players: shuffle the 11 harbor pieces over the frame (default: official fixed harbors). */
   randomHarbors?: boolean;
+  /** bot display names for this room (picked from the pool by the room code; lobby preview and game share them) */
+  botNames?: string[];
 }
 export interface Seat { userId: number; name: string; isGuest: boolean; bot?: BotLevel }
 export interface ChatMsg { name: string; seat: number; text: string; at: number; logIndex: number }
@@ -235,7 +238,7 @@ export class Hub {
     if (r.host !== u.id) return 'Only the host can start';
     if (r.status !== 'lobby') return 'Already started';
     if (r.seats.length + r.settings.bots < minPlayers(r.settings.maxPlayers)) return r.settings.maxPlayers === 2 ? 'Need 2 players (add a bot?)' : r.settings.maxPlayers >= 5 ? 'Need at least 5 players for a 5-6 player game (add bots?)' : 'Need at least 3 players (add bots?)';
-    const BOT_NAMES = ['Ada', 'Bram', 'Cleo', 'Dax', 'Edda'];
+    const BOT_NAMES = roomBotNames(r.code, r.settings.bots, r.settings.botNames);
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
     const names = r.seats.map(s => s.name);
