@@ -15,14 +15,17 @@ const kindName = (k: CardKind) => RES_NAME[k] ?? k;
 
 /** Small card face (resource or commodity) used in the C&K sheets and modals. */
 export function KindCard({ k, n, dim, onClick, sel }: { k: CardKind; n?: number; dim?: boolean; onClick?: () => void; sel?: boolean }) {
-  return (
-    <button type="button" className={'kcard' + (dim ? ' dim' : '') + (sel ? ' sel' : '')} onClick={onClick} disabled={!onClick} data-testid={`kcard-${k}`} title={kindName(k)}
-      style={{ background: `linear-gradient(165deg, ${TERRAIN_COLOR[k]}, ${TERRAIN_DARK[k]})` }}>
+  // Display-only cards must NOT be a (disabled) <button>: a disabled button swallows pointer events, so a display card nested in
+  // another button (the discard picker's tile) would never deliver the click to it, and nested buttons are invalid HTML anyway.
+  const common = { className: 'kcard' + (dim ? ' dim' : '') + (sel ? ' sel' : ''), 'data-testid': `kcard-${k}`, title: kindName(k), style: { background: `linear-gradient(165deg, ${TERRAIN_COLOR[k]}, ${TERRAIN_DARK[k]})` } };
+  const inner = (
+    <>
       <svg viewBox="-30 -28 60 52" aria-hidden="true"><TerrainArt terrain={k} x={0} y={0} /></svg>
       <span className="kn">{kindName(k)}</span>
       {n !== undefined && <i className="kb">{n}</i>}
-    </button>
+    </>
   );
+  return onClick ? <button type="button" {...common} onClick={onClick}>{inner}</button> : <div {...common}>{inner}</div>;
 }
 const Cost = ({ items }: { items: [CardKind, number][] }) => <span className="cost">{items.map(([k, n], i) => <span key={i}>{RES_ICON[k]}{n > 1 ? n : ''}</span>)}</span>;
 
