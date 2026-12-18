@@ -173,9 +173,9 @@ describe('HARD-POLL adaptive client interval', () => {
     expect(pollDelay(room({ game: { phase: 'discard', current: 1, trade: null } }))).toBe(700);
     expect(pollDelay(room({ game: { phase: 'main', current: 1, trade: null }, botDue: 5 }))).toBe(700);
     expect(pollDelay(room({ game: { phase: 'main', current: 1, trade: null }, deadline: 5 }))).toBe(700);
-    expect(pollDelay(room({ mySeat: null }))).toBe(2000);
+    expect(pollDelay(room({ mySeat: null }))).toBe(3000);
     expect(pollDelay(room({ status: 'lobby' }))).toBe(1500);
-    expect(pollDelay(room({ status: 'over' }))).toBe(3000);
+    expect(pollDelay(room({ status: 'over' }))).toBe(6000);
   });
 });
 

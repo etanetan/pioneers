@@ -25,8 +25,11 @@ export default function Home() {
   };
   const chooseScenario = (s: ScenarioId) => { setScenario(s); if (!ckAllowed(s, maxPlayers)) setCk(false); };
   useEffect(() => {
-    const load = async () => { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
-    load(); const t = setInterval(load, 4000); return () => clearInterval(t);
+    // Each load reads every listed room from Redis, so: no polling in hidden tabs, 10s cadence, refresh the moment the tab is visible again.
+    const load = async () => { if (document.hidden) return; setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
+    load(); const t = setInterval(load, 10000);
+    document.addEventListener('visibilitychange', load);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', load); };
   }, [me]);
   const create = async () => {
     const r = await api('/api/rooms', { scenario, maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub, bots: Math.min(bots, maxPlayers - 1), botLevel, ck: ck && ckOk });

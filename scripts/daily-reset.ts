@@ -1,7 +1,7 @@
-// Let one user redo a daily: npx tsx scripts/daily-reset.ts <date> <name> [--apply]  (uses KV_REST_* from .env.local; dry run unless --apply)
+// Let one user redo a daily: npx tsx scripts/daily-reset.ts <date> <name> [--apply]  (uses KV_REST_* from .env.prod; dry run unless --apply)
 import fs from 'node:fs';
 const [date, name, flag] = process.argv.slice(2); const apply = flag === '--apply';
-const env = Object.fromEntries(fs.readFileSync('.env.local', 'utf8').split('\n').filter(l => /^\w+=/.test(l)).map(l => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1).replace(/^"|"$/g, '')]; }));
+const env = Object.fromEntries(fs.readFileSync('.env.prod', 'utf8').split('\n').filter(l => /^\w+=/.test(l)).map(l => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1).replace(/^"|"$/g, '')]; }));
 const call = async (...cmds: (string | number)[][]) => (await (await fetch(env.KV_REST_API_URL + '/pipeline', { method: 'POST', headers: { authorization: `Bearer ${env.KV_REST_API_TOKEN}` }, body: JSON.stringify(cmds) })).json()).map((x: any) => x.result);
 (async () => {
   const [flat] = await call(['HGETALL', `p:daily:${date}`]) as [string[]];

@@ -1,4 +1,5 @@
 import { totalVP } from '../src/engine';
+import { publishRoom } from './realtime';
 import { FAST_PACE, Hub, Room } from './hub';
 import { dailyMode, isDateKey, todayKey } from '../src/bots/daily';
 import { bestLine } from '../src/bots/dailybest';
@@ -124,6 +125,7 @@ export async function roomOp(
     if (mem.dirty) {
       await backend.saveRoom(code, JSON.stringify(room));
       for (const r of mem.results) await backend.recordResult(r.userId, r.won);
+      await publishRoom(code, room.v ?? 0); // wake subscribed clients (no-op without ABLY_API_KEY)
     }
     if (user && (now - (prevSeen[user.id] ?? 0)) >= 4000) await backend.touchSeen(code, user.id, now);
 

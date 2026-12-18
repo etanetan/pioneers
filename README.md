@@ -7,12 +7,12 @@ Original multiplayer island-settling game (working name). Base-game rules + all 
 ## Run (local)
     export PATH=/usr/local/bin:$PATH   # node for vitest/better-sqlite3 tests (v21 locally; Vercel uses node 26.x)
     npm install
-    npm run dev        # everything on http://localhost:3000 (Next route handlers + Redis from .env.local)
+    npm run dev        # everything on http://localhost:3000 (Next route handlers + in-process memory store; .env.local is intentionally not used)
     npm test           # engine + hub + API tests (vitest, 394 tests)
     npm run typecheck
     npm run build
 
-Rooms/auth persist in Upstash Redis when `KV_REST_API_URL` + `KV_REST_API_TOKEN` are set (`.env.local` has them; Vercel production env has them from the `pioneers-kv` integration). Without them the API falls back to an in-process memory store (single process only — not multiplayer). `npm run dev:all` is an alias of `npm run dev`. The legacy Node ws + SQLite server (`npm run server`, port 4000, `data/pioneers.db`, `DB_PATH`) is still in `server/index.ts` but the Next UI no longer proxies to it.
+Local dev and tests use the in-process memory backend; prod Redis creds live in `.env.prod` (not auto-loaded by Next, gitignored) and are only read by prod scripts (`daily-reset`, `qareplay`, `prod-cleanup`). Rooms/auth persist in Upstash Redis when `KV_REST_API_URL` + `KV_REST_API_TOKEN` are set (Vercel production env has them from the `pioneers-kv` integration). Without them the API falls back to the in-process memory store (single process only — not multiplayer). `npm run dev:all` is an alias of `npm run dev`. The legacy Node ws + SQLite server (`npm run server`, port 4000, `data/pioneers.db`, `DB_PATH`) is still in `server/index.ts` but the Next UI no longer proxies to it.
 
 ## Deploy (Vercel)
     vercel deploy --yes --prod

@@ -1,5 +1,5 @@
 // QA helper: finish a lobby room created through the API by playing it out with bots (seat 0 auto-moves), then save it back to Redis.
-// usage: set -a; . .env.local; tsx scripts/qareplay.ts <CODE> [seed]
+// usage: set -a; . .env.prod; tsx scripts/qareplay.ts <CODE> [seed]
 import { RedisBackend } from '../server/redis-backend';
 import { FAST_PACE, Hub } from '../server/hub';
 import { MemStore } from '../server/room-service';

@@ -35,12 +35,16 @@ export function useMe() {
 export const POLL_MS = 700;
 
 /** Adaptive poll delay (ms). Fast while I'm up / a bot or turn timer is running; slower when waiting on another human, in a lobby, spectating or finished. */
-export function pollDelay(room: RoomView | null): number {
+/** With a live realtime push channel, rooms with nothing pending (no bot due, no turn timer) only need a slow heartbeat:
+ *  it keeps presence fresh (the server treats >15s without a poll as offline) and is a safety net if a push is missed. */
+export const PUSH_IDLE_MS = 8000;
+export function pollDelay(room: RoomView | null, push = false): number {
   if (!room) return POLL_MS;
+  if (push && room.botDue === null && !room.deadline) return PUSH_IDLE_MS;
   if (room.status === 'lobby') return 1500;
-  if (room.status === 'over') return 3000;
+  if (room.status === 'over') return 6000;
   const g = room.game;
-  if (room.mySeat === null) return 2000; // spectator
+  if (room.mySeat === null) return 3000; // spectator
   if (!g || room.botDue !== null || room.deadline) return POLL_MS;
   const quietPhase = g.phase === 'roll' || g.phase === 'main';
   if (quietPhase && g.current !== room.mySeat && !g.trade) return 1200; // another human is acting; their move shows up within ~1.2s
@@ -66,6 +70,7 @@ export function useRoom(code: string, enabled = true) {
   const aliveRef = useRef(false);
   const roomRef = useRef<RoomView | null>(null);
   const failRef = useRef(0); // consecutive failed polls -> exponential backoff
+  const pushRef = useRef(false); // realtime channel connected -> idle rooms poll slowly
   const codeRef = useRef(code);
   codeRef.current = code;
 
@@ -94,9 +99,11 @@ export function useRoom(code: string, enabled = true) {
     aliveRef.current = true;
     vRef.current = -1; pRef.current = '';
     let timer: ReturnType<typeof setTimeout>;
+    let busy = false, again = false; // a push that lands mid-request re-polls right after it
     const poll = async () => {
       if (!aliveRef.current) return;
       if (typeof document !== 'undefined' && document.hidden) { timer = setTimeout(poll, 1000); return; }
+      busy = true;
       let retryMs = 0;
       const c = encodeURIComponent(codeRef.current);
       const qs = vRef.current >= 0 ? `?v=${vRef.current}&p=${encodeURIComponent(pRef.current)}` : '';
@@ -104,7 +111,7 @@ export function useRoom(code: string, enabled = true) {
         const r = await fetch(`/api/room/${c}${qs}`, { cache: 'no-store' });
         const j = await r.json().catch(() => ({}));
         if (!aliveRef.current) return;
-        if (r.status === 404 || j.gone) { setGone(true); setConnected(true); return; }
+        if (r.status === 404 || j.gone) { busy = false; setGone(true); setConnected(true); return; }
         if (r.status === 429) {
           failRef.current += 1; retryMs = Math.max(2000, (Number(j.retryAfter) || 5) * 1000);
           showError('Too many requests. Slowing down for a moment.');
@@ -114,16 +121,43 @@ export function useRoom(code: string, enabled = true) {
         failRef.current += 1;
         if (aliveRef.current) setConnected(false);
       }
+      busy = false;
       if (aliveRef.current) {
         const backoff = failRef.current ? Math.min(10000, POLL_MS * 2 ** Math.min(failRef.current, 4)) : 0;
-        timer = setTimeout(poll, Math.max(retryMs, backoff, pollDelay(roomRef.current)));
+        const wait = again && !retryMs && !backoff ? 0 : Math.max(retryMs, backoff, pollDelay(roomRef.current, pushRef.current));
+        again = false;
+        timer = setTimeout(poll, wait);
       }
     };
     poll();
+    const wake = () => { if (!aliveRef.current) return; if (busy) { again = true; return; } clearTimeout(timer); void poll(); };
+
+    // Realtime wake-ups (Ably): the server publishes {v} after each room save. Any failure just leaves normal polling in place.
+    let rt: { close(): void } | null = null;
+    (async () => {
+      try {
+        const c = codeRef.current;
+        const first = await fetch(`/api/ably-token?code=${encodeURIComponent(c)}`, { cache: 'no-store' });
+        if (!first.ok || !aliveRef.current) return; // 503 = realtime not configured
+        let firstTok: any = await first.json();
+        const Ably = await import('ably');
+        if (!aliveRef.current) return;
+        const client = new Ably.Realtime({
+          authCallback: (_p: any, cb: any) => {
+            if (firstTok) { const t = firstTok; firstTok = null; cb(null, t); return; }
+            fetch(`/api/ably-token?code=${encodeURIComponent(c)}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error('token'))).then(t => cb(null, t), e => cb(e, null));
+          },
+        });
+        rt = client;
+        client.connection.on((st: any) => { const up = st.current === 'connected'; if (up !== pushRef.current) { pushRef.current = up; if (up) wake(); } });
+        client.channels.get(`room:${c}`).subscribe((m: any) => { const v = Number(m?.data?.v); if (!(v <= vRef.current)) wake(); });
+      } catch { pushRef.current = false; }
+    })();
     const onVis = () => { if (!document.hidden && aliveRef.current) { clearTimeout(timer); poll(); } };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
     return () => {
-      aliveRef.current = false; clearTimeout(timer);
+      aliveRef.current = false; clearTimeout(timer); pushRef.current = false;
+      try { rt?.close(); } catch { /* ignore */ }
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
     };
   }, [code, enabled, apply]);

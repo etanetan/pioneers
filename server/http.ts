@@ -7,7 +7,7 @@ import { MemoryBackend } from './memory-backend';
 
 let cached: Backend | null = null;
 
-/** Upstash Redis when KV_REST_API_URL/TOKEN are set (Vercel + local .env.local); in-memory fallback otherwise. */
+/** Upstash Redis when KV_REST_API_URL/TOKEN are set (Vercel only; prod creds live in .env.prod, which Next does not auto-load, so local dev/tests use memory); in-memory fallback otherwise. */
 export function getBackend(): Backend {
   if (cached) return cached;
   const url = process.env.KV_REST_API_URL, token = process.env.KV_REST_API_TOKEN;
