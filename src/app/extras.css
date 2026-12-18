@@ -100,3 +100,122 @@
 .gv .feed.fsheet { position: absolute; left: calc(58px + env(safe-area-inset-left)); right: auto; top: 50%; bottom: auto; transform: translateY(-50%); width: min(320px, calc(100vw - 70px)); max-height: 60vh; border-radius: 16px; border: 2px solid #d5c39d; padding-bottom: 0; z-index: 30; }
 .gv .feed.fsheet .feedbody { height: min(40vh, 300px); }
 @media (prefers-reduced-motion: reduce) { .tsheet-stack > *, .udot { animation: none; } }
+
+/* ============================================================================================
+   X-031 A · in-game desktop shell (>= 821px wide and > 500px tall). Board centre-left, left icon
+   rail, right column (log, chat bar, bank strip, stacked player cards), bottom status pill + timer.
+   Phone rules (max-width: 820px) are untouched: the Hud/Feed render a desktop variant in JS.
+   ============================================================================================ */
+@media (min-width: 821px) and (min-height: 501px) {
+  :root { --rail-w: 56px; --rcol-w: 236px; --rcol-r: 8px; --strip-h: 88px; --bank-h: 44px; }
+  .gv[data-ck] { --bank-h: 66px; }
+
+  /* right column: log (top..) / chat bar / bank strip / player cards, stacked above the bottom hand strip */
+  .gv .feed.flog { left: auto; right: var(--rcol-r); top: 8px; bottom: calc(var(--strip-h) + 8px + 36px + 8px + var(--bank-h) + 8px + var(--pl-h, 240px)); width: var(--rcol-w); max-height: none; border-radius: 12px; background: #f7f1e1; border: 2px solid #d5c39d; box-shadow: 0 4px 0 #b9a373, 0 8px 20px #0003; display: flex; flex-direction: column; overflow: hidden; z-index: 8; transform: none; }
+  .flog-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 900; font-size: 12.5px; color: #4a3c26; border-bottom: 1px solid #e2d6ba; flex: none; }
+  .flog-t { font-weight: 700; font-size: 11px; color: #8a7647; }
+  .gv .feed.flog .flog-b { flex: 1 1 auto; height: auto; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; font-size: 12.5px; line-height: 1.35; }
+  .lrow { padding: 2px 0; display: flex; align-items: flex-start; gap: 4px; flex-wrap: wrap; }
+  .lrow .ic { flex: none; width: 16px; text-align: center; }
+  .lrow.lg-head { margin-top: 5px; padding-top: 5px; border-top: 2px solid #e2d6ba; font-weight: 800; color: #2a2216; align-items: center; }
+  .lrow.lg-head:first-child { margin-top: 0; border-top: 0; }
+  .lg-n { flex: none; width: 17px; height: 17px; border-radius: 50%; background: #2a2216; color: #fff7dc; font-size: 10px; font-weight: 900; display: inline-grid; place-items: center; }
+  .lg-who { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+  .lg-got { color: #6b5a3e; }
+  .rchip.lg-rc { height: 19px; padding: 0 5px 0 2px; border-radius: 8px; gap: 2px; font-size: 11px; line-height: 1; margin: 0 1px; display: inline-flex; align-items: center; color: #fff; }
+  .rchip.lg-rc .bki { font-size: 11px; } .rchip.lg-rc b { font-weight: 900; }
+  .rchip.lg-rc.lumber { background: #2b8a3e; } .rchip.lg-rc.wool { background: #6fa52a; } .rchip.lg-rc.grain { background: #c9970e; }
+  .rchip.lg-rc.brick { background: #c8551f; } .rchip.lg-rc.ore { background: #6b7f93; } .rchip.lg-rc.gold { background: #b9800a; }
+  .rchip.lg-rc.paper { background: #8d7a4a; } .rchip.lg-rc.cloth { background: #7c4bb0; } .rchip.lg-rc.coin { background: #b08a12; }
+
+  .gv .chatbar { position: absolute; right: var(--rcol-r); height: 36px; width: var(--rcol-w); border-radius: 12px; background: #f7f1e1; border: 2px solid #d5c39d; box-shadow: 0 3px 0 #b9a373; display: flex; flex-direction: column; justify-content: flex-end; z-index: 9; box-sizing: border-box; }
+  .gv .chatbar { bottom: calc(var(--strip-h) + 8px + var(--pl-h, 240px) + 8px + var(--bank-h) + 8px); }
+  .chatrow { display: flex; align-items: center; gap: 4px; height: 100%; padding: 0 4px 0 5px; }
+  .chatbar .chatin { flex: 1 1 auto; min-width: 0; margin: 0; padding: 4px 8px; height: 28px; font-size: 12.5px; border-radius: 8px; border: 1.5px solid #c9b689; }
+  .chatbar .cbt { position: relative; flex: none; width: 28px; height: 28px; min-height: 0; border-width: 2px; box-shadow: 0 2px 0 #b9a373; }
+  .chatbar .cbt .udot, .chatbar .cbt .unread { top: -3px; right: -3px; }
+  .chattog { flex: none; width: 24px; height: 28px; padding: 0; background: transparent; border: 0; box-shadow: none; color: #6b5a3e; font-size: 12px; font-weight: 900; min-height: 0; display: grid; place-items: center; }
+  .chatwatcher { flex: 1; font-size: 11.5px; color: #8a7647; font-weight: 600; padding-left: 4px; }
+  .chatbar.open { justify-content: flex-start; }
+  .chatpop { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-bottom: 1px solid #e2d6ba; }
+  .chatlog { flex: 1 1 auto; overflow-y: auto; padding: 6px 8px; font-size: 12.5px; height: auto; min-height: 0; }
+
+  .gv .hud.hud-d { position: absolute; inset: 0; padding: 0; pointer-events: none; z-index: 9; }
+  .gv .topbar [data-testid="timer"] { display: none; }
+  .hud-d .rail { position: absolute; left: 6px; top: 8px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+  .hud-d .railb { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; font-size: 18px; padding: 0; background: #f7f1e1; border: 2px solid #d5c39d; box-shadow: 0 3px 0 #b9a373, 0 4px 10px #0003; }
+  .hud-d .hud-sheet { top: 8px; }
+  .hud-d .hud-sheet.left { left: 54px; } .hud-d .hud-sheet.right { right: calc(var(--rcol-w) + var(--rcol-r) + 8px); }
+
+  /* BANK strip: one row of card faces with remaining counts */
+  .hud-d .rbank { position: absolute; right: var(--rcol-r); bottom: calc(var(--strip-h) + 8px + var(--pl-h, 240px) + 8px); width: var(--rcol-w); height: var(--bank-h); display: flex; align-items: center; justify-content: space-between; gap: 3px; padding: 0 6px; box-sizing: border-box; border-radius: 12px; background: #f7f1e1; border: 2px solid #d5c39d; box-shadow: 0 3px 0 #b9a373; pointer-events: auto; }
+  .hud-d .rbank .bk { width: auto; flex: 1 1 0; min-width: 0; height: 34px; padding: 0; flex-direction: row; gap: 1px; border-radius: 6px; background: #fffdf6; border: 1.5px solid #d5c39d; }
+  .hud-d .rbank .bk .bki { font-size: 14px; line-height: 1; } .hud-d .rbank .bk b { font-size: 11.5px; font-weight: 900; margin: 0; font-variant-numeric: tabular-nums; }
+  .hud-d .rbank .bk.low { background: #ffe3b0; } .hud-d .rbank .bk.out { background: #e9b7ae; color: #7a1d0c; }
+  .hud-d .rbank .bk.comm { background: #f1ecf8; border-color: #b9a6d4; } .hud-d .rbank .bk.comm.low { background: #ffe3b0; } .hud-d .rbank .bk.comm.out { background: #e9b7ae; }
+  .hud-d .rbank .bk.dv { background: #e2e8f5; }
+  .gv[data-ck] .hud-d .rbank { flex-wrap: wrap; gap: 4px 3px; align-content: center; padding: 4px 6px; }
+  .gv[data-ck] .hud-d .rbank .bk { flex: 0 0 calc((100% - 15px) / 6); height: 27px; }
+  .gv[data-ck] .hud-d .rbank .bk b { font-size: 11px; } .gv[data-ck] .hud-d .rbank .bk .bki { font-size: 12px; }
+
+  /* player cards stacked at the bottom of the right column: opponents compact, me larger, active highlighted */
+  .gv.gv.gv .players { position: absolute; left: auto; right: var(--rcol-r); top: auto; bottom: calc(var(--strip-h) + 8px); width: var(--rcol-w); max-height: none; overflow: visible; padding: 0; gap: 4px; flex-direction: column; justify-content: flex-end; z-index: 9; }
+  .gv.gv.gv .players .pp { flex: none; cursor: pointer; }
+  .gv.gv.gv .players .pp.cur { box-shadow: 0 0 0 3px #ffb02e, 0 2px 0 #1b150b, 0 6px 16px #0005; }
+  .gv.gv.gv .players .pp.me { padding: 7px 8px 8px; gap: 4px; border-radius: 12px; }
+  .gv.gv.gv .players .pp.me .ptag { height: 28px; padding: 0 6px 0 2px; gap: 6px; }
+  .gv.gv.gv .players .pp.me .ptag .vp { width: 26px; height: 26px; font-size: 15px; border-width: 2px; }
+  .gv.gv.gv .players .pp.me .ptag .pn { font-size: 15px; }
+  .gv.gv.gv .players .pp.me .you { display: inline; }
+  .gv.gv.gv .players .pp.me .ps { height: 28px; }
+  .gv.gv.gv .players .pp.me .ps .stat { height: 26px; } .gv.gv.gv .players .pp.me .ps .stat b { font-size: 15px; } .gv.gv.gv .players .pp.me .ps .stat .sico { width: 20px; height: 20px; }
+  .gv.gv.gv .players .pp.me .pchip.on { min-height: 20px; height: 20px; font-size: 11.5px; }
+  .gv.gv.gv .players .pp .pchip:not(.on) { display: none; }
+
+  /* bottom of the board column: status pill + mm:ss timer, centre-bottom (replaces floating hint lines) */
+  .gv .promptbox { left: calc(var(--rail-w) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); bottom: calc(var(--strip-h) + 10px); top: auto; transform: none; max-width: none; pointer-events: none; align-items: stretch; gap: 0; z-index: 8; }
+  .statusrow { display: flex; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; margin-left: auto; margin-right: calc(var(--act-w, 0px) + 10px); }
+  .statuspill { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 16px; border-radius: 17px; background: #fffdf6; color: #2a2216; border: 2px solid #d5c39d; box-shadow: 0 3px 0 #b9a373, 0 5px 12px #0003; font-weight: 800; font-size: 14.5px; white-space: nowrap; max-width: 100%; }
+  .statuspill.mine { background: linear-gradient(#ffa23a, #f07a12); color: #fff; border-color: #c75f0e; box-shadow: 0 3px 0 #9a4404, 0 5px 12px #0004; text-shadow: 0 1px 0 #0003; }
+  .statuspill .sp-tx { overflow: hidden; text-overflow: ellipsis; }
+  .statuspill.timerpill { padding: 0 12px; font-variant-numeric: tabular-nums; font-size: 13.5px; color: #4a3c26; min-width: 78px; justify-content: center; }
+  .statuspill.timerpill.warn { background: #c2371f; color: #fff; border-color: #8f2512; }
+  .gv .promptbox .statuspill .hintx { pointer-events: auto; position: static; width: 22px; height: 22px; min-width: 0; min-height: 0; line-height: 22px; }
+  .gv:has(.buildmenu) .statuspill .hintx { visibility: visible; }
+
+  /* board column: between the rail and the right column, above the hand strip and the status row */
+  .gv.gv.gv .boardwrap, .gv.gv.gv:not([data-ck]):not([data-many]) .boardwrap, .gv.gv.gv[data-ck] .boardwrap, .gv.gv.gv[data-many] .boardwrap { inset: 8px calc(var(--rcol-w) + var(--rcol-r) + 8px) calc(var(--strip-h) + 52px) calc(var(--rail-w) + 6px); }
+  .gv .zoomctl { left: 8px; bottom: calc(var(--strip-h) + 8px); z-index: 6; }
+
+  /* topbar: only transient chips remain, centred above the board */
+  .gv .promptbox .topbar { position: absolute; left: 0; right: 0; top: auto; bottom: calc(100% + 6px); justify-content: center; flex-wrap: wrap; z-index: 10; pointer-events: auto; }
+  .gv .promptbox .topbar:empty { display: none; }
+
+  /* hand strip bottom-left of the board column; action bar bottom-centre/right; dice right of centre */
+  .gv.gv.gv .hand { left: calc(var(--rail-w) + 6px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); border-radius: 14px 14px 0 0; border-left: 2px solid #d5c39d; border-right: 2px solid #d5c39d; }
+  .gv.gv.gv .actions { bottom: calc(var(--strip-h) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 10px); z-index: 9; }
+
+  /* C&K: barbarian track + event die + improvement dock sit under the left rail; attack flash next to it */
+  .gv.gv.gv .cktop, .gv.gv.gv[data-ck] .cktop { left: 4px; top: 264px; right: auto; align-items: flex-start; width: 50px; gap: 6px; z-index: 8; }
+  .gv .cktop .ckrow1 { flex-direction: column; gap: 4px; align-items: flex-start; }
+  .gv .cktop .ckhud { flex-direction: column; padding: 4px 2px; gap: 4px; min-height: 0; width: 50px; box-sizing: border-box; }
+  .gv .cktop .btrack { flex-direction: column; gap: 1px; } .gv .cktop .btrack .bcell { width: 22px; height: 9px; } .gv .cktop .btrack .bcell.here { width: 22px; height: 18px; }
+  .gv .cktop .bstr { font-size: 9.5px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+  .gv .cktop .impdock, .gv .cktop .impdock.col { position: absolute; left: 52px; top: 0; width: 236px; z-index: 8; }
+  .gv .cktop .atkflash { position: absolute; left: 52px; top: 0; }
+  .gv .cktop .ck-imp-btn { display: none; }
+
+  /* transient bars sit above the status row inside the board column */
+  .gv .promptfloat, .gv .alchbtn { left: calc(var(--rail-w) + 8px + (100vw - var(--rail-w) - var(--rcol-w) - 22px) / 2); bottom: calc(var(--strip-h) + 62px); }
+  .gv .promptbox .topbar .chip { min-height: 30px; }
+  .gv .victimbar, .gv .tsheet-stack { left: calc(var(--rail-w) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); }
+  .gv .tsheet-stack { top: 46px; }
+  .gv .tdock { left: calc(var(--rail-w) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); bottom: var(--strip-h); }
+  .gv .stallban { top: 46px; }
+  .gv.gv:has(.tdock) .promptbox { visibility: hidden; }
+  .gv .floatbtns { display: none; }
+  .gv.gv .hand.overlimit { background: #fbe4da; border-top-color: #c2371f; }
+  .gv.gv .hand.overlimit .badge-n { background: #b3321f; }
+  .gv.gv .hand.overlimit .stack .card:nth-child(n+2) { border-color: #f3b6a6; }
+  .gv .handhint { left: calc(var(--rail-w) + 6px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); }
+}

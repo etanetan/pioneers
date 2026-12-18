@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { COMMODITIES, COSTS, ckPillageCandidates, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
+import { COMMODITIES, COSTS, ckPillageCandidates, discardLimit, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
@@ -12,6 +12,7 @@ import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, ckPickText, ckSpots, ckTap } from
 import type { CkPick } from '@/lib/ckui';
 import { buildBlockReason } from '@/lib/buildhint';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
+import { useIsDesktop } from '@/lib/useDesktop';
 import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
@@ -75,6 +76,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const sp = actor;
 
   const [sheet, setSheet] = useState<null | 'chat' | 'log'>(null);
+  const desktop = useIsDesktop();
   // unread dot = new CHAT messages from other players only (never game-log lines); clears while the chat sheet is open
   const [seen, setSeen] = useState(() => chatFromOthers(room.chat, me));
   useEffect(() => { if (sheet === 'chat') setSeen(chatFromOthers(room.chat, me)); }, [sheet, room.chat, me]);
@@ -215,6 +217,14 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
   const myColor = mine?.color ?? '#fff';
   const hand = mine?.hand;
+  // X-031 A: publish the action cluster width so the bottom status pill/timer sit just left of it and never collide
+  useEffect(() => {
+    const gv = document.querySelector('.gv') as HTMLElement | null; const el = gv?.querySelector('.actions') as HTMLElement | null;
+    if (!gv || !el || typeof ResizeObserver === 'undefined') return;
+    const set = () => gv.style.setProperty('--act-w', `${Math.ceil(el.getBoundingClientRect().width)}px`);
+    set(); const ro = new ResizeObserver(set); ro.observe(el);
+    return () => { ro.disconnect(); gv.style.removeProperty('--act-w'); };
+  }, [desktop, mine !== null && !!hand, s.phase === 'over']);
   const canBuild = myTurn && bp && !!hand;
   // which build buttons have anywhere to build (disable the rest — no dead-end tap)
   const [buildNote, setBuildNote] = useState('');
@@ -300,6 +310,15 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   })();
   const hint = ckPick ? 'Tap a glowing target on the board — ✕ Cancel at the top' : nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc,
     canKnight: !s.ck && !s.devPlayedThisTurn && ((mine?.dev?.knight ?? 0) > 0), canAlchemy: !!s.ck && me !== null && (s.ck.hands[me] ?? []).includes('alchemy') });
+  // X-031 A: short bottom status pill label (setup/roll/action wording like colonist; longer prompts fall back to the prompt text)
+  const statusText = (() => {
+    if (ckPick) return ckPickText(ckPick);
+    if (setup) return myTurn ? `Place ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : sc ? 'Road or Ship' : 'Road'}` : `${s.players[setupPlayer(s as unknown as GameState)]?.name ?? 'Opponent'} is ${s.setup.step === 'settlement' ? 'placing Settlement' : 'placing Road'}`;
+    if (portsPhase) return myTurn ? 'Place Port' : `${s.players[portsP].name} is placing Port`;
+    if (myTurn && s.phase === 'roll') return 'Roll Dice';
+    if (myTurn && s.phase === 'main' && !effMode) return s.pp && s.pp.part === 2 ? 'Build or End Turn' : 'Your Turn';
+    return prompt.length > 52 ? prompt.slice(0, 51) + '…' : prompt;
+  })();
   // bot pacing: server exposes the bot that is up and its due time -> show "<name> is thinking…" until it acts
   const botThink = room.botSeat !== null && room.botDue !== null && s.phase !== 'over' && s.players[room.botSeat]
     ? s.players[room.botSeat].name.replace(/ \(bot\)$/, '') : null;
@@ -328,15 +347,17 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} >
+      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} desktop={desktop} >
         <div className="hs-row"><span>Lobby</span><a className="chip" data-testid="home-link" href="/" title="Leave this screen — you keep your seat and can rejoin from the lobby">🏠 Back to lobby</a></div>
         {me !== null && s.phase !== 'over' && <div className="hs-row"><span>Give up seat</span><button className="chip warn" data-testid="leave-game" title="A bot takes your seat" onClick={() => { if (confirm('Leave this game? A bot will take your seat and you can\'t come back.')) { send({ t: 'leave' }); location.href = '/'; } }}>🚪 Leave game</button></div>}
       </Hud>
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
-        {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
-          ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
-          : <div className="hintline" data-testid="next-hint"><span className="hinttx">{hint}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div>)}
+        {desktop
+          ? (s.phase !== 'over' && <div className="statusrow"><div className={'statuspill' + (myTurn ? ' mine' : '')} data-testid="status-pill" role="status"><span className="sp-tx">{statusText}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div><TimerPill room={room} /></div>)
+          : s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
+            ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
+            : <div className="hintline" data-testid="next-hint"><span className="hinttx">{hint}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div>)}
       <div className="topbar" data-testid="topbar">
         {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
@@ -380,7 +401,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot}>
         {mine && me !== null && <CkImproveDock s={s} me={me} myTurn={myTurn} onImprove={doImprove} />}
       </CkHud>}
-      <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} />
+      <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} desktop={desktop} />
       <div className="tsheet-stack" data-testid="trade-stack">
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
       </div>
@@ -438,6 +459,12 @@ function Clock({ room }: { room: RoomView }) {
   return <span className={'pt' + (left <= 10 ? ' warn' : '')} data-testid="chip-timer">{String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</span>;
 }
 
+function TimerPill({ room }: { room: RoomView }) {
+  const left = useLeft(room);
+  if (left === null) return null;
+  return <div className={'statuspill timerpill' + (left <= 10 ? ' warn' : '')} data-testid="timer" title="Time left this turn">⏱ {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</div>;
+}
+
 function Timer({ room }: { room: RoomView }) {
   const [, tick] = useState(0);
   const skew = useRef(0);
@@ -461,9 +488,10 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
     const set = () => gv.style.setProperty('--players-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
     // --tiles-bottom: tile strip bottom edge inside .gv, so the trade banner can sit directly under the tiles
     const setB = () => gv.style.setProperty('--tiles-bottom', `${Math.ceil(el.getBoundingClientRect().bottom - gv.getBoundingClientRect().top)}px`);
-    const all = () => { set(); setB(); };
+    const setH = () => gv.style.setProperty('--pl-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    const all = () => { set(); setB(); setH(); };
     all(); const ro = new ResizeObserver(all); ro.observe(el); ro.observe(gv);
-    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); gv.style.removeProperty('--tiles-bottom'); };
+    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); gv.style.removeProperty('--tiles-bottom'); gv.style.removeProperty('--pl-h'); };
   }, []);
   return (
     <div className="players" ref={playersRef}>
@@ -523,6 +551,24 @@ function colorize(text: string, s: ClientState) {
     return p ? <b key={i} style={{ color: p.color }}>{part}</b> : <span key={i}>{part}</span>;
   });
 }
+// X-031 A: desktop log line — roll lines read as turn headers; production lines show inline resource chips, e.g. "Ada got [wood][ore]".
+const PROD_RES: Record<string, string> = { lumber: 'lumber', wood: 'lumber', wool: 'wool', sheep: 'wool', grain: 'grain', wheat: 'grain', brick: 'brick', ore: 'ore', gold: 'gold', paper: 'paper', cloth: 'cloth', coin: 'coin' };
+function logLine(l: string, s: ClientState) {
+  const m = /^Production: (.*)\.$/.exec(l);
+  if (!m) return <><span className="ic">{logIcon(l)}</span> {colorize(l, s)}</>;
+  const parts = m[1].split('; ').map(seg => {
+    const g = /^(.+?) (?:got|gets|takes|take|receives|received) (.+)$/.exec(seg.trim());
+    if (!g) return <span key={seg}>{colorize(seg, s)}</span>;
+    return <span key={seg} className="lg-who">{colorize(g[1], s)} <span className="lg-got">got</span> {g[2].split(/,\s*/).map((tok, i) => {
+      const r = /^(\d*)\s*([a-z]+)$/.exec(tok.trim());
+      const key = r ? PROD_RES[r[2]] : undefined;
+      if (!r || !key) return <span key={i}>{tok} </span>;
+      return <span key={i} className={'rchip lg-rc ' + key} title={RES_NAME[key as CardKind] ?? r[2]}><span className="bki">{RES_ICON[key] ?? RES_ICON[r[2]] ?? '•'}</span>{r[1] && <b>{r[1]}</b>}</span>;
+    })}</span>;
+  });
+  return <>{parts}</>;
+}
+
 const logIcon = (l: string) => /^Production:/.test(l) ? '📦'
   : /rolls/.test(l) ? '🎲'
   : /barbarian|Barbarians|pillage|loses a city/i.test(l) ? '🏴‍☠️' : /recruits a knight|promotes a knight|activates a knight|moves a knight|displaces|chases away|knight has nowhere|loses a knight|moves the displaced|deserter|Defender of (Pioneers|Catan)|share the defence/.test(l) ? '🛡️' : /improves|metropolis|Aqueduct|Trading House|Fortress/.test(l) ? '🏙️'
@@ -545,7 +591,7 @@ function StallBanner({ room, send }: { room: RoomView; send: (m: object) => void
   );
 }
 
-function Feed({ s, room, send, sheet, setSheet, unread }: { s: ClientState; room: RoomView; send: (m: object) => void; sheet: null | 'chat' | 'log'; setSheet: (o: null | 'chat' | 'log') => void; unread: number }) {
+function Feed({ s, room, send, sheet, setSheet, unread, desktop }: { s: ClientState; room: RoomView; send: (m: object) => void; sheet: null | 'chat' | 'log'; setSheet: (o: null | 'chat' | 'log') => void; unread: number; desktop?: boolean }) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const chatNode = (c: RoomView['chat'][number], k: string) => ({ k, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> });
@@ -554,6 +600,48 @@ function Feed({ s, room, send, sheet, setSheet, unread }: { s: ClientState; room
     [s, room.chat, room.seats, sheet]);
   useEffect(() => { ref.current?.scrollTo(0, ref.current.scrollHeight); }, [items.length, sheet]);
   const toggle = (k: 'chat' | 'log') => setSheet(sheet === k ? null : k);
+  // X-031 A: desktop right column — an always-open log (grouped per turn, inline resource icons) above a one-line chat bar.
+  const logRef = useRef<HTMLDivElement>(null);
+  const chatOpen = sheet === 'chat';
+  useEffect(() => { if (desktop) logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [s.log.length, desktop]);
+  const chatItems = useMemo(() => room.chat.map((c, i) => chatNode(c, `c${i}`)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [room.chat, room.seats]);
+  if (desktop) {
+    const sendChat = () => { if (text.trim()) { send({ t: 'chat', text }); setText(''); } };
+    let groups = 0;
+    return (
+      <>
+        <div className="feed flog" data-testid="log-panel" role="log" aria-label="Game log">
+          <div className="flog-h"><span>Game log</span><span className="flog-t">turn {s.turn + 1}</span></div>
+          <div className="feedbody flog-b" ref={logRef} data-testid="feed">
+            {s.log.length === 0 ? <div className="msg">Nothing has happened yet.</div> : s.log.map((l, i) => {
+              const roll = / rolls /.test(l);
+              if (roll) groups++;
+              return <div key={i} className={'lrow' + (roll ? ' lg-head' : '')}>{roll && <span className="lg-n">{groups}</span>}{logLine(l, s)}</div>;
+            })}
+          </div>
+        </div>
+        <div className={'chatbar' + (chatOpen ? ' open' : '')} data-testid="chat-bar">
+          {chatOpen && (
+            <div className="chatpop" data-testid="chat-sheet" role="dialog" aria-label="Chat">
+              <div className="feedbody chatlog" data-testid="chat-feed">{chatItems.length === 0 ? <div className="msg">No messages yet.</div> : chatItems.map(i => <div key={i.k}>{i.node}</div>)}</div>
+            </div>
+          )}
+          <div className="chatrow">
+            <button className={'fbtn cbt' + (chatOpen ? ' on' : '')} data-testid="open-chat" aria-label={unread > 0 ? 'Chat (unread messages)' : 'Chat'} title="Chat" aria-expanded={chatOpen} onClick={() => toggle('chat')}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" /></svg>
+              {unread > 0 && !chatOpen && <i className="udot" data-testid="unread" aria-hidden="true" />}
+            </button>
+            {room.mySeat !== null
+              ? <input className="chatin" data-testid="chat-input" placeholder="Say something…" value={text} maxLength={300} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') sendChat(); }} onFocus={() => { if (!chatOpen) setSheet('chat'); }} />
+              : <span className="chatwatcher">Spectating — chat is read-only</span>}
+            <button className="chattog" data-testid="chat-toggle" aria-label={chatOpen ? 'Collapse chat' : 'Expand chat'} title={chatOpen ? 'Collapse chat' : 'Expand chat'} aria-expanded={chatOpen} onClick={() => toggle('chat')}><span aria-hidden="true">{chatOpen ? '▾' : '▴'}</span></button>
+          </div>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <div className="floatbtns" data-testid="float-btns">
@@ -604,10 +692,12 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, 
   const devKinds = ck ? [] : Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
   const kindList = kindsOf(s);
   const kinds = kindList.filter(r => hand[r] > 0).length + devKinds.length + (ck ? 1 : 0);
+  // X-031 A: red-tinted hand strip while over the discard limit (base: 7 / 2p: 9; C&K: 7 + 2 per city wall)
+  const overLimit = mine.handCount > (ck ? 7 + 2 * (ck.walls[mine.id] ?? 0) : discardLimit(s as unknown as GameState));
   return (
     <>
     {needs && <div className="handhint" data-testid="hand-hint" role="status">{needs}</div>}
-    <div className="hand" data-testid="hand" data-kinds={kinds}>
+    <div className={'hand' + (overLimit ? ' overlimit' : '')} data-testid="hand" data-kinds={kinds} title={overLimit ? 'Over the discard limit — a 7 makes you discard half' : undefined}>
       {confirmK && typeof document !== 'undefined' && createPortal(
         <div className="topsheet" data-testid="dev-backdrop" onClick={() => setConfirmK(null)}>
           <div className="devconfirm" data-testid="dev-confirm" role="alertdialog" aria-label={`Play ${DEV_LABEL[confirmK]}?`} onClick={e => e.stopPropagation()}>
