@@ -197,15 +197,20 @@
   .gv.gv.gv .hand { left: calc(var(--rail-w) + 6px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); border-radius: 14px 14px 0 0; border-left: 2px solid #d5c39d; border-right: 2px solid #d5c39d; }
   .gv.gv.gv .actions { bottom: calc(var(--strip-h) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 10px); z-index: 9; }
 
-  /* C&K: barbarian track + event die + improvement dock sit under the left rail; attack flash next to it */
-  .gv.gv.gv .cktop, .gv.gv.gv[data-ck] .cktop { left: 4px; top: 264px; right: auto; align-items: flex-start; width: 50px; gap: 6px; z-index: 8; }
-  .gv .cktop .ckrow1 { flex-direction: column; gap: 4px; align-items: flex-start; }
-  .gv .cktop .ckhud { flex-direction: column; padding: 4px 2px; gap: 4px; min-height: 0; width: 50px; box-sizing: border-box; }
-  .gv .cktop .btrack { flex-direction: column; gap: 1px; } .gv .cktop .btrack .bcell { width: 22px; height: 9px; } .gv .cktop .btrack .bcell.here { width: 22px; height: 18px; }
-  .gv .cktop .bstr { font-size: 9.5px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
-  .gv .cktop .impdock, .gv .cktop .impdock.col { position: absolute; left: 52px; top: 0; width: 236px; z-index: 8; }
-  .gv .cktop .atkflash { position: absolute; left: 52px; top: 0; }
+  /* C&K: barbarian track + event die in a clear horizontal bar at the top of the board column (was a 50px sliver under the rail);
+     improvement dock / attack flash drop just below it */
+  .gv.gv.gv .cktop, .gv.gv.gv[data-ck] .cktop { left: calc(var(--rail-w) + 12px); top: 6px; right: auto; align-items: flex-start; width: auto; gap: 6px; z-index: 8; }
+  .gv .cktop .ckrow1 { flex-direction: row; gap: 8px; align-items: center; }
+  .gv .cktop .ckhud { flex-direction: row; padding: 5px 12px 5px 10px; gap: 12px; min-height: 40px; width: auto; box-sizing: border-box; }
+  .gv .cktop .btrack { flex-direction: row; gap: 3px; } .gv .cktop .btrack .bcell { width: 22px; height: 26px; font-size: 14px; } .gv .cktop .btrack .bcell.here { width: 34px; height: 30px; }
+  .gv .cktop .bstr { font-size: 16px; display: inline-flex; flex-direction: row; align-items: center; gap: 5px; line-height: 1.1; }
+  .gv .cktop .evface { width: 38px; height: 38px; font-size: 21px; }
+  .gv .cktop .impdock, .gv .cktop .impdock.col { position: absolute; left: 0; top: 50px; width: 260px; z-index: 8; }
+  .gv .cktop .atkflash { position: absolute; left: 0; top: 50px; max-width: 420px; font-size: 15px; padding: 9px 14px; z-index: 9; }
   .gv .cktop .ck-imp-btn { display: none; }
+  /* notifications: centred over the BOARD column (not the whole window), clear of the hand strip */
+  .gv .toast { left: calc(var(--rail-w) + 8px + (100% - var(--rail-w) - var(--rcol-w) - var(--rcol-r) - 16px) / 2); max-width: min(560px, calc(100% - var(--rail-w) - var(--rcol-w) - 40px)); top: 52px; font-size: 15px; }
+  .gv .toast.hint { top: auto; bottom: calc(var(--strip-h) + 72px); }
 
   /* transient bars sit above the status row inside the board column */
   .gv .promptfloat, .gv .alchbtn { left: calc(var(--rail-w) + 8px + (100vw - var(--rail-w) - var(--rcol-w) - 22px) / 2); bottom: calc(var(--strip-h) + 62px); }
