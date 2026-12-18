@@ -464,11 +464,11 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
                 ? <><polygon points={`${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 3} y={y + 2} width={6} height={8} rx={1} fill="#000" fillOpacity={0.28} /></>
                 : <><polygon points={`${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 12} y={y - 2} width={5} height={6} rx={1} fill="#000" fillOpacity={0.28} /><rect x={x + 2} y={y - 2} width={5} height={13} rx={1} fill="#000" fillOpacity={0.28} /></>}</>
               : <><circle cx={x} cy={y} r={22} fill="#fff" fillOpacity={0.01} /><circle cx={x} cy={y} r={15} fill="#fff" fillOpacity={0.4} className="pulse" /><polygon points={settle} fill={col} fillOpacity={0.9} stroke="#fff" strokeWidth={3} strokeLinejoin="round" className="pulse" /></>}
-            {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x + 8},${y - 17}) scale(1.3)`}>
+            {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x + 5},${y - 34}) scale(0.58)`}>
               <title>{`Metropolis (${bd.metropolis})`}</title>
-              {/* a star pinned to the city's roof corner: dark outline + white rim keep it readable on any player colour; track colour inside */}
-              <path d="M0,-11 L3.2,-3.6 L11,-3.4 L4.9,1.5 L7,9 L0,4.7 L-7,9 L-4.9,1.5 L-11,-3.4 L-3.2,-3.6 Z" fill="none" stroke="#1d1a14" strokeWidth={5} strokeLinejoin="round" />
-              <path d="M0,-11 L3.2,-3.6 L11,-3.4 L4.9,1.5 L7,9 L0,4.7 L-7,9 L-4.9,1.5 L-11,-3.4 L-3.2,-3.6 Z" fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={2.4} strokeLinejoin="round" />
+              {/* a small star crowning the roof peak: dark outline + white rim keep it readable on any player colour; track colour inside */}
+              <path d="M0,-11 L3.2,-3.6 L11,-3.4 L4.9,1.5 L7,9 L0,4.7 L-7,9 L-4.9,1.5 L-11,-3.4 L-3.2,-3.6 Z" fill="none" stroke="#1d1a14" strokeWidth={3.6} strokeLinejoin="round" />
+              <path d="M0,-11 L3.2,-3.6 L11,-3.4 L4.9,1.5 L7,9 L0,4.7 L-7,9 L-4.9,1.5 L-11,-3.4 L-3.2,-3.6 Z" fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={1.8} strokeLinejoin="round" />
             </g>}
             {can && <circle cx={x} cy={y - 3} r={vHit} fill="transparent" />}
             {can && bd && !pillage?.pick.has(v.id) && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
