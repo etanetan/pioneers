@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { COMMODITIES, COSTS, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
+import { COMMODITIES, COSTS, ckPillageCandidates, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
 import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
@@ -134,19 +134,24 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // ---- Cities & Knights: board picks (knights, walls, metropolis, board-target cards) and forced decisions (displaced knight, treason)
   const q0 = ck?.queue[0];
   const iDisplace = !!ck && me !== null && s.phase === 'displace' && ck.displaced?.player === me;
-  const iRespondBoard = !!ck && me !== null && s.phase === 'respond' && q0?.player === me && (q0.kind === 'treason' || q0.kind === 'treasonPlace');
+  const iRespondBoard = !!ck && me !== null && s.phase === 'respond' && q0?.player === me && (q0.kind === 'treason' || q0.kind === 'treasonPlace' || q0.kind === 'pillage');
   const ckS = useMemo(() => (ck && myTurn && bp && ckPick ? ckSpots(g, me!, ckPick) : null), [s, ckPick, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
   const ckForced = useMemo(() => {
     const v = new Set<number>(); let ghost = false;
     if (!ck || me === null) return { v, ghost };
     if (iDisplace) { knightReach(g, me, ck.displaced!.from).empty.forEach(x => v.add(x)); ghost = true; }
     if (iRespondBoard && q0!.kind === 'treason') ck.knights.forEach(k => { if (k.owner === me) v.add(k.vertex); });
+    if (iRespondBoard && q0!.kind === 'pillage') ckPillageCandidates(g, me).forEach(x => v.add(x));
     if (iRespondBoard && q0!.kind === 'treasonPlace') { recruitSpots(g, me).forEach(x => v.add(x)); ghost = true; }
     return { v, ghost };
   }, [s, iDisplace, iRespondBoard]); // eslint-disable-line react-hooks/exhaustive-deps
   const vertexAll = useMemo(() => (ckS || ckForced.v.size ? new Set([...vertexSpots, ...(ckS?.vertex ?? []), ...ckForced.v]) : vertexSpots), [vertexSpots, ckS, ckForced]);
   const edgeAll = useMemo(() => (ckS?.edge.size ? new Set([...edgeSpots, ...ckS.edge]) : edgeSpots), [edgeSpots, ckS]);
   const hexAll = useMemo(() => (ckS?.hex.size ? new Set([...hexSpots, ...ckS.hex]) : hexSpots), [hexSpots, ckS]);
+  const pillage = useMemo(() => {
+    if (!iRespondBoard || q0?.kind !== 'pillage' || me === null) return undefined;
+    return { pick: new Set(ckPillageCandidates(g, me)), safe: new Set(s.buildings.flatMap((b, i) => (b && b.owner === me && b.kind === 'city' && b.metropolis ? [i] : []))) };
+  }, [s, iRespondBoard]); // eslint-disable-line react-hooks/exhaustive-deps
   const ghostKnight = !!(ckS?.ghostKnight || ckForced.ghost);
   const robberVictims = (hex: number) => {
     const set = new Set<number>();
@@ -255,7 +260,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (ck && s.phase === 'displace' && ck.displaced) return ck.displaced.player === me ? 'Your knight was displaced — tap where it goes' : `${nm(ck.displaced.player)} is moving a displaced knight…`;
     if (ck && s.phase === 'respond' && q0) {
       if (q0.player !== me) return respondWaiting(s) ?? 'Waiting…';
-      return ({ draw: 'Choose a deck to draw from', discardCard: `Discard down to ${4} progress cards`, harbor: 'Give a commodity', wedding: 'Give cards (wedding)', treason: 'Tap a knight to remove',
+      return ({ draw: 'Choose a deck to draw from', discardCard: `Discard down to ${4} progress cards`, harbor: 'Give a commodity', wedding: 'Give cards (wedding)', treason: 'Tap a knight to remove', pillage: 'Barbarians! Choose a city to lose',
         treasonPlace: 'Place your free knight', guild: 'Take cards (Guild Dues)', spy: 'Take a progress card' } as Record<string, string>)[q0.kind];
     }
     if (portsPhase) return myTurn
@@ -306,7 +311,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined} data-spec={me === null ? '1' : undefined}>
       <div className="boardwrap">
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
-          onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight}
+          onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight} pillage={pillage}
           shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick}
           portSpots={portSpots} onPortSpot={onPortSpot}
           choose={choose?.ids} onAmbiguous={(x, y, ids) => setChoose({ x, y, ids })} /></PanZoom>

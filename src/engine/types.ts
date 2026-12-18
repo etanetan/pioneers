@@ -29,6 +29,7 @@ export type ProgressCard =
 /** A pending decision for one player during phase 'respond' (CN3087 p.10-16); the first entry of `ck.queue` is resolved by `ckRespond`. */
 export type CkPending =
   | { kind: 'draw'; player: number }                                    // tied top defenders: choose a deck to draw from
+  | { kind: 'pillage'; player: number }                                 // barbarians won: `player` chooses which of their (non-metropolis) cities is reduced to a settlement
   | { kind: 'discardCard'; player: number }                             // over the progress-card limit: choose a card to discard
   | { kind: 'harbor'; player: number; from: number; give: Resource }    // Commercial Harbor: `player` gives `from` 1 commodity of their choice for `give`
   | { kind: 'wedding'; player: number; to: number }                     // Wedding: `player` gives `to` 2 cards of their choice

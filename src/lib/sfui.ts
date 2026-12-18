@@ -115,7 +115,9 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   }
   if (s.phase === 'displace') return s.ck?.displaced?.player === o.me ? 'Tap a glowing spot on your routes' : 'Waiting for the displaced knight';
   if (s.phase === 'respond') {
-    const q = s.ck?.queue[0]; if (!q || q.player !== o.me) return 'Waiting for the card to resolve';
+    const q = s.ck?.queue[0];
+    if (q?.kind === 'pillage') return q.player === o.me ? 'Tap a red-ringed city to lose (a wall on it is lost too)' : `${s.players[q.player].name} is choosing a city to lose…`;
+    if (!q || q.player !== o.me) return 'Waiting for the card to resolve';
     return q.kind === 'treason' ? 'Tap one of your knights to remove it' : q.kind === 'treasonPlace' ? 'Tap a glowing spot next to your road' : 'Answer the card prompt';
   }
   if (s.phase === 'gold') return o.iOweGold ? 'Choose any resources from the bank' : 'Waiting for others to choose';

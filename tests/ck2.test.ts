@@ -501,9 +501,9 @@ describe('Cities & Knights (CN3087) slice 2a: city walls', () => {
     const c = must(r, { type: 'buildCity', vertex: L[0].id });
     expect(c.buildings[L[0].id]!.wall).toBeUndefined();
     expect(must(c, { type: 'buildWall', vertex: L[0].id }).ck!.walls[0]).toBe(1);
-    // with several cities the engine pillages an unwalled city first and keeps the wall on the other
+    // with several cities the player chooses (X-029; see tests/ckpillage.test.ts): picking the unwalled one keeps the wall on the other
     const m = structuredClone(w); bld(m, 0, L[9].id, 'city'); m.ck!.barbarian = CK_BARBARIAN_TRACK - 1;
-    const r2 = rollSum(m, 5, 'ship');
+    const r2 = must(rollSum(m, 5, 'ship'), { type: 'ckRespond', vertex: L[9].id });
     expect(r2.buildings[L[9].id]!.kind).toBe('settlement'); expect(r2.buildings[L[0].id]!.wall).toBe(true); expect(r2.ck!.walls[0]).toBe(1);
   });
 });

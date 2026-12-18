@@ -5,7 +5,7 @@ import {
 } from '../engine/game';
 import { ckRoadOpen, ckIntrigueTargets, ckInventionHexes, ckPlayableCards } from '../engine/ckprogress';
 import { CK_COSTS, CK_MAX_LEVEL, CK_TRACKS, CK_TRACK_COMMODITY, ckFreeCities, ckHasCity, ckImproveCost, ckKnightCanAct, ckKnightCount, ckMetropolisAt, knightReach, merchantSpotError, recruitSpots } from '../engine/ckactions';
-import { CK_KNIGHT_LIMITS, CK_MAX_WALLS } from '../engine/ck';
+import { ckPillageCandidates, CK_KNIGHT_LIMITS, CK_MAX_WALLS } from '../engine/ck';
 import { clothPirateAllowed } from '../engine/sf/cloth';
 import { SBP_ACTIONS } from '../engine/p56';
 import { piratesLine } from '../engine/sf/pirates';
@@ -188,6 +188,7 @@ export function ckRespondActions(s: GameState, p: number): Action[] {
   if (!ck || !q || q.player !== p) return out;
   const r = (x: Omit<Extract<Action, { type: 'ckRespond' }>, 'type'>): Action => ({ type: 'ckRespond', ...x });
   switch (q.kind) {
+    case 'pillage': { const cs = ckPillageCandidates(s, p); for (const vertex of cs) out.push(r({ vertex })); break; }
     case 'draw': for (const deck of CK_TRACKS) if (ck.decks[deck].length) out.push(r({ deck })); break;
     case 'discardCard': for (const card of new Set(ck.hands[p])) out.push(r({ card })); break;
     case 'harbor': for (const comm of COMMODITIES) if (s.players[p].comm[comm] > 0) out.push(r({ comm })); break;

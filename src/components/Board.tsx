@@ -138,6 +138,8 @@ interface Props {
   onKnight?: (v: number) => void; selKnight?: number | null;
   /** C&K: vertex targets are knight destinations (draw knight ghosts, not settlement ghosts) */
   ghostKnight?: boolean;
+  /** C&K barbarian pillage: `pick` = own cities that may be chosen (red ring), `safe` = own metropolis cities that are protected */
+  pillage?: { pick: Set<number>; safe: Set<number> };
 }
 
 export const TRACK_COLOR: Record<string, string> = { trade: '#e0a319', politics: '#2f72d0', science: '#2b9a58' };
@@ -223,7 +225,7 @@ function PiratePiece({ x, y, fleet }: { x: number; y: number; fleet?: boolean })
   );
 }
 
-export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot, onKnight, selKnight, ghostKnight }: Props) {
+export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot, onKnight, selKnight, ghostKnight, pillage }: Props) {
   const b = s.board;
   const base = s.scenario === 'base';
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
@@ -468,7 +470,16 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
               <text x={x} y={y - 29.5} textAnchor="middle" fontSize={8} fontWeight={900} fill="#fff" stroke="#0006" strokeWidth={0.5}>{TRACK_LETTER[bd.metropolis]}</text>
             </g>}
             {can && <circle cx={x} cy={y - 3} r={vHit} fill="transparent" />}
-            {can && bd && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
+            {can && bd && !pillage?.pick.has(v.id) && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
+            {pillage?.pick.has(v.id) && <g data-testid={`pillage-${v.id}`}>
+              <circle cx={x} cy={y - 6} r={27} fill="#d32f2f" fillOpacity={0.32} stroke="#ff3b30" strokeWidth={4.5} strokeDasharray="5 4" className="pulse" />
+              {bd?.wall && <g data-testid={`pillage-wall-${v.id}`}><title>Its wall is lost too</title>
+                <path d={`M${x + 14},${y - 24} h14 v8 q0,8 -7,11 q-7,-3 -7,-11 Z`} fill="#fff" stroke="#d32f2f" strokeWidth={2} />
+                <path d={`M${x + 17},${y - 17} l8,-0.1 M${x + 21},${y - 21} v10`} stroke="#d32f2f" strokeWidth={1.6} /></g>}
+            </g>}
+            {pillage?.safe.has(v.id) && <g data-testid={`pillage-safe-${v.id}`}><title>Metropolis — protected</title>
+              <circle cx={x + 19} cy={y - 22} r={9} fill="#fffdf6" stroke="#2a2216" strokeWidth={1.8} />
+              <text x={x + 19} y={y - 18} textAnchor="middle" fontSize={11}>🔒</text></g>}
           </g>
         );
       })}

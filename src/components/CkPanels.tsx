@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { SBP_ACTIONS, CK_BARBARIAN_TRACK, CK_COSTS, CK_KNIGHT_LIMITS, CK_MAX_WALLS, CK_PROGRESS_LIMIT, CK_TRACK_COMMODITY, COMMODITIES, RESOURCES, ckBarbarianStrength, ckDefenderStrength, ckFreeCities, ckHandLimit, ckKnightCount, ckMetropolisAt, ckTotalDefenderStrength, knightAt, publicVP } from '@/engine';
+import { SBP_ACTIONS, ckPillageCandidates, CK_BARBARIAN_TRACK, CK_COSTS, CK_KNIGHT_LIMITS, CK_MAX_WALLS, CK_PROGRESS_LIMIT, CK_TRACK_COMMODITY, COMMODITIES, RESOURCES, ckBarbarianStrength, ckDefenderStrength, ckFreeCities, ckHandLimit, ckKnightCount, ckMetropolisAt, ckTotalDefenderStrength, knightAt, publicVP } from '@/engine';
 import type { Action, Card as CardKind, ClientState, Commodity, GameState, Improvement, ProgressCard, Resource } from '@/engine';
 import { ckMainActions } from '@/bots/legal';
 import { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TRACK_COLOR, TerrainArt } from './Board';
@@ -389,6 +389,10 @@ export function RespondModal({ s, me, act, onSkipPlace }: { s: ClientState; me: 
         <div className="col">{cards.map((c, i) => <button key={c + i} className={'pcard mini ' + CARD_INFO[c].deck} data-testid={`spy-${i}`} onClick={() => respond({ index: i })}><b>{CARD_INFO[c].name}</b><span>{CARD_INFO[c].text}</span></button>)}</div>
         <button className="link" data-testid="spy-skip" onClick={() => respond({ index: -1 })}>Take nothing</button></div></div>;
     }
+    case 'pillage': {
+      const cs = ckPillageCandidates(s as unknown as GameState, me); const walled = cs.filter(v => s.buildings[v]?.wall).length;
+      return <div className="promptfloat pillagefloat" data-testid="respond-pillage">🏴‍☠️ Barbarians! Choose a city to lose — tap a red-ringed city.{walled > 0 ? ' A wall on it is lost too.' : ''} <span className="hint">Metropolis cities are protected.</span></div>;
+    }
     case 'treason':
       return <div className="promptfloat" data-testid="respond-treason">⚔️ Treason! Tap one of your knights on the board to remove it ({s.players[q.to].name} gets a free knight of that strength).</div>;
     case 'treasonPlace':
@@ -401,7 +405,7 @@ export function respondWaiting(s: ClientState): string | null {
   const q = s.ck?.queue[0]; if (!q || s.phase !== 'respond') return null;
   const n = s.players[q.player].name;
   return ({ draw: `${n} is choosing a deck to draw from…`, discardCard: `${n} is discarding progress cards…`, harbor: `${n} is choosing a commodity…`, wedding: `${n} is choosing wedding gifts…`,
-    treason: `${n} must remove a knight…`, treasonPlace: `${n} is placing a knight…`, guild: `${n} is picking cards…`, spy: `${n} is spying…` } as Record<string, string>)[q.kind] ?? null;
+    pillage: `${n} is choosing a city to lose…`, treason: `${n} must remove a knight…`, treasonPlace: `${n} is placing a knight…`, guild: `${n} is picking cards…`, spy: `${n} is spying…` } as Record<string, string>)[q.kind] ?? null;
 }
 
 // ------------------------------------------------------------------ a 7 in C&K: discard resources and commodities

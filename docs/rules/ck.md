@@ -162,6 +162,14 @@ phase (there is no player decision in between), and sets phase `'main'` = Action
   - The lowest-contributing player(s) each have one city pillaged. Players with zero active knights are automatically in the lowest tier.
   - A pillaged city is replaced by a settlement; its city wall is removed (returned to the player's supply). Cities with a metropolis
     cannot be pillaged.
+  - **The pillaged player CHOOSES which city falls** (X-029). With 2+ eligible (non-metropolis) cities the engine queues
+    `{kind:'pillage', player}` on `ck.queue` (phase `respond`, same machinery as the tied-defender `draw`); the player answers with
+    `ckRespond {vertex}` (own city, no metropolis, else rejected). Tied players choose in turn order from the current player. With
+    exactly one eligible city nothing is asked and it is pillaged at once. The end-of-attack bookkeeping (ship reset, knights
+    inactive, robber, pirate) runs immediately; only the city loss waits, and nothing else (roll, build, end turn) is allowed until
+    every choice is made (after a 7 on the same roll: discard, robber, then the pending choice). Timeout / `autoMove` picks the city
+    **without a wall**, else the first; bots pick the lowest-pip city, preferring one without a wall. UI: red-ringed cities, a
+    shield badge on a walled one ("its wall is lost too"), a lock badge on protected metropolis cities.
   - If no player in the lowest tier can be pillaged, continue to the next-lowest strength tier; stop after the first tier that
     pillaged at least one city. **Decision:** the example on p.11 shows both tied next-lowest players (Blue and Red) losing a city,
     so every player in that tier with a pillageable city loses one — not just the first. Flagged in case the intended reading is
@@ -235,8 +243,7 @@ Engine + tests only (`src/engine/ckactions.ts`, tests in `tests/ck2.test.ts`); C
 
 **City walls** [p.8, p.11]
 - 2 brick (standard C&K cost; icon not in text), under one of your own cities (`Building.wall`), one per city, max 3 at a time (`ck.walls[p]` mirrors the flags).
-  Each wall adds 2 to the hand limit on a 7. When a city is pillaged its wall returns to the supply: the engine chooses the pillaged city (the rules let the
-  player choose; engine picks an unwalled, non-metropolis city first so walls survive when possible). Count-only legacy states (walls set without flags) still work.
+  Each wall adds 2 to the hand limit on a 7. When a city is pillaged its wall returns to the supply: the pillaged player chooses the city (X-029; on timeout the engine picks an unwalled, non-metropolis city first). Count-only legacy states (walls set without flags) still work.
 
 **Merchant** [p.7, p.12, p.14]
 - State: `ck.merchant = { hex, owner } | null`, `ck.merchantPlays[p]` = Merchant plays owed. `placeMerchant { hex }` consumes one play (the Merchant progress card
