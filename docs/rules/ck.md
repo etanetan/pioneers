@@ -7,6 +7,8 @@ event die, barbarian track/attack, 7 handling. **Slice 2a (§9):** knights, city
 Longest Route with knights. **Slice 2b (§10):** progress cards (25 cards, 3 decks of 18), UI, lobby. **§11:** Seafarers
 combination. **5-6 players:** `docs/rules/p56.md` (own doc). **§12:** rules audit of CN3087 against the engine.
 
+**2 players:** see [§13 Two-player Cities & Knights (house rule)](#13-two-player-cities--knights-house-rule) — CN3087 is written for 3-4 players, so this is our ruling, not the publisher's.
+
 ## How a C&K game is started
 
 `newGame(seed, names, { ck: true })` (engine option `ck`; scenario stays `'base'` because the C&K board is the base 19-hex island
@@ -310,3 +312,45 @@ Tests: `tests/ck-sf.test.ts`.
 6. **Aqueduct**: gold picks owed by the roll count as "received cards" (no extra Aqueduct pick). Gold picks are bank-limited like before.
 7. **Longest route**: unchanged (Seafarers rule: roads and ships join at the owner's buildings; foreign buildings and now foreign knights end a route). Ships are not roads for `roadCount` limits.
 8. **Win target** = scenario VP + 2, as requested (the C&K rulebook only says "use the C&K VP target"; the scenario's island bonuses make the base 13 too low).
+
+
+## 13. Two-player Cities & Knights (house rule)
+
+**Status: house rule.** CN3087 is written for 3-4 players (5-6 via the extension); there is no official 2-player C&K. Ethan asked for it, so the engine allows `newGame(seed, [a, b], { ck: true })` on the base board (Seafarers + 2 players stays blocked, with or without C&K). Where the printed rules do not say, we chose the smallest change.
+
+**Default ruleset: play the printed C&K rules with 2 players, and do NOT apply the 2-player *base* variant quirks.**
+
+| Topic | 2-player base variant (`docs/rules/2p.md`) | 2-player C&K (this section) | Why |
+|---|---|---|---|
+| Victory points | 15 (default) | **13** (C&K target, fixed) | the rulebook's C&K target; no reason to differ |
+| Hand limit on a 7 / barbarian-independent | 9 cards | **7, +2 per city wall** (as printed) | walls are the C&K answer to big hands; a 9-card limit would double-dip |
+| Friendly Robber | on (opponent shielded at <= 2 public VP) | **off** | the C&K robber is inactive until the first barbarian attack, so early-game protection has nothing to protect; afterwards the knight/robber game is part of C&K |
+| Barbarian strength | n/a | **number of cities (incl. metropolises) of both players**, as printed | the formula already counts every player |
+| Progress-card decks, metropolises, merchant, walls, knights, commodities, event die | n/a | as printed | nothing refers to a minimum player count |
+| Starting resources, setup order, Longest Road / Largest Army | as base | as printed (snake order; second settlement is a city that yields resources) | unchanged |
+
+Implementation: `isTwoPlayer` quirks (`robberProtected`, `discardLimit`) apply only when `s.ck` is null (`twoPlayerBase` in `game.ts`); hub `cleanSettings` keeps `ck` for 2 players on the base board (scenario forced to `base`) and forces 13 VP; unticking C&K on a 2-player room returns the target to 15.
+
+### Rules that mention other players, with exactly one opponent
+
+| Rule / card | With 1 opponent |
+|---|---|
+| Barbarians win | the lowest contribution tier loses a city: if both have the same strength (e.g. 0/0) **both** lose one (as printed: "player(s) with the lowest contribution"); if one is lower only that player loses; a metropolis-only player is skipped and the next tier is hit |
+| Barbarians lose | strictly higher contribution = Defender of Catan (+1 VP); a tie at the top = each tied player draws a progress card of their choice |
+| Guild Dues (Master Merchant) | needs an opponent with **more public VP**; if the opponent is tied or behind there is no legal target, the card cannot be played (it stays in hand; it counts toward the 4-card limit and can be discarded when over it) |
+| Wedding | opponent gives you 2 cards **only if** they have more public VP; tied/behind = the card is played with no effect |
+| Sabotage | opponent discards half (rounded down) **only if** their public VP >= yours (printed: "equal or more"); fewer VP = no effect |
+| Espionage (Spy) | target must be the opponent; if they hold no progress card the card is still spent with no effect |
+| Treason (Deserter) | target the opponent; they need a knight |
+| Intrigue | an opposing knight next to your roads; none = not playable |
+| Resource / Trade Monopoly | each of the "other players" (the single opponent) gives up to 2 resources / 1 commodity |
+| Commercial Harbor | one offer to the opponent; they swap a commodity if they have one |
+| Taxation (Bishop) | robber must be active; steals from the opponent only (one card each from every player on the hex) |
+| Constitution / Printing | VP cards, played at once; no interaction |
+| Alchemist, Crane, Engineering, Invention, Irrigation, Medicine, Mining, Road Building, Smithing, Merchant, Merchant Fleet, Diplomacy, Encouragement | no reference to other players, unchanged |
+| Event die / progress draws | every player whose cube covers the red die draws, turn order from the roller; unchanged |
+| Metropolis | claimed at improvement level 4 and taken only by a strictly higher level; unchanged |
+
+Tests: `tests/ck2p.test.ts` (creation, setup, every card above with one opponent, attack outcomes, hub rules, bot sweeps). Bot sweeps: `scripts/ck2p-sweep.ts`.
+
+**Not sure about / flagged:** (1) the barbarian "both lose a city at 0/0" is harsh with 2 players (the first attack often hits both); we keep it as printed. (2) We did not add a Friendly-Robber-like safety for the opening; the robber only starts after the first attack. (3) 13 VP may be quicker/slower with 2 players than with 3-4; nobody has play-tested the balance beyond bot sweeps.

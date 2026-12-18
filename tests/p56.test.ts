@@ -335,7 +335,7 @@ describe('5-6 player server settings [docs/rules/p56.md]', () => {
     expect(cleanSettings({ maxPlayers: 6, scenario: 'wonders' }).scenario).toBe('base');
     expect(cleanSettings({ maxPlayers: 5, ck: true }).ck).toBe(true);
     expect(cleanSettings({ maxPlayers: 5, ck: true }).vpTarget).toBe(13);
-    expect(cleanSettings({ maxPlayers: 2, ck: true }).ck).toBe(false);
+    expect(cleanSettings({ maxPlayers: 2, ck: true }).ck).toBe(true); // 2p C&K is a house rule (docs/rules/ck.md)
     expect(minPlayers(5)).toBe(5); expect(minPlayers(6)).toBe(5); expect(minPlayers(4)).toBe(3); expect(minPlayers(2)).toBe(2);
   });
   it('P56-HUB-02 a 6-player room needs 5 seats+bots to start; a Seafarers scenario without an official 5-6 map can not be set on it', () => {

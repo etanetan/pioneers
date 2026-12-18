@@ -64,11 +64,13 @@ const NEW_WORLD_PORTS: Harbor['type'][] = ['brick', 'lumber', 'wool', 'grain', '
  * 15 VP to win by default, 9-card discard limit, Friendly Robber (players with <=2 public VP are protected).
  */
 export const isTwoPlayer = (s: Pick<GameState, 'players'>): boolean => s.players.length === 2;
+/** 2-player Cities & Knights (house rule, docs/rules/ck.md): the C&K rules as printed, so NO base 2p quirks (Friendly Robber, 9-card limit). */
+const twoPlayerBase = (s: Pick<GameState, 'players'> & { ck?: unknown }): boolean => isTwoPlayer(s) && !s.ck;
 /** Friendly Robber (2p only): a player is protected while they openly show at most 2 VP (VP dev cards don't count). */
-export const robberProtected = (s: Pick<GameState, 'players'> & Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy' | 'sf'>, p: number): boolean =>
-  isTwoPlayer(s) && publicVP(s as GameState, p) <= 2;
+export const robberProtected = (s: Pick<GameState, 'players'> & { ck?: unknown } & Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy' | 'sf'>, p: number): boolean =>
+  twoPlayerBase(s) && publicVP(s as GameState, p) <= 2;
 /** Cards a player may hold after a 7 before discarding: 9 in 2-player, 7 otherwise. */
-export const discardLimit = (s: Pick<GameState, 'players'>): number => (isTwoPlayer(s) ? 9 : 7);
+export const discardLimit = (s: Pick<GameState, 'players'> & { ck?: unknown }): number => (twoPlayerBase(s) ? 9 : 7);
 
 /** One die roll (1-6, or an index into `n` faces): uses the dedicated dice stream when the game has one. */
 function dieRoll(s: GameState, n = 6): number {
@@ -81,7 +83,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   const sc = opts.scenario ?? 'base';
   if (names.length > 4 && sc !== 'base' && !hasScenario56(sc)) throw new Error('5-6 players: base game, Cities & Knights and the implemented Seafarers 5-6 scenarios only');
   if (names.length > 4 && sc !== 'base' && opts.ck) throw new Error('5-6 players: Cities & Knights with Seafarers is not supported');
-  if (names.length === 2 && (sc !== 'base' || opts.ck)) throw new Error('2-player is base game only');
+  if (names.length === 2 && sc !== 'base') throw new Error('2-player is base game only (with or without Cities & Knights)');
   const ck = !!opts.ck;
   if (ck && sc !== 'base' && !CK_SF_SCENARIOS.includes(sc)) throw new Error('Cities & Knights supports the base board and the Seafarers scenarios Heading for New Shores, Through the Desert and The Four Islands');
   const s: GameState = {
