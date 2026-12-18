@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, useMe } from '@/lib/api';
 import AuthForm from './Auth';
-import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
-import { ckVpTarget, hasScenario56 } from '@/engine';
+import ScenarioPicker, { CkOption, scenarioVp, ckAllowed, scenarioName } from './ScenarioPicker';
+import { ckVpTarget, hasScenario56, SCENARIOS } from '@/engine';
 import type { ScenarioId } from '@/engine';
 import DailyBoard from './DailyBoard';
 import Disclaimer from './Disclaimer';
@@ -39,6 +39,7 @@ export default function Home() {
     await api(`/api/room/${r.code}`, { t: 'start' });
     router.push(`/room/${r.code}`);
   };
+  const [customOpen, setCustomOpen] = useState(false);
   const [dailyBusy, setDailyBusy] = useState(false);
   const daily = async () => {
     if (dailyBusy) return; setDailyBusy(true); setQuickErr('');
@@ -53,17 +54,21 @@ export default function Home() {
         <div className="tag">Settle the island with friends. Share a link, play in your browser.</div>
       </div>
       {!loaded ? null : !me ? <AuthForm onDone={refresh} /> : (
-        <div className="homegrid homewide">
+        <div className={'homegrid homewide' + (customOpen ? ' customopen' : '')}>
           <div className="panel">
             <h2>New game</h2>
             <button className="cta" data-testid="play-vs-bots" disabled={quickBusy} onClick={quick}>{quickBusy ? 'Starting…' : 'Play vs bots'}</button>
             <p className="hint">4 players, 3 smart bots, 10 VP. Starts right away.{quickErr && <b> {quickErr}</b>}</p>
             <button className="cta" data-testid="daily-game" disabled={dailyBusy} onClick={daily}>{dailyBusy ? 'Loading…' : '📅 Daily game'}</button>
-            <p className="hint">One shared puzzle a day: dropped into a mid-game position against bots, same board and dice rolls for everyone. Win in the fewest turns, then share your score.</p>
+            <p className="hint dailyhint">One shared puzzle a day: dropped into a mid-game position against bots, same board and dice rolls for everyone. Win in the fewest turns, then share your score.</p>
             <DailyBoard />
           </div>
-          <div className="panel homecustom">
+          <div className={'panel homecustom' + (customOpen ? ' open' : '')}>
+            <button className="cta customtoggle" data-testid="custom-toggle" onClick={() => setCustomOpen(o => !o)}>Custom game <span>{customOpen ? '▴' : '▾'}</span></button>
             <h2>Custom game</h2>
+            <select className="scsel" data-testid="scenario-select" value={scenario} disabled={maxPlayers === 2} onChange={e => chooseScenario(e.target.value as ScenarioId)}>
+              {(['base', ...Object.keys(SCENARIOS)] as ScenarioId[]).map(id => <option key={id} value={id} disabled={maxPlayers >= 5 && id !== 'base' && !hasScenario56(id)}>{scenarioName(id)} · {scenarioVp(id)} VP</option>)}
+            </select>
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
