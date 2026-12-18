@@ -128,7 +128,7 @@ export function nextHint(s: ClientState, o: { me: number | null; myTurn: boolean
   if (!o.myTurn) return 'Watch the log — trade offers appear here';
   if (o.mode === 'moveShip') return o.selShip === null ? 'Tap one of your glowing ships' : 'Tap a destination for the ship';
   if (o.mode === 'ship') return 'Tap a ghost ship (two close? a chooser opens)';
-  if (o.mode === 'road' || o.mode === 'settlement' || o.mode === 'city') return 'Tap a glowing spot (tap the button again to cancel)';
+  if (o.mode === 'road' || o.mode === 'settlement' || o.mode === 'city') return 'Tap a glowing spot · ✕ to cancel';
   const tips: Record<string, string> = {
     wonders: 'Claim a wonder, then build its levels (🏛️)',
     pirates: 'Extend your ship line to the fortress; Knights arm ships',

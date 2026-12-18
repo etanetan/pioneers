@@ -321,7 +321,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
         {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
           ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
-          : <div className="hintline" data-testid="next-hint">{hint}</div>)}
+          : <div className="hintline" data-testid="next-hint"><span className="hinttx">{hint}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div>)}
       <div className="topbar" data-testid="topbar">
         {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
