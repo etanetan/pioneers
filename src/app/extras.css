@@ -221,3 +221,77 @@
   .gv.gv .hand.overlimit .stack .card:nth-child(n+2) { border-color: #f3b6a6; }
   .gv .handhint { left: calc(var(--rail-w) + 6px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); }
 }
+
+/* ============================================================================================
+   X-031 B · desktop action bar (>= 821px wide and > 500px tall): big square buy tiles with
+   remaining-piece badges + cost tooltips; C&K row (knight / move / activate / city improvements)
+   above the buy row; KNIGHT and CITY IMPROVEMENTS open fly-out rows directly above their buttons.
+   ============================================================================================ */
+@media (min-width: 821px) and (min-height: 501px) {
+  .gv.gv.gv .actions.abar-d { align-items: flex-end; gap: 8px; }
+  .abar-d .abar { display: grid; gap: 6px; justify-items: end; }
+  .abar-d .arow { display: flex; gap: 6px; position: relative; align-items: center; }
+  .abar-d .btile { --ts: 50px; position: relative; width: var(--ts); height: var(--ts); min-height: 0; padding: 0; display: grid; place-items: center;
+    background: #fffdf6; color: #2a2216; border: 2px solid #c9b689; border-radius: 12px; box-shadow: 0 3px 0 #bfa97c, 0 5px 10px #0003; cursor: pointer; box-sizing: border-box; }
+  .abar-d .btile.ck { background: #f1ead8; }
+  .abar-d .btile.on { background: #ffb02e; border-color: #c75f0e; box-shadow: 0 3px 0 #a84a00; }
+  .abar-d .btile.end { background: linear-gradient(#ffa23a, #ee7a12); color: #fff; border-color: #b95406; box-shadow: 0 3px 0 #9a4404, 0 5px 10px #0003; }
+  .abar-d .btile.end.go { background: linear-gradient(#ffc24d, #ffb02e); color: #2a2216; border-color: #c75f0e; box-shadow: 0 3px 0 #a84a00, 0 0 0 3px #ffe2b0; }
+  .abar-d .btile.end.warn { outline: 2px dashed #7a2e00; outline-offset: 2px; }
+  .abar-d .btile.end.pulse { animation: endpulse 1.6s ease-in-out infinite; }
+  .abar-d .btile.blocked, .abar-d .btile:disabled { background: #e6dcc2; color: #9c8c6e; border-color: #cfc0a2; box-shadow: 0 3px 0 #c2b290; cursor: not-allowed; opacity: 1; }
+  .abar-d .btile.blocked svg, .abar-d .btile:disabled svg { filter: saturate(.35); opacity: .75; }
+  .abar-d .btile:active:not(:disabled):not(.blocked) { transform: translateY(2px); }
+  .abar-d .btile:focus-visible { outline: 2px solid #ffb02e; outline-offset: 2px; }
+  .abar-d .bbadge { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 10px; box-sizing: border-box;
+    background: #2a2216; color: #fff7dc; border: 2px solid #fffdf6; font-size: 11px; font-weight: 900; line-height: 1; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px #0004; }
+  .abar-d .btile.blocked .bbadge, .abar-d .btile:disabled .bbadge { background: #8a7a5c; }
+  .abar-d .btile > .impdot { position: absolute; top: -3px; right: -3px; }
+  /* hover / focus cost tooltip above the tile */
+  .abar-d .btip { position: absolute; bottom: calc(100% + 9px); left: 50%; transform: translate(-50%, 4px); opacity: 0; pointer-events: none; white-space: nowrap; z-index: 25;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 9px; border-radius: 10px; background: #2a2216; color: #fff7dc; font-size: 12px; font-weight: 700; box-shadow: 0 4px 12px #0006; transition: opacity .12s ease, transform .12s ease; }
+  .abar-d .btip small { font-weight: 600; font-size: 11px; color: #e8d9b4; }
+  .abar-d .btip .cost { display: inline-flex; gap: 3px; }
+  .abar-d .btip .cost .rchip { height: 20px; min-width: 20px; padding: 0 3px; }
+  .abar-d .arow > .btile:last-child .btip { left: auto; right: 0; transform: translateY(4px); }
+  .abar-d .btile[aria-expanded="true"] .btip { display: none; }
+  @media (hover: hover) {
+    .abar-d .btile:hover .btip, .abar-d .btile:focus-visible .btip { opacity: 1; transform: translate(-50%, 0); }
+    .abar-d .arow > .btile:last-child:hover .btip, .abar-d .arow > .btile:last-child:focus-visible .btip { transform: translateY(0); }
+  }
+  /* fly-out rows directly above KNIGHT (left-aligned) and CITY IMPROVEMENTS (right-aligned) */
+  .abar-d .flyout { position: absolute; bottom: calc(100% + 8px); display: flex; gap: 6px; padding: 6px; background: #f7f1e1; border: 2px solid #d5c39d; border-radius: 14px; box-shadow: 0 4px 0 #b9a373, 0 10px 24px #0006; z-index: 22; animation: flypop .14s ease-out; }
+  .abar-d .flyout.kfly { right: 0; }
+  .abar-d .flyout.ifly { right: 0; }
+  .abar-d .ftile { position: relative; width: 58px; height: 64px; min-height: 0; padding: 4px 2px 3px; display: grid; place-items: center; align-content: center; gap: 2px; box-sizing: border-box;
+    background: #fffdf6; color: #2a2216; border: 2px solid #c9b689; border-radius: 10px; box-shadow: 0 2px 0 #bfa97c; cursor: pointer; }
+  .abar-d .ftile.imp { height: 78px; border-top: 5px solid var(--tc, #c9b689); }
+  .abar-d .ftile.go { background: #fff1c7; border-color: #c75f0e; box-shadow: 0 2px 0 #a84a00; }
+  .abar-d .ftile.imp.go { background: #fff1c7; }
+  .abar-d .ftile:disabled { background: #e9e0cb; color: #8a7a5c; border-color: #d3c4a3; box-shadow: none; cursor: not-allowed; opacity: .8; }
+  .abar-d .ftile:active:not(:disabled) { transform: translateY(2px); }
+  .abar-d .ftile:focus-visible { outline: 2px solid #ffb02e; outline-offset: 2px; }
+  .abar-d .ftile .fl { font-size: 10.5px; font-weight: 800; color: #5a4a2a; line-height: 1; }
+  .abar-d .ftile .bbadge { top: -6px; right: -6px; }
+  .abar-d .ftile .fi { font-size: 20px; line-height: 1; }
+  .abar-d .ftile .imp-pips { display: flex; gap: 2px; }
+  .abar-d .ftile .imp-pips i { width: 8px; height: 6px; border-radius: 2px; background: #e2d7ba; border: 1px solid #b9a373; box-sizing: border-box; }
+  .abar-d .ftile .imp-pips i.on { background: var(--tc, #c9b689); border-color: var(--tc, #c9b689); }
+  .abar-d .ftile .fnext { font-size: 11px; font-weight: 800; white-space: nowrap; line-height: 1; }
+  .abar-d .ftile .fnext b.short { color: #a82a1a; }
+  @keyframes flypop { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
+  @media (max-width: 1100px) { .abar-d .btile { --ts: 44px; } .abar-d .ftile { width: 52px; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .abar-d .flyout, .abar-d .btile.end.pulse { animation: none; }
+}
+/* hand-to-board piece card (BUY ROAD / settlement / city placement; JS skips it for reduced motion) */
+.flycard { position: fixed; left: 0; top: 0; width: 38px; height: 52px; border-radius: 9px; display: grid; place-items: center; font-size: 20px; line-height: 1;
+  background: linear-gradient(165deg, #fffdf6, #eadfc4); border: 2px solid #c9b689; box-shadow: 0 3px 10px #0006; pointer-events: none; z-index: 90; will-change: transform; }
+/* X-031 B: the desktop board clears the two-row action bar (dice + C&K row + buy row) so tiles never sit on the board */
+@media (min-width: 821px) and (min-height: 501px) {
+  .gv.gv.gv .boardwrap { inset: 8px calc(var(--rcol-w) + var(--rcol-r) + 8px) calc(var(--strip-h) + 116px) calc(var(--rail-w) + 6px); }
+}
+@media (min-width: 821px) and (min-height: 501px) {
+  .gv.gv.gv[data-ck] .boardwrap, .gv.gv.gv[data-many] .boardwrap, .gv.gv.gv:not([data-ck]):not([data-many]) .boardwrap { inset: 8px calc(var(--rcol-w) + var(--rcol-r) + 8px) calc(var(--strip-h) + 116px) calc(var(--rail-w) + 6px); }
+}

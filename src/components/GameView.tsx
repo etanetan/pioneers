@@ -1,14 +1,15 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { COMMODITIES, COSTS, ckPillageCandidates, discardLimit, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
-import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
+import { CK_KNIGHT_LIMITS, COMMODITIES, COSTS, LIMITS, SBP_ACTIONS, ckPillageCandidates, discardLimit, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
+import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, Improvement, ProgressCard, Resource } from '@/engine';
+import { ckMainActions } from '@/bots/legal';
 import type { RoomView } from '@/lib/api';
-import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
+import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TRACK_COLOR, TerrainArt, boardViewBox } from './Board';
 import PanZoom from './PanZoom';
 import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
-import { CardFlow, CkDiscardModal, CkHud, CkImproveDock, CkSheet, ImproveDot, ImproveMenuRow, ckImproveInfo, type ImproveInfo, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
-import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
+import { CardFlow, CkDiscardModal, CkHud, CkSheet, ImproveDot, ImproveMenuRow, ckImproveInfo, type ImproveInfo, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
+import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, TRACK_ABILITY, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
 import type { CkPick } from '@/lib/ckui';
 import { buildBlockReason } from '@/lib/buildhint';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
@@ -74,6 +75,35 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // one tap = one improvement; only a metropolis with several eligible cities asks where to put it
   const doImprove = (r: ImproveInfo) => { if (r.pick) { setCkPick({ kind: 'metropolis', track: r.t }); setCkTab(null); } else act({ type: 'improveCity', track: r.t }); };
   const sp = actor;
+  // X-031 B: BUY ROAD / settlement / city — a small piece card flies from the hand strip to the placed piece (<=500ms, skipped for reduced motion)
+  const flyCard = useCallback((kind: 'road' | 'settlement' | 'city', sel: string) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const hand = document.querySelector('.hand'); if (!hand) return;
+    const tgt = Array.from(document.querySelectorAll(sel) as NodeListOf<HTMLElement>).find(el => { const r = el.getBoundingClientRect(); return r.width > 0 || r.height > 0; });
+    if (!tgt) return;
+    const a = hand.getBoundingClientRect(); const b = tgt.getBoundingClientRect();
+    const from = { x: Math.max(a.left + 22, a.right - 40), y: a.top + 22 };
+    const to = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    const el = document.createElement('div');
+    el.className = 'flycard ' + kind; el.setAttribute('aria-hidden', 'true');
+    el.textContent = kind === 'road' ? '🛤️' : kind === 'settlement' ? '🏠' : '🏙️';
+    document.body.appendChild(el);
+    const anim = el.animate([
+      { transform: `translate(${from.x - 19}px, ${from.y - 26}px) scale(1) rotate(0deg)`, opacity: 1 },
+      { transform: `translate(${from.x + (to.x - from.x) * 0.55 - 19}px, ${from.y + (to.y - from.y) * 0.55 - 40}px) scale(.82) rotate(-10deg)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${to.x - 19}px, ${to.y - 26}px) scale(.42) rotate(0deg)`, opacity: 0.15 },
+    ], { duration: 420, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+    const rm = () => el.remove();
+    anim.onfinish = rm; anim.oncancel = rm; setTimeout(rm, 700);
+  }, []);
+  // X-031 B: Esc cancels a pending build placement (BUY ROAD flow); right-click on the board does the same
+  useEffect(() => {
+    if (!mode) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMode(null); setSelShip(null); } };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [mode]);
 
   const [sheet, setSheet] = useState<null | 'chat' | 'log'>(null);
   const desktop = useIsDesktop();
@@ -207,10 +237,12 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (iDisplace) { act({ type: 'moveDisplaced', to: v }); return; }
     if (iRespondBoard) { act({ type: 'ckRespond', vertex: v }); return; }
     if (ckPick && ckS?.vertex.has(v)) { const r = ckTap(g, me!, ckPick, { v }); if (r.act) act(r.act); setCkPick(r.pick ?? null); setSelKnight(null); return; }
+    if (bp && effMode !== 'moveShip') flyCard(effMode === 'city' ? 'city' : 'settlement', `[data-testid="vertex-${v}"]`);
     act(effMode === 'city' ? { type: 'buildCity', vertex: v } : { type: 'placeSettlement', vertex: v }); setMode(null);
   };
   const onEdge = (e: number) => {
     if (ckPick && ckS?.edge.has(e)) { const r = ckTap(g, me!, ckPick, { e }); if (r.act) act(r.act); setCkPick(r.pick ?? null); return; }
+    if (bp) flyCard('road', `[data-testid="edge-${e}"]`);
     act({ type: 'placeRoad', edge: e }); if (bp) setMode(null);
   };
   const onKnight = (v: number) => {
@@ -349,7 +381,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
   return (
     <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined} data-spec={me === null ? '1' : undefined}>
-      <div className="boardwrap">
+      <div className="boardwrap" onContextMenu={e => { if (mode || selShip !== null) { e.preventDefault(); setMode(null); setSelShip(null); } }}>
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
           onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight} pillage={pillage}
           shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick}
@@ -431,16 +463,14 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         </div>
       )}
       <Players s={s} room={room} chipLabel={chipLabel} />
-      {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot}>
-        {mine && me !== null && <CkImproveDock s={s} me={me} myTurn={myTurn} onImprove={doImprove} />}
-      </CkHud>}
+      {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot} />}
       <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} desktop={desktop} />
       <div className="tsheet-stack" data-testid="trade-stack">
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
       </div>
       {panel && s.phase !== 'over' && mine && hand && <div className="tdock" data-testid="trade-dock"><TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} /></div>}
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={kindChooser ? FREE_KIND_HINT : mustAct ? prompt : undefined} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} desktop={desktop} onPick={setCkPick} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
@@ -803,8 +833,8 @@ function useHandDiff(hand: Cards) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void;
+function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, desktop, onPick }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; desktop?: boolean; onPick?: (p: CkPick | null) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -824,6 +854,7 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   );
   const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
   const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
+  if (desktop) return <DeskActions s={s} hand={hand} me={me} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={note} mode={mode} setMode={setMode} act={act} openTrade={openTrade} warnEnd={warnEnd} onCk={onCk} onImprove={onImprove} onPick={onPick} cost={cost} Cost={Cost} blocked={blocked} devWhy={devWhy} />;
   const kinds = [['road', 'Road', '🛤️'], ...(s.scenario !== 'base' ? [['ship', 'Ship', '⛵']] : []), ['settlement', 'Settlement', '🏠'], ['city', 'City', '🏙️']] as ['road' | 'ship' | 'settlement' | 'city', string, string][];
   const anyBuild = kinds.some(([k, l]) => !blocked(k, l, COSTS[k])) || (!s.ck && !devWhy);
   const B = ({ k, label, icon }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string }) => {
@@ -858,6 +889,168 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
             : <button className={'bi' + (devWhy ? ' blocked' : '')} role="menuitem" data-testid="buy-dev" aria-disabled={!!devWhy} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => { if (devWhy) note(devWhy); else { act({ type: 'buyDev' }); setMenu(false); } }}><span className="ai">📜</span><span className="al">Dev card <small>({s.devDeckCount} left)</small></span><Cost c={COSTS.dev} /></button>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** X-031 B: desktop action bar. Big square tiles with remaining-piece badges + hover cost tooltips; C&K row
+ *  (knight / move / activate / city improvements) above the buy row (trade, road, settlement, city, end turn);
+ *  KNIGHT and CITY IMPROVEMENTS open a fly-out row directly above the button (no sheet). */
+const TRACK_LABEL: Record<Improvement, string> = { trade: 'Trade', politics: 'Politics', science: 'Science' };
+const TRACK_EMOJI: Record<Improvement, string> = { trade: '🪙', politics: '🏛️', science: '📖' };
+function BarIcon({ k }: { k: string }) {
+  const P = (d: string) => <path d={d} />;
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {k === 'road' && <><path d="M7 21 10 3h4l3 18" /><path d="M12 6v2.5M12 11v2.5M12 16v2.5" /></>}
+      {k === 'settlement' && <><path d="M3 11 12 4l9 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>}
+      {k === 'city' && <><path d="M3 20h18" /><path d="M5 20V9l5-3v14" /><path d="M10 20V5l6 3v12" /><path d="M16 20v-9h3v9" /><path d="M7 12h1M7 15h1M12.5 10h1M12.5 13h1" /></>}
+      {k === 'ship' && <><path d="M3 15h18l-3 5H6z" /><path d="M12 15V4" /><path d="M12 5c4 1 6 3 6 6h-6" /></>}
+      {k === 'end' && <><path d="M7 3h10" /><path d="M7 21h10" /><path d="M7 3c0 5 5 6 5 9s-5 4-5 9" /><path d="M17 3c0 5-5 6-5 9s5 4 5 9" /></>}
+      {k === 'go' && <><path d="M5 5l7 7-7 7" /><path d="M13 5l7 7-7 7" /></>}
+      {k === 'trade' && <><path d="M4 8h14l-3-3" /><path d="M20 16H6l3 3" /></>}
+      {k === 'dev' && <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></>}
+      {k === 'knight' && <><path d="M7 20h10" /><path d="M8 20c0-5 1-8 4-12l2-4 2 3c3 1 4 3 4 6l-4 1v2c0 2-1 3-2 4" /><path d="M14 8l2 .5" /></>}
+      {k === 'move' && <><path d="M4 12h14" /><path d="M13 7l5 5-5 5" /><path d="M4 7v10" /></>}
+      {k === 'activate' && <><path d="M13 3 5 14h6l-1 7 9-12h-6z" /></>}
+      {k === 'grid' && <><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="7" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /><rect x="13" y="13" width="7" height="7" rx="1" /></>}
+      {k === 'info' && <><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><path d="M12 7.5v.5" /></>}
+      {k === 'upgrade' && <><path d="M12 20V6" /><path d="M6 12l6-6 6 6" /><path d="M5 20h14" /></>}
+      {k === 'knights' && P('M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6z')}
+    </svg>
+  );
+}
+
+function DeskActions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, onPick, cost, Cost, blocked, devWhy }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; onPick?: (p: CkPick | null) => void;
+  cost: (c: Partial<Hand>) => string; Cost: (p: { c: Partial<Hand> }) => React.ReactElement; blocked: (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => string; devWhy: string;
+}) {
+  const [fly, setFly] = useState<null | 'knight' | 'imp'>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!fly) return;
+    const h = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setFly(null); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
+    document.addEventListener('pointerdown', h); document.addEventListener('keydown', k);
+    return () => { document.removeEventListener('pointerdown', h); document.removeEventListener('keydown', k); };
+  }, [fly]);
+  useEffect(() => { setFly(null); }, [s.turn, s.phase, mode]);
+  const ck = s.ck; const g = s as unknown as GameState;
+  const rolling = s.phase === 'roll' || s.phase === 'setup';
+  const canRoll = myTurn && s.phase === 'roll';
+  const sbp = s.phase === 'sbp';
+  const canEnd = sbp ? myTurn : myTurn && s.phase === 'main';
+  // C&K knight actions that are legal right now (same generator the engine/bots use)
+  const legal = useMemo(() => (ck && myTurn && (s.phase === 'main' || s.phase === 'sbp') ? ckMainActions(g, me).filter(a => s.phase !== 'sbp' || SBP_ACTIONS.has(a.type)) : []), [s, ck, myTurn, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myKnights = ck ? ck.knights.filter(k => k.owner === me) : [];
+  const knightLeft = Math.max(0, CK_KNIGHT_LIMITS[1] + CK_KNIGHT_LIMITS[2] + CK_KNIGHT_LIMITS[3] - myKnights.length);
+  const actL = legal.filter(a => a.type === 'activateKnight') as Extract<Action, { type: 'activateKnight' }>[];
+  const proL = legal.filter(a => a.type === 'promoteKnight') as Extract<Action, { type: 'promoteKnight' }>[];
+  const movL = legal.filter(a => a.type === 'moveKnight') as Extract<Action, { type: 'moveKnight' }>[];
+  const imp = ck ? ckImproveInfo(s, me, myTurn) : null;
+  const runAct = (list: Extract<Action, { type: 'activateKnight' }>[]) => { if (list.length === 1) act(list[0]); else onCk?.(); setFly(null); };
+  const runPro = (list: Extract<Action, { type: 'promoteKnight' }>[]) => { if (list.length === 1) act(list[0]); else onCk?.(); setFly(null); };
+  const runMove = () => { if (movL.length === 1) onPick?.({ kind: 'move', from: movL[0].from }); else onCk?.(); setFly(null); };
+  // remaining pieces in the supply
+  const usedRoad = s.roads.filter(o => o === me).length;
+  const usedShip = s.sf.ships.filter(o => o === me).length;
+  const usedSet = s.buildings.filter(b => b && b.owner === me && b.kind === 'settlement').length;
+  const usedCity = s.buildings.filter(b => b && b.owner === me && b.kind === 'city').length;
+  const leftOf = (k: 'road' | 'ship' | 'settlement' | 'city') => Math.max(0, LIMITS[k] - (k === 'road' ? usedRoad : k === 'ship' ? usedShip : k === 'settlement' ? usedSet : usedCity));
+  const kinds = [['road', 'Road', 'road'], ...(s.scenario !== 'base' ? [['ship', 'Ship', 'ship']] : []), ['settlement', 'Settlement', 'settlement'], ['city', 'City', 'city']] as ['road' | 'ship' | 'settlement' | 'city', string, string][];
+  const anyBuild = kinds.some(([k, l]) => !blocked(k, l, COSTS[k]) && leftOf(k) > 0) || (!s.ck && !devWhy);
+  const pulse = canEnd && !sbp && !anyBuild;
+  const endLabel = sbp ? (myTurn ? 'Skip building' : 'Special building…') : warnEnd ? 'End turn (you have unused options)' : 'End turn';
+  const buildBtn = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, icon: string) => {
+    const c = COSTS[k]; const rem = leftOf(k);
+    const why = rem === 0 ? `No ${label.toLowerCase()}${k === 'ship' ? 's' : 's'} left in your supply` : blocked(k, label, c);
+    const tip = `${label} — costs ${cost(c)} · ${rem} left`;
+    return (
+      <button key={k} type="button" className={'btile' + (mode === k ? ' on' : '') + (why ? ' blocked' : '')} data-testid={`build-${k}`} data-badge={rem} aria-disabled={!!why} aria-pressed={mode === k} aria-label={tip} title={tip}
+        onClick={() => { if (why) { setMode(null); note(why); } else { setMode(mode === k ? null : k); setFly(null); } }}>
+        <BarIcon k={icon} />
+        <span className="bbadge" aria-hidden="true">{rem}</span>
+        <span className="btip" role="tooltip"><b>{label}</b><Cost c={c} /></span>
+      </button>
+    );
+  };
+  return (
+    <div className="actions abar-d" ref={ref} data-testid="action-bar">
+      {rolling || !s.dice
+        ? <button className={'dicebtn' + (canRoll ? ' go' : '')} data-testid="roll" disabled={!canRoll} aria-label="Roll the dice" title="Roll the dice" onClick={() => act({ type: 'roll' })}><Die v={5} t={-7} /><Die v={2} t={6} /><span className="rolltxt">{canRoll ? 'Roll' : '…'}</span></button>
+        : <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={s.ck ? s.ck.eventDie : undefined} />}
+      <div className="abar">
+        {ck && (
+          <div className="arow ckrow">
+            <button type="button" className={'btile ck' + (fly === 'knight' ? ' on' : '')} data-testid="ck-knight-btn" data-badge={knightLeft} aria-haspopup="menu" aria-expanded={fly === 'knight'} aria-label={`Knights — ${knightLeft} knight pieces left`} title={`Knights — ${knightLeft} pieces left`} onClick={() => setFly(f => f === 'knight' ? null : 'knight')}>
+              <BarIcon k="knight" /><span className="bbadge" aria-hidden="true">{knightLeft}</span>
+              <span className="btip" role="tooltip"><b>Knights</b><small>{myKnights.length} on the board · {actL.length} can activate · {proL.length} can upgrade</small></span>
+            </button>
+            <button type="button" className={'btile ck' + (movL.length === 0 ? ' blocked' : '')} data-testid="ck-move-btn" data-badge={movL.length} aria-disabled={movL.length === 0} aria-label={`Move knight — ${movL.length} can move`} title={`Move knight — ${movL.length} can move`} onClick={runMove}>
+              <BarIcon k="move" /><span className="bbadge" aria-hidden="true">{movL.length}</span>
+              <span className="btip" role="tooltip"><b>Move knight</b><small>Wakes an active knight (no road needed)</small></span>
+            </button>
+            <button type="button" className={'btile ck' + (actL.length === 0 ? ' blocked' : '')} data-testid="ck-activate-btn" data-badge={actL.length} aria-disabled={actL.length === 0} aria-label={`Activate knight — ${actL.length} can activate`} title={`Activate knight — ${actL.length} can activate`} onClick={() => runAct(actL)}>
+              <BarIcon k="activate" /><span className="bbadge" aria-hidden="true">{actL.length}</span>
+              <span className="btip" role="tooltip"><b>Activate knight</b><Cost c={{ grain: 1 }} /></span>
+            </button>
+            <button type="button" className={'btile ck' + (fly === 'imp' ? ' on' : '')} data-testid="ck-improve-btn-d" aria-haspopup="menu" aria-expanded={fly === 'imp'} aria-label="City improvements" title="City improvements" onClick={() => setFly(f => f === 'imp' ? null : 'imp')}>
+              <BarIcon k="grid" /><ImproveDot on={!!imp?.any} />
+              <span className="btip" role="tooltip"><b>City improvements</b><small>Trade · Politics · Science</small></span>
+            </button>
+            {fly === 'knight' && (
+              <div className="flyout kfly" role="menu" aria-label="Knights" data-testid="knight-flyout">
+                <button type="button" role="menuitem" className="ftile" data-testid="knight-fly-info" data-badge={myKnights.length} title="Knight — open the knights sheet" onClick={() => { setFly(null); onCk?.(); }}>
+                  <BarIcon k="info" /><span className="bbadge">{myKnights.length}</span><span className="fl">Knight</span>
+                </button>
+                <button type="button" role="menuitem" className={'ftile' + (actL.length ? ' go' : '')} data-testid="knight-fly-activate" data-badge={actL.length} disabled={actL.length === 0} title="Activate Knight — 1 grain" onClick={() => runAct(actL)}>
+                  <BarIcon k="activate" /><span className="bbadge">{actL.length}</span><span className="fl">Activate</span>
+                </button>
+                <button type="button" role="menuitem" className={'ftile' + (proL.length ? ' go' : '')} data-testid="knight-fly-upgrade" data-badge={proL.length} disabled={proL.length === 0} title="Upgrade Knight — 1 wool + 1 ore" onClick={() => runPro(proL)}>
+                  <BarIcon k="upgrade" /><span className="bbadge">{proL.length}</span><span className="fl">Upgrade</span>
+                </button>
+                <button type="button" role="menuitem" className={'ftile' + (movL.length ? ' go' : '')} data-testid="knight-fly-move" data-badge={movL.length} disabled={movL.length === 0} title="Move Knight" onClick={runMove}>
+                  <BarIcon k="move" /><span className="bbadge">{movL.length}</span><span className="fl">Move</span>
+                </button>
+              </div>
+            )}
+            {fly === 'imp' && imp && onImprove && (
+              <div className="flyout ifly" role="menu" aria-label="City improvements" data-testid="improve-flyout">
+                {imp.rows.map(r => {
+                  const why = !imp.live ? (myTurn ? 'Roll first' : 'Wait for your turn') : !imp.hasCity ? 'Needs a city' : r.have < r.cost ? `Need ${r.cost} ${TRACK_LABEL[r.t].toLowerCase()}, have ${r.have}` : 'Needs a free city';
+                  const label = `Improve ${TRACK_LABEL[r.t]} to level ${r.lvl + 1} — costs ${r.cost} ${RES_NAME[r.c]} (you have ${r.have})${r.takes ? ' — takes the metropolis' : ''}`;
+                  return (
+                    <button key={r.t} type="button" role="menuitem" className={'ftile imp' + (r.can ? ' go' : '')} data-testid={`improve-fly-${r.t}`} data-level={r.lvl} disabled={!r.can} title={r.can ? label : why} aria-label={label}
+                      style={{ ['--tc' as string]: TRACK_COLOR[r.t] }} onClick={() => { onImprove(r); setFly(null); }}>
+                      <span className="fi" aria-hidden="true">{TRACK_EMOJI[r.t]}</span>
+                      <span className="imp-pips" aria-label={`${TRACK_LABEL[r.t]} level ${r.lvl} of 5`}>{[1, 2, 3, 4, 5].map(n => <i key={n} className={n <= r.lvl ? 'on' : ''} />)}</span>
+                      <span className="fnext">{r.lvl >= 5 ? 'Max' : <>{RES_ICON[r.c]}<b className={r.have < r.cost ? 'short' : ''}>{r.have}/{r.cost}</b></>}</span>
+                      <span className="fl">{TRACK_LABEL[r.t]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="arow mainrow">
+          <button type="button" className="btile" data-testid="open-trade" aria-label="Trade" title="Trade" disabled={s.phase !== 'main'} onClick={openTrade}>
+            <BarIcon k="trade" /><span className="btip" role="tooltip"><b>Trade</b><small>Bank, ports or another player</small></span>
+          </button>
+          {!ck && (
+            <button type="button" className={'btile' + (devWhy ? ' blocked' : '')} data-testid="buy-dev" aria-disabled={!!devWhy} aria-label={`Development card — costs ${cost(COSTS.dev)}`} title={`Development card — costs ${cost(COSTS.dev)} · ${s.devDeckCount} left`}
+              onClick={() => { if (devWhy) note(devWhy); else { act({ type: 'buyDev' }); setFly(null); } }}>
+              <BarIcon k="dev" /><span className="bbadge" aria-hidden="true">{s.devDeckCount}</span>
+              <span className="btip" role="tooltip"><b>Development card</b><Cost c={COSTS.dev} /></span>
+            </button>
+          )}
+          {kinds.map(([k, l, icon]) => buildBtn(k, l, icon))}
+          <button type="button" className={'btile end' + (canEnd ? ' go' : '') + (pulse ? ' pulse' : '') + (warnEnd ? ' warn' : '')} data-testid={sbp ? 'sbp-skip' : 'end-turn'} aria-label={endLabel} title={endLabel} disabled={!canEnd} onClick={() => act({ type: 'endTurn' })}>
+            <BarIcon k={canEnd && !sbp ? 'go' : 'end'} />
+            <span className="btip" role="tooltip"><b>{endLabel}</b></span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
