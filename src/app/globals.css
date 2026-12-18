@@ -147,10 +147,18 @@ input:focus { outline: none; border-color: #e8720c; }
 .homecustom .scard .sb, .homecustom .scard .sr { display: none; }
 .homecustom .scard.on { grid-column: 1 / -1; }
 .homecustom .scard.on .sb { display: block; }
+.homecustom .scard.on { display: grid; grid-template-columns: 1fr 42%; column-gap: 10px; align-items: center; }
+.homecustom .scard.on .sh { grid-column: 1; grid-row: 1; align-self: end; }
+.homecustom .scard.on .mappv.big { grid-column: 2; grid-row: 1 / 3; height: 84px; margin: 0; }
+.homecustom .scard.on .sb { grid-column: 1; grid-row: 2; align-self: start; }
 .homecustom .scard.ckopt:not(.on) .sb { display: none; }
 .homecustom .hint { margin: 0; font-size: 12px; }
 .customtoggle { display: none; }
 .scsel { display: none; }
+.mappv.thumb { width: 34px; height: 26px; display: block; border-radius: 4px; }
+.mappv.big { width: 100%; height: 120px; display: block; margin: 2px 0; }
+.scard .si:has(.thumb) { line-height: 0; }
+.mappv.phonepv { display: none; }
 
 /* ---- desktop home: three columns so a custom game needs no scrolling ---- */
 @media (min-width: 1000px) {
@@ -168,6 +176,7 @@ input:focus { outline: none; border-color: #e8720c; }
   .hint.dailyhint { display: none; }
   .homecustom .scenarios { display: none; }
   .scsel { display: block; width: 100%; }
+  .mappv.phonepv { display: block; height: 120px; }
   .homewide.customopen > .panel:first-child, .homewide.customopen > .panel:last-child, .home:has(.customopen) .hero .tag { display: none; }
   .homecustom .scard.ckopt { padding: 5px 8px; }
 }

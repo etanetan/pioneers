@@ -1,6 +1,7 @@
 'use client';
 import { SCENARIOS, CK_LOBBY_SCENARIOS, ckVpTarget, hasScenario56, scenarioDef } from '@/engine';
 import type { ScenarioId } from '@/engine';
+import MapPreview from './MapPreview';
 
 export const scenarioName = (id: ScenarioId) => id === 'base' ? 'Base game' : SCENARIOS[id].name;
 export const scenarioVp = (id: ScenarioId, base = 10) => id === 'base' ? base : SCENARIOS[id].vp;
@@ -19,8 +20,9 @@ export default function ScenarioPicker({ value, onChange, disabled, players = 4 
         return (
           <button key={id} type="button" role="radio" aria-checked={on} disabled={disabled || na} data-testid={`scenario-${id}`} data-na={na ? '1' : undefined}
             className={'scard' + (on ? ' on' : '')} onClick={() => onChange(id)}>
-            <span className="sh"><span className="si">{ICON[id]}</span><b>{id === 'base' ? 'Base game' : def!.name}</b><span className="svp">{id === 'base' ? 'VP 8–12' : `${def!.vp} VP`}</span></span>
+            <span className="sh"><span className="si"><MapPreview scenario={id} players={players} className="thumb" /></span><b>{id === 'base' ? 'Base game' : def!.name}</b><span className="svp">{id === 'base' ? 'VP 8–12' : `${def!.vp} VP`}</span></span>
             <span className="sb">{id === 'base' ? 'Classic Catan: one island, 19 hexes (30 with 5–6 players), roads and settlements.' : na ? 'Not yet available with 5–6 players (the official 5–6 map is not reproduced yet).' : players >= 5 ? `${def!.blurb} Official 5–6 player map.` : def!.blurb}</span>
+            {on && <MapPreview scenario={id} players={players} className="big" />}
             {on && def && <ul className="sr">{def.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>}
           </button>
         );

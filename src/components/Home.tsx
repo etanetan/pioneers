@@ -6,6 +6,7 @@ import AuthForm from './Auth';
 import ScenarioPicker, { CkOption, scenarioVp, ckAllowed, scenarioName } from './ScenarioPicker';
 import { ckVpTarget, hasScenario56, SCENARIOS } from '@/engine';
 import type { ScenarioId } from '@/engine';
+import MapPreview from './MapPreview';
 import DailyBoard from './DailyBoard';
 import Disclaimer from './Disclaimer';
 
@@ -69,6 +70,7 @@ export default function Home() {
             <select className="scsel" data-testid="scenario-select" value={scenario} disabled={maxPlayers === 2} onChange={e => chooseScenario(e.target.value as ScenarioId)}>
               {(['base', ...Object.keys(SCENARIOS)] as ScenarioId[]).map(id => <option key={id} value={id} disabled={maxPlayers >= 5 && id !== 'base' && !hasScenario56(id)}>{scenarioName(id)} · {scenarioVp(id)} VP</option>)}
             </select>
+            <MapPreview scenario={scenario} players={maxPlayers} className="big phonepv" />
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
