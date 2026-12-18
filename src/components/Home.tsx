@@ -53,7 +53,7 @@ export default function Home() {
         <div className="tag">Settle the island with friends. Share a link, play in your browser.</div>
       </div>
       {!loaded ? null : !me ? <AuthForm onDone={refresh} /> : (
-        <div className="homegrid">
+        <div className="homegrid homewide">
           <div className="panel">
             <h2>New game</h2>
             <button className="cta" data-testid="play-vs-bots" disabled={quickBusy} onClick={quick}>{quickBusy ? 'Starting…' : 'Play vs bots'}</button>
@@ -61,8 +61,9 @@ export default function Home() {
             <button className="cta" data-testid="daily-game" disabled={dailyBusy} onClick={daily}>{dailyBusy ? 'Loading…' : '📅 Daily game'}</button>
             <p className="hint">One shared puzzle a day: dropped into a mid-game position against bots, same board and dice rolls for everyone. Win in the fewest turns, then share your score.</p>
             <DailyBoard />
-            <h3>Custom game</h3>
-            <div className="sl">Game</div>
+          </div>
+          <div className="panel homecustom">
+            <h2>Custom game</h2>
             <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
