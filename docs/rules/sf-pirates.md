@@ -36,7 +36,8 @@ Pirate-island hexes are numbered (the booklet has 6 number-less hexes; we have n
 * Ambiguities: the start of the line may be a wing-connected vertex rather than the building itself; blockers (opponent ships/buildings) change the shortest path dynamically — only the *next* ship is validated, so earlier ships are never retroactively illegal.
 
 ## Action API for bots (no new action types)
-Setup: `placeSettlement{vertex}` + `placeRoad{edge}` (ships impossible in setup). Roll: `roll`. Then, as phases come up:
+Setup: `placeSettlement{vertex}` + `placeRoad{edge}` or, on the coast, `placeShip{edge}` (the booklet allows "roads/ships"; the ship-line rule
+`piratesShipAllowed` decides: wing edges always, a line start only toward the beachhead). Roll: `roll`. Then, as phases come up:
 * `gold`: `chooseGold{player,cards}` (raid prize and normal gold; `goldDue`).
 * `discard`: `discard{player,cards}`. `robber` (after a 7): `moveRobber{hex:0, victim}` — legal victims = other players with cards.
 * `main`: `placeSettlement` (incl. own beachhead), `buildCity`, `placeRoad`, `placeShip{edge}` (legal iff `legalShip`), `moveShip`, `buyDev`, `playKnight`, trades, `endTurn`.

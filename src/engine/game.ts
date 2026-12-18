@@ -301,11 +301,11 @@ export function legalRoad(s: Geo, p: number, e: number): boolean {
   if (!ed || !edgeFree(s, e) || !edgeLand(s.board, e)) return false;
   return [ed.a, ed.b].some(v => {
     const b = s.buildings[v];
-    if (b && b.owner === p) return true;
-    if (b) return false; // blocked by opponent
+    if (b) return b.owner === p; // your own building connects; an opponent's building blocks
     const ko = knightOwnerAt(s, v);
-    if (ko === p) return true; // your own knight connects like a building
-    if (ko !== null) return false; // you may not build a road past another player's knight (CN3087 p.9)
+    if (ko !== null && ko !== p) return false; // you may not build a road past another player's knight (CN3087 p.9)
+    // Connection = your own settlement/city or another of your own roads. A knight (even your own) is NOT a connection:
+    // it only blocks an opponent's route through its vertex; your own road may still run past your own knight.
     return s.board.vertices[v].edges.some(x => s.roads[x] === p);
   });
 }
@@ -316,11 +316,10 @@ export function legalShip(s: GameState, p: number, e: number): boolean {
   if (s.scenario === 'pirates' && !piratesShipAllowed(s, p, e)) return false;
   return [ed.a, ed.b].some(v => {
     const b = s.buildings[v];
-    if (b && b.owner === p) return true;
-    if (b) return false;
+    if (b) return b.owner === p;
     const ko = knightOwnerAt(s, v);
-    if (ko === p) return true; // ships obey the road rules (CN3087 p.12): your own knight connects like a building
-    if (ko !== null) return false; // ... and an opponent's knight blocks a ship like a road
+    if (ko !== null && ko !== p) return false; // ships obey the road rules (CN3087 p.12): an opponent's knight blocks a ship
+    // Ships connect to your own settlement/city or another of your own ships only (SF-003) — never through a knight.
     return s.board.vertices[v].edges.some(x => s.sf.ships[x] === p);
   });
 }
@@ -331,8 +330,12 @@ export function legalSetupRoad(s: GameState, e: number): boolean {
 /** A starting settlement on the coast may place a ship instead of a road (CN3083 p.3). */
 export function legalSetupShip(s: GameState, e: number): boolean {
   const ed = s.board.edges[e];
-  return !!ed && edgeFree(s, e) && edgeSea(s.board, e) && s.setup.lastVertex !== null && (ed.a === s.setup.lastVertex || ed.b === s.setup.lastVertex)
-    && !(s.sf.pirate !== null && ed.hexes.includes(s.sf.pirate)) && (s.scenario !== 'pirates');
+  if (!ed || !edgeFree(s, e) || !edgeSea(s.board, e) || s.setup.lastVertex === null || (ed.a !== s.setup.lastVertex && ed.b !== s.setup.lastVertex)) return false;
+  if (s.sf.pirate !== null && ed.hexes.includes(s.sf.pirate)) return false; // no ship on an edge of the pirate's hex (CN3083 p.2)
+  // Pirate Islands: the booklet also says "starting settlements with roads/ships", so a start ship is allowed when the
+  // scenario's own ship-line rule accepts it (piratesShipAllowed: wing ships always, a line start only toward the beachhead).
+  if (s.scenario === 'pirates' && !piratesShipAllowed(s, setupPlayer(s), e)) return false;
+  return true;
 }
 
 /** Ships `p` may move this turn (CN3083 p.2 "Move a Ship"), each with its legal destinations. */

@@ -21,6 +21,32 @@ export function pickTap(px: number, py: number, cands: TapCand[], reach = 40, ma
   return { kind: 'choose', ids: close.slice(0, 3).map(c => c.id) };
 }
 
+// ---------- Seafarers free placement: road or ship (setup step "road", Road Building) ----------
+/** Chooser caption shown whenever both a road edge and a ship edge are legal (phone + desktop). */
+export const FREE_KIND_HINT = 'Place a road or a ship — tap Road or Ship, then an edge';
+/**
+ * Show BOTH legal edge sets at once, each edge with exactly one kind so a tap is unambiguous.
+ * An edge legal for both (a coastal edge: road or ship) goes to the kind the player selected (`chosen`);
+ * the other kind keeps only its exclusive edges (land|land for roads, sea|sea for ships). Every sea-only edge
+ * therefore places a ship on a direct tap even while Road is selected.
+ */
+export function splitFreeSpots(road: Iterable<number>, ship: Iterable<number>, chosen: 'road' | 'ship'): { roads: Set<number>; ships: Set<number> } {
+  const r = new Set(road), sh = new Set(ship);
+  const roads = new Set<number>(), ships = new Set<number>();
+  for (const e of r) if (chosen === 'road' || !sh.has(e)) roads.add(e);
+  for (const e of sh) if (chosen === 'ship' || !r.has(e)) ships.add(e);
+  return { roads, ships };
+}
+export type FreeKind = 'road' | 'ship';
+/** Which piece is active while free-placing: the selected kind if legal, else the only legal kind (auto-select), else road. */
+export function freeKindOf(placeKind: FreeKind, roadOk: boolean, shipOk: boolean): FreeKind {
+  if (placeKind === 'ship' && shipOk) return 'ship';
+  if (!roadOk && shipOk) return 'ship';
+  return 'road';
+}
+/** Both kinds legal -> show the prominent Road | Ship chooser; one kind legal -> no chooser, auto-select. */
+export const needsKindChooser = (roadOk: boolean, shipOk: boolean) => roadOk && shipOk;
+
 // ---------- wide-map fit ----------
 /** Initial pan/zoom for a board whose viewBox aspect is `aspect` (w/h) inside a w x h container. */
 export function fitTransform(aspect: number, w: number, h: number): { x: number; y: number; k: number } {

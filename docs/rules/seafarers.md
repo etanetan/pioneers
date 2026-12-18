@@ -28,8 +28,22 @@ works exactly as in the base game.
 
 ### Starting pieces on the coast (SF-006) [p.3 'Setup 3']
 "If you place a starting settlement on the coast, you may place a ship on an adjacent empty sea edge instead of a road."
-**Engine:** during setup `placeShip` is accepted instead of `placeRoad` when the edge touches the just-placed settlement and borders water (not the pirate hex). A starting ship counts for connection; it is
+**Engine:** during setup `placeShip` is accepted instead of `placeRoad` when the edge touches the just-placed settlement and borders water (`edgeSea`: a
+sea hex or the frame) and is not an edge of the pirate's hex (`legalSetupShip`). A starting ship counts for connection; it is
 *not* "built this turn" for the first turn (bug fixed: `shipsNew` is now reset when setup completes).
+- **Which scenarios allow a starting ship:** every scenario offers one on an open sea edge (newShores, fourIslands, fogIslands, desert, tribe, cloth,
+  wonders, newWorld). Blocked edges and why:
+  - **Fog Islands — fog/undiscovered space:** not an "empty sea edge" — the rule requires a sea edge, and an undiscovered hex space is not known to be
+    sea (it may be land, and discovering it is triggered by building *adjacent* to it, CN3083 p.8). `edgeSea` treats fog as not water, so an edge whose
+    only neighbour is a fog space (or the frame side of it) takes no starting ship. (Interpretation; the booklet does not spell out fog + setup.)
+  - **The pirate's hex:** "you may not place any new ships on an edge of the hex occupied by the pirate" [p.2] — applies to a starting ship too.
+  - **The Pirate Islands:** the booklet says "Place your two starting settlements with roads/ships on the main island" [p.16], so a starting ship IS
+    allowed — but only where the scenario's ship-line rule accepts it (`piratesShipAllowed`): a *wing* edge (both ends on the main island) always, or as
+    the first ship of the line toward the player's beachhead; any other sea edge is refused (the line may not branch or start off-route).
+- **UI (X-035):** while free-placing (setup road/ship step, Road Building) with BOTH a road edge and a ship edge legal, the game shows both edge sets at
+  once (amber ghosts = road edges, cyan ghosts = ship edges; a coastal edge legal for both follows the selected kind) and a prominent Road | Ship
+  chooser above the hand strip ("Place a road or a ship — tap Road or Ship, then an edge"). Tapping a sea-only edge places that ship directly
+  (`placeShip`); the small top toggle stays as a fallback. When only one kind is legal there is no chooser and that kind is auto-selected.
 
 ### Moving ships (SF-007 … SF-011) [p.2 'Move a Ship']
 One ship per Action phase (`sf.shipMoved`), with these restrictions, all implemented in `canMoveShip` / `shipDestOk`:

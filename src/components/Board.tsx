@@ -230,6 +230,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
   const base = s.scenario === 'base';
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
   const sf = s.sf;
+  const both = edgeSpots.size > 0 && !!shipSpots && shipSpots.size > 0; // free placing: road and ship edge sets shown together
 
   // viewBox: the base board keeps its fixed frame; scenario maps fit their hex extents
   const vb = useMemo(() => boardViewBox(b, base), [base, b]);
@@ -267,7 +268,10 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
       return { id, x: p.x, y: p.y };
     });
     const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-    const r = pickTap(ev.clientX, ev.clientY, cands, coarse ? 44 : 36, coarse ? 16 : 10);
+    // X-035: with road AND ship spots shown together the sea edge next to a settlement is only a few px from its two
+    // coastal (road) edges — ask "which one?" only when the tap is really on top of two spots, so a direct tap places.
+    const margin = both ? (coarse ? 9 : 6) : (coarse ? 16 : 10);
+    const r = pickTap(ev.clientX, ev.clientY, cands, coarse ? 44 : 36, margin);
     if (r.kind === 'none') return;
     if (r.kind === 'choose') { onAmbiguous?.(ev.clientX, ev.clientY, r.ids); return; }
     act(r.id);
@@ -407,14 +411,16 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         if (canShip) {
           return (
             <g key={e.id} data-testid={`edge-${e.id}`} data-kind="ship" style={{ cursor: 'pointer' }}>
-              <line {...l} stroke="#fff" strokeOpacity={0.2} strokeWidth={14} strokeLinecap="round" strokeDasharray="3 8" />
-              <ShipPiece {...l} color={myColor} ghost />
+              {/* X-035: when road AND ship spots are shown together (free placing), ship edges get a cyan band so the two sets read apart */}
+              {both && <line {...l} stroke="#35b7f3" strokeWidth={20} strokeLinecap="round" className="pulse" />}
+              <line {...l} stroke="#fff" strokeOpacity={both ? 0.75 : 0.2} strokeWidth={both ? 10 : 14} strokeLinecap="round" strokeDasharray={both ? undefined : '3 8'} />
+              <ShipPiece {...l} color={both ? '#e8f7ff' : myColor} ghost />
             </g>
           );
         }
         return (
           <g key={e.id} data-testid={`edge-${e.id}`} data-kind="road" style={{ cursor: 'pointer' }}>
-            <line {...l} stroke="transparent" strokeWidth={24} strokeLinecap="round" /><line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" className="pulse" /><line {...l} stroke={myColor} strokeOpacity={0.55} strokeWidth={8} strokeLinecap="round" className="pulse" />
+            <line {...l} stroke="transparent" strokeWidth={24} strokeLinecap="round" /><line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" className="pulse" /><line {...l} stroke={both ? '#f59a16' : myColor} strokeOpacity={both ? 0.95 : 0.55} strokeWidth={both ? 9 : 8} strokeLinecap="round" className="pulse" />
           </g>
         );
       })}

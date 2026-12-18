@@ -87,7 +87,7 @@ const landStep = (s: S, c: number, not: number[] = []): number => {
 };
 
 describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
-  it('CK-051 ships obey the road rules: an opponent\'s knight blocks building a ship, your own knight connects one, and routes of ships end at foreign knights like roads', () => {
+  it('CK-051 ships obey the road rules: an opponent\'s knight blocks building a ship, your own knight is NOT a connection (a settlement is), and routes of ships end at foreign knights like roads', () => {
     const s = combo('newShores', 51);
     const { c, path } = coast(s, 3, false);
     bld(s, 0, c); ship(s, 0, path.slice(0, 2));
@@ -96,9 +96,17 @@ describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
     // an opponent's knight on the open end blocks the next ship (road rule: no building past a foreign knight)
     const blocked = structuredClone(s); addKnight(blocked, 1, path[1], 1, false);
     expect(legalShip(blocked, 0, next)).toBe(false);
-    // my own knight there connects like a building: a ship may start from a knight with no other ship nearby
-    const own = combo('newShores', 51); addKnight(own, 0, path[1], 1, false);
-    expect(legalShip(own, 0, next)).toBe(true);
+    // my own knight on the far vertex is NOT a connection: a ship cannot start from a knight with nothing else of mine there
+    const ownKnightOnly = combo('newShores', 51); addKnight(ownKnightOnly, 0, path[1], 1, false);
+    expect(legalShip(ownKnightOnly, 0, next)).toBe(false);
+    // ... but my own settlement/city there DOES connect it
+    const ownSettle = combo('newShores', 51); bld(ownSettle, 0, path[1], 'settlement');
+    expect(legalShip(ownSettle, 0, next)).toBe(true);
+    const ownCity = combo('newShores', 51); bld(ownCity, 0, path[1], 'city');
+    expect(legalShip(ownCity, 0, next)).toBe(true);
+    // an own knight standing at a vertex that already holds my own ship does not break that connection
+    const shipAndKnight = structuredClone(s); addKnight(shipAndKnight, 0, path[1], 1, false);
+    expect(legalShip(shipAndKnight, 0, next)).toBe(true);
     expect(legalShip(combo('newShores', 51), 0, next)).toBe(false); // nothing of mine there at all
     // longest route is unchanged: ships count one each; a foreign knight ends the route exactly like a foreign building
     const l = combo('newShores', 52); const lp = coast(l, 4, false);

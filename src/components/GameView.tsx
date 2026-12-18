@@ -14,7 +14,7 @@ import { buildBlockReason } from '@/lib/buildhint';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { useIsDesktop } from '@/lib/useDesktop';
 import { handDensity } from '@/lib/handfit';
-import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
+import { FREE_KIND_HINT, endTurnWarning, freeKindOf, isWideMap, lineStatus, needsKindChooser, nextHint, splitFreeSpots } from '@/lib/sfui';
 import Winner from './Winner';
 import GameFx, { useDiceShuffle } from './Fx';
 import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, ShipIcon, Stat } from './Icons';
@@ -83,14 +83,33 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const unread = unreadChat(room.chat, me, seen);
 
   // reset local mode whenever phase/turn changes
-  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); setCkPick(null); setFlow(null); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
+  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setCkPick(null); setFlow(null); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
   useEffect(() => { setChoose(null); }, [mode, placeKind, selShip]);
 
   // roads vs ships: during setup / Road Building the player picks which piece to place (default road; ship if no road fits)
   const freePlacing = myTurn && ((setup && s.setup.step === 'road') || s.phase === 'roadBuilding');
-  const roadOk = useMemo(() => !freePlacing ? false : s.board.edges.some(e => setup ? legalSetupRoad(g, e.id) : legalRoad(s, sp, e.id)), [s, freePlacing, setup, sp]);
-  const shipOk = useMemo(() => !freePlacing || !sc ? false : s.board.edges.some(e => setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)), [s, freePlacing, setup, sp, sc]);
-  const freeKind: 'road' | 'ship' = placeKind === 'ship' && shipOk ? 'ship' : !roadOk && shipOk ? 'ship' : 'road';
+  const freeRoad = useMemo(() => {
+    const out = new Set<number>();
+    if (!freePlacing) return out;
+    for (const e of s.board.edges) if (setup ? legalSetupRoad(g, e.id) : legalRoad(s, sp, e.id)) out.add(e.id);
+    return out;
+  }, [s, freePlacing, setup, sp]);
+  const freeShip = useMemo(() => {
+    const out = new Set<number>();
+    if (!freePlacing || !sc) return out;
+    for (const e of s.board.edges) if (setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)) out.add(e.id);
+    return out;
+  }, [s, freePlacing, setup, sp, sc]);
+  const roadOk = freeRoad.size > 0;
+  const shipOk = freeShip.size > 0;
+  const freeKind: 'road' | 'ship' = freeKindOf(placeKind, roadOk, shipOk);
+  // X-035: both a road edge and a ship edge are legal -> prominent Road | Ship chooser + both edge sets shown at once
+  const kindChooser = freePlacing && needsKindChooser(roadOk, shipOk);
+  // The Road/Ship choice belongs to the current placing step. Only a new step (settlement -> road, a new Road Building
+  // window, another player's turn, a new setup round) resets it to Road; polls/re-renders must not flip it back.
+  const freeStepKey = `${s.turn}:${s.phase}:${setup ? `${s.setup.index}/${s.setup.step}` : ''}:${sp}`;
+  useEffect(() => { setPlaceKind('road'); }, [freeStepKey]);
+  const split = useMemo(() => splitFreeSpots(freeRoad, freeShip, freeKind), [freeRoad, freeShip, freeKind]);
   const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : freeKind) : s.phase === 'roadBuilding' ? freeKind : bp ? mode : null;
 
   const moveOpts = useMemo(() => myTurn && s.phase === 'main' && sc ? shipMoveOptions(g, sp) : [], [s, myTurn, sp, sc]);
@@ -106,18 +125,19 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   }, [s, effMode, setup, sp, myTurn]);
   const edgeSpots = useMemo(() => {
     const out = new Set<number>();
-    if (!myTurn || effMode !== 'road') return out;
-    if (setup) s.board.edges.forEach(e => legalSetupRoad(g, e.id) && out.add(e.id));
-    else if (bp || s.phase === 'roadBuilding') s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
+    if (!myTurn) return out;
+    if (freePlacing) { split.roads.forEach(e => out.add(e)); return out; } // both kinds at once: road edges (amber)
+    if (effMode === 'road' && bp) s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
     return out;
-  }, [s, effMode, setup, sp, myTurn]);
+  }, [s, effMode, setup, sp, myTurn, freePlacing, split, bp]);
   const shipSpots = useMemo(() => {
     const out = new Set<number>();
     if (!myTurn) return out;
-    if (effMode === 'ship') s.board.edges.forEach(e => (setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)) && out.add(e.id));
+    if (freePlacing) { split.ships.forEach(e => out.add(e)); return out; } // both kinds at once: ship edges (cyan)
+    if (effMode === 'ship' && bp) s.board.edges.forEach(e => legalShip(g, sp, e.id) && out.add(e.id));
     else if (effMode === 'moveShip' && selShip !== null) moveOpts.find(o => o.from === selShip)?.to.forEach(e => out.add(e));
     return out;
-  }, [s, effMode, setup, sp, myTurn, selShip, moveOpts]);
+  }, [s, effMode, setup, sp, myTurn, selShip, moveOpts, freePlacing, split, bp]);
   const portSpots = useMemo(() => {
     const out = new Set<number>();
     if (myTurn && portsPhase) for (const e of legalPortEdges(g)) out.add(e);
@@ -277,7 +297,8 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       ? `Place a port — ${s.sf.portPool.length} port tile${s.sf.portPool.length === 1 ? '' : 's'} left to draw`
       : `${nm(portsP)} is placing a port…`;
     if (setup) return myTurn
-      ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement') : sc ? 'Place a road or a ship next to it' : 'Place your road')
+      ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement')
+        : sc ? (roadOk && shipOk ? 'Place a road or a ship next to it' : shipOk ? 'Place your ship next to it' : 'Place your road next to it') : 'Place your road')
       : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? (setupCity ? 'city' : 'settlement') : sc ? 'road or ship' : 'road'}…`;
     if (s.pp && s.phase === 'main') return s.pp.part === 2
       ? (myTurn ? 'Player 2: build, bank-trade or end' : `${nm(s.current)} is player 2 — building…`)
@@ -298,7 +319,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const chipLabel = (() => {
     if (s.phase === 'over') return '';
     if (s.phase === 'discard') return iOweDiscard ? 'Discarding' : 'Waiting';
-    if (setup) return `Placing ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : 'Road'}`;
+    if (setup) return `Placing ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : shipOk && !roadOk ? 'Ship' : 'Road'}`;
     if (s.phase === 'roll') return myTurn ? 'Your Turn' : 'Rolling';
     if (s.phase === 'robber') return 'Moving Robber';
     if (s.phase === 'roadBuilding') return 'Placing Road';
@@ -313,7 +334,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // X-031 A: short bottom status pill label (setup/roll/action wording like colonist; longer prompts fall back to the prompt text)
   const statusText = (() => {
     if (ckPick) return ckPickText(ckPick);
-    if (setup) return myTurn ? `Place ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : sc ? 'Road or Ship' : 'Road'}` : `${s.players[setupPlayer(s as unknown as GameState)]?.name ?? 'Opponent'} is ${s.setup.step === 'settlement' ? 'placing Settlement' : 'placing Road'}`;
+    if (setup) return myTurn ? `Place ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : sc ? (roadOk && shipOk ? 'Road or Ship' : shipOk ? 'Ship' : 'Road') : 'Road'}` : `${s.players[setupPlayer(s as unknown as GameState)]?.name ?? 'Opponent'} is ${s.setup.step === 'settlement' ? 'placing Settlement' : 'placing Road'}`;
     if (portsPhase) return myTurn ? 'Place Port' : `${s.players[portsP].name} is placing Port`;
     if (myTurn && s.phase === 'roll') return 'Roll Dice';
     if (myTurn && s.phase === 'main' && !effMode) return s.pp && s.pp.part === 2 ? 'Build or End Turn' : 'Your Turn';
@@ -339,7 +360,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         )}
       </div>
       {choose && (
-        <div className="chooser" data-testid="chooser" style={{ left: Math.max(8, Math.min(choose.x - 70, (typeof window !== 'undefined' ? window.innerWidth : 400) - 148)), top: Math.max(8, choose.y - 86) }}>
+        <div className="chooser" data-testid="chooser" style={(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 400; const cw = 160 + choose.ids.length * 60; return { left: Math.max(8, Math.min(choose.x - cw / 2, vw - cw - 8)), top: Math.max(8, choose.y - 86) }; })()}>
           <span>Which one?</span>
           {choose.ids.map((id, i) => <button key={id} data-testid={`choose-${'ABC'[i]}`} onClick={() => resolveChoice(id)}>{'ABC'[i]}</button>)}
           <button className="x" aria-label="Cancel" onClick={() => setChoose(null)}>✕</button>
@@ -397,6 +418,18 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         </div>
       )}
 
+      {/* X-035: both Road and Ship can be placed right now -> obvious two-button chooser just above the hand strip.
+          Amber ghosts = road edges, cyan ghosts = ship edges; tapping either places that piece directly. */}
+      {kindChooser && (
+        <div className="kindpick" data-testid="kind-pick" role="group" aria-label="Choose a road or a ship">
+          <button type="button" className={'kp-btn' + (freeKind === 'road' ? ' on' : '')} data-testid="kindpick-road" aria-pressed={freeKind === 'road'} title="Place a road" onClick={() => setPlaceKind('road')}>
+            <span aria-hidden="true">🛤️</span> Road
+          </button>
+          <button type="button" className={'kp-btn' + (freeKind === 'ship' ? ' on' : '')} data-testid="kindpick-ship" aria-pressed={freeKind === 'ship'} title="Place a ship" onClick={() => setPlaceKind('ship')}>
+            <span aria-hidden="true">⛵</span> Ship
+          </button>
+        </div>
+      )}
       <Players s={s} room={room} chipLabel={chipLabel} />
       {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot}>
         {mine && me !== null && <CkImproveDock s={s} me={me} myTurn={myTurn} onImprove={doImprove} />}
@@ -406,7 +439,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
       </div>
       {panel && s.phase !== 'over' && mine && hand && <div className="tdock" data-testid="trade-dock"><TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} /></div>}
-      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
+      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={kindChooser ? FREE_KIND_HINT : mustAct ? prompt : undefined} />}
       {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>

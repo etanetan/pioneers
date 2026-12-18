@@ -143,6 +143,8 @@
   .gv .hud.hud-d { position: absolute; inset: 0; padding: 0; pointer-events: none; z-index: 9; }
   .gv .topbar [data-testid="timer"] { display: none; }
   .hud-d .rail { position: absolute; left: 6px; top: 8px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+  /* X-035: scenario HUD + Road/Ship toggle start right of the desktop icon rail (it covered the Road button) */
+  .gv .sctop { left: 56px; top: 10px; }
   .hud-d .railb { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; font-size: 18px; padding: 0; background: #f7f1e1; border: 2px solid #d5c39d; box-shadow: 0 3px 0 #b9a373, 0 4px 10px #0003; }
   .hud-d .hud-sheet { top: 8px; }
   .hud-d .hud-sheet.left { left: 54px; } .hud-d .hud-sheet.right { right: calc(var(--rcol-w) + var(--rcol-r) + 8px); }

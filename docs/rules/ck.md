@@ -221,8 +221,10 @@ Engine + tests only (`src/engine/ckactions.ts`, tests in `tests/ck2.test.ts`); C
   immediately. Status is unchanged. Opponent knights may also be displaced when inactive (the rules only restrict the attacker).
 - Chase the robber: active knight on a corner of the robber's hex moves the robber to another land hex and steals 1 card like a 7; only after the first
   barbarian attack (robber active). Knight becomes inactive.
-- Knights block like buildings: no settlement on any knight's intersection, no road built **past** an opponent's knight (own knight counts as connected);
-  they end an opponent's route in `longestRoadLength` (like an opponent's building). Seafarers ships are not part of slice 2a (base board only).
+- Knights block like buildings on opponents' routes, but are **never a connection** for your own: no settlement on any knight's intersection, no road
+  built **past** an opponent's knight, and a road/ship must attach to one of *your* settlements/cities or another of your roads/ships — your own knight
+  standing alone at the far vertex does **not** make a road or ship legal (your own road may still run past your own knight). Knights end an opponent's
+  route in `longestRoadLength` (like an opponent's building). Seafarers ships are not part of slice 2a (base board only).
 - Longest Route tile = 2 VP, 5+ roads, recomputed after every knight action (recruit/move/displace). Largest Army never exists (`playKnight`/`buyDev` rejected).
 
 **City improvements** [p.8]
@@ -297,13 +299,13 @@ Tests: `tests/ck-sf.test.ts`.
 
 | Rule (p.12) | Engine |
 |---|---|
-| Ships obey the road rules wherever C&K mentions roads | `legalShip`: own knight connects like a building, an opponent's knight blocks; `knightReach` / `recruitSpots` / `ckRoadOpen` (Diplomacy) / `ckIntrigueTargets` count own ships like own roads; longest route unchanged (a foreign knight already ended a route of roads or ships) |
+| Ships obey the road rules wherever C&K mentions roads | `legalShip` / `legalRoad`: a ship/road connects only to your own settlement/city or another of your own ships/roads — your own knight is **not** a connection; an opponent's knight blocks; `knightReach` / `recruitSpots` / `ckRoadOpen` (Diplomacy) / `ckIntrigueTargets` count own ships like own roads; longest route unchanged (a foreign knight already ended a route of roads or ships) |
 | Pirate on the last barbarian-track space; enters play after the FIRST attack at the scenario's own start hex | `newGame` clears `sf.pirate`/`pirateInPlay` and stores `ck.pirateStart`; `ckBarbarianAttack` (first attack) sets them and activates the robber on the scenario's robber hex (`ck.robberStart`, else the desert) |
 | 7 before the first attack only discards | unchanged slice-1 rule (phase goes to `main`); `movePirate` is refused (`pirateInPlay` false) |
 | Taxation moves the robber only | `taxation` only uses `robberHexes`/`s.robber`; test asserts the pirate is untouched |
 | Barbarians attack all islands at once; cities and knights counted globally | `ckBarbarianStrength` / `ckDefenderStrength` already count the whole board (no per-island logic); test with cities on three islands |
 | Gold fields: resources only, never commodities; no merchant on gold | `ckProduce`: settlement on gold = 1 pick, city = 2 picks of the player's choice via the existing `gold` phase (never commodities); setup city on gold = 1 pick; `merchantSpotError` already refuses gold |
-| Move a Knight along continuous routes of roads and ships, may end on an empty sea intersection | `knightReach` walks roads AND ships; sea-only vertices are valid stops |
+| Move a Knight along continuous routes of roads and ships, may end on an empty sea intersection | `knightReach` walks roads AND ships; sea-only vertices are valid stops; like Seafarers' Longest Route, roads and ships join only at one of your **buildings** (a knight vertex does not let a route switch kind) |
 | Move a Ship: knights must stay connected to a route of their colour | `shipMoveKeepsKnights` (see flag 3) |
 | Diplomacy: road -> only a road, ship -> only a ship (rulebook p.12 + p.15) | `ck.freeOnly`, enforced in `placeRoad`/`placeShip` during `roadBuilding`; bots/auto respect it |
 | Win target | scenario VP + 2 (`ckVpTarget`: newShores 16, desert 16); base-board C&K stays 13 |
