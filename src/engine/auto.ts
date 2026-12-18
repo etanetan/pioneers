@@ -3,6 +3,7 @@ import {
   LIMITS, actorFor, cardCount, cardsList, goldDue, legalPortEdges, legalRoad, playerCardTotal, roadCount, shipCount, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, robberHexes, robberVictimsAt, setupPlayer, total,
 } from './game';
 import { knightReach } from './ckactions';
+import { ckPillageDefault } from './ck';
 
 /**
  * Pick a simple legal action to keep a game moving (turn-timer expiry, fuzz tests).
@@ -79,6 +80,7 @@ export function autoMove(s: GameState, rnd: () => number = Math.random): Action 
       };
       switch (q.kind) {
         case 'draw': return { type: 'ckRespond', deck: (['science', 'trade', 'politics'] as const).find(d => ck.decks[d].length) ?? 'science' };
+        case 'pillage': return { type: 'ckRespond', vertex: ckPillageDefault(s, q.player) };
         case 'discardCard': return { type: 'ckRespond', card: ck.hands[q.player][0] };
         case 'harbor': return { type: 'ckRespond', comm: COMMODITIES.find(c => s.players[q.player].comm[c] > 0) ?? 'paper' };
         case 'wedding': return { type: 'ckRespond', cards: greedy(q.player) };

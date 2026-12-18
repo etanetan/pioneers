@@ -141,6 +141,10 @@ export function ckRespondPick(s: GameState, p: number, level: 'greedy' | 'smart'
   const best = (score: (a: A<'ckRespond'>) => number) => rs.reduce((b, x) => (score(x) > score(b) ? x : b));
   const cardsScore = (a: A<'ckRespond'>) => Object.entries(a.cards ?? {}).reduce((n, [c, k]) => n + (CARD_VAL[c] ?? 1) * (k ?? 0), 0);
   switch (q.kind) {
+    case 'pillage': { // lose the least valuable city: low production, no wall (it is lost too)
+      const pips = (v: number) => s.board.vertices[v].hexes.reduce((n, h) => { const x = s.board.hexes[h].number; return n + (x ? 6 - Math.abs(7 - x) : 0); }, 0);
+      return best(a => -(pips(a.vertex!) + (s.buildings[a.vertex!]?.wall ? 4 : 0)) + rnd() * 0.01);
+    }
     case 'draw': return best(a => (a.deck === 'science' ? 3 : a.deck === 'politics' ? 1 : 0) + rnd() * 0.1);
     case 'discardCard': return best(a => -(CARD_KEEP[a.card!] ?? 3));
     case 'harbor': return best(a => s.players[p].comm[a.comm!] - (CARD_VAL[a.comm!] ?? 1) * 0.1);

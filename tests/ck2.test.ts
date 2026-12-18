@@ -269,6 +269,16 @@ describe('Cities & Knights (CN3087) slice 2a: knights', () => {
     expect(legalSettlement(foe, 0, p[2], true)).toBe(false);
     expect(legalRoad(own, 0, edgeOf(own, p[2], p[3]))).toBe(true);
     expect(err(own, { type: 'placeRoad', edge: edgeOf(own, p[2], p[3]) })).toBeNull();
+    // a knight is never a CONNECTION: with the road gone, my own knight alone at the far end does not make the next road legal ...
+    const kOnly = structuredClone(own); kOnly.roads[edgeOf(kOnly, p[1], p[2])] = null;
+    expect(legalRoad(kOnly, 0, edgeOf(kOnly, p[2], p[3]))).toBe(false);
+    expect(err(kOnly, { type: 'placeRoad', edge: edgeOf(kOnly, p[2], p[3]) })).toBe('Illegal road spot');
+    // ... my own settlement there does ...
+    const settle = structuredClone(kOnly); settle.ck!.knights = []; bld(settle, 0, p[2]);
+    expect(legalRoad(settle, 0, edgeOf(settle, p[2], p[3]))).toBe(true);
+    // ... and an opponent's knight at the far end blocks the road even when I have a road ending there
+    const foeEnd = structuredClone(s); addKnight(foeEnd, 1, p[2], 1, false); lay(foeEnd, 0, p.slice(0, 3));
+    expect(legalRoad(foeEnd, 0, edgeOf(foeEnd, p[2], p[3]))).toBe(false);
   });
 
   it('CK-048 Longest Route tile (2 VP) uses roads; an opponent\'s knight breaks a route into segments, your own knight does not', () => {
@@ -501,9 +511,9 @@ describe('Cities & Knights (CN3087) slice 2a: city walls', () => {
     const c = must(r, { type: 'buildCity', vertex: L[0].id });
     expect(c.buildings[L[0].id]!.wall).toBeUndefined();
     expect(must(c, { type: 'buildWall', vertex: L[0].id }).ck!.walls[0]).toBe(1);
-    // with several cities the engine pillages an unwalled city first and keeps the wall on the other
+    // with several cities the player chooses (X-029; see tests/ckpillage.test.ts): picking the unwalled one keeps the wall on the other
     const m = structuredClone(w); bld(m, 0, L[9].id, 'city'); m.ck!.barbarian = CK_BARBARIAN_TRACK - 1;
-    const r2 = rollSum(m, 5, 'ship');
+    const r2 = must(rollSum(m, 5, 'ship'), { type: 'ckRespond', vertex: L[9].id });
     expect(r2.buildings[L[9].id]!.kind).toBe('settlement'); expect(r2.buildings[L[0].id]!.wall).toBe(true); expect(r2.ck!.walls[0]).toBe(1);
   });
 });

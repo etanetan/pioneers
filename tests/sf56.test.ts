@@ -201,7 +201,7 @@ describe('Seafarers 5-6 lobby / server settings', () => {
     expect(cleanSettings({ maxPlayers: 6, scenario: 'wonders' }).scenario).toBe('base');
     expect(cleanSettings({ maxPlayers: 5, scenario: 'newShores' }).vpTarget).toBe(10); // the engine uses the scenario VP target (14), the lobby just shows it
     expect(cleanSettings({ maxPlayers: 4, scenario: 'wonders' }).scenario).toBe('wonders');
-    expect(cleanSettings({ maxPlayers: 2, scenario: 'newShores' }).scenario).toBe('base');
+    expect(cleanSettings({ maxPlayers: 2, scenario: 'newShores' }).scenario).toBe('newShores');
   });
 });
 

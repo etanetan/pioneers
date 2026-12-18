@@ -104,21 +104,35 @@ export function ckTotalDefenderStrength(s: GameState): number {
   return s.ck.knights.filter(k => k.active).reduce((n, k) => n + k.level, 0);
 }
 
-/** Reduce city p's city to a settlement (CN3087 p.11). Returns false if p has no pillageable city. */
-export function ckPillageOneCity(s: GameState, p: number): boolean {
-  if (!s.ck) return false;
-  // cities with a metropolis cannot be pillaged
-  // the player chooses which city falls; the engine picks a city without a wall first (a wall is lost with its city)
-  const cands = s.buildings.map((b, i) => (b && b.owner === p && b.kind === 'city' && !b.metropolis ? i : -1)).filter(i => i >= 0);
-  if (!cands.length) return false;
-  const v = cands.find(i => !s.buildings[i]!.wall) ?? cands[0];
+/** Cities of `p` the barbarians may pillage: every city without a metropolis (CN3087 p.11). */
+export function ckPillageCandidates(s: GameState, p: number): number[] {
+  return s.buildings.map((b, i) => (b && b.owner === p && b.kind === 'city' && !b.metropolis ? i : -1)).filter(i => i >= 0);
+}
+
+/** The automatic choice (timeout / bots without a preference): a city without a wall first, else the first. */
+export function ckPillageDefault(s: GameState, p: number): number | undefined {
+  const c = ckPillageCandidates(s, p);
+  return c.find(i => !s.buildings[i]!.wall) ?? c[0];
+}
+
+/** Reduce p's city at vertex v to a settlement (CN3087 p.11); its wall is lost with it. Caller validates v. */
+export function ckPillageCity(s: GameState, p: number, v: number): void {
+  if (!s.ck) return;
   // a wall under a pillaged city goes back to the player's supply. Count-only states (no wall flag) fall back to the count.
   const anyFlag = s.buildings.some(b => b && b.owner === p && b.kind === 'city' && b.wall);
-  if (s.buildings[v]!.wall || (!anyFlag && s.ck.walls[p] > 0)) s.ck.walls[p] = Math.max(0, s.ck.walls[p] - 1);
+  const hadWall = !!s.buildings[v]!.wall || (!anyFlag && s.ck.walls[p] > 0);
+  if (hadWall) s.ck.walls[p] = Math.max(0, s.ck.walls[p] - 1);
   // settlement pieces in the supply: 5 in total; flipped cities and settlements both occupy one
   const settlementsOnBoard = s.buildings.filter(b => b && b.owner === p && b.kind === 'settlement').length;
   s.buildings[v] = settlementsOnBoard < 5 ? { owner: p, kind: 'settlement' } : { owner: p, kind: 'settlement', flipped: true };
-  s.log.push(`${s.players[p].name} loses a city to the barbarians.`);
+  s.log.push(`${s.players[p].name} loses a city to the barbarians: the city at ${v}${hadWall ? ' (its wall is lost too)' : ''}.`);
+}
+
+/** Auto-pillage (single eligible city / forced). Returns false if p has no pillageable city. */
+export function ckPillageOneCity(s: GameState, p: number): boolean {
+  const v = ckPillageDefault(s, p);
+  if (v === undefined) return false;
+  ckPillageCity(s, p, v);
   return true;
 }
 
@@ -139,7 +153,15 @@ export function ckBarbarianAttack(s: GameState): void {
     for (const tier of tiers) {
       const able = s.players.filter(p => contrib[p.id] === tier && s.buildings.some(b => b && b.owner === p.id && b.kind === 'city' && !b.metropolis));
       if (!able.length) continue;
-      for (const p of able) ckPillageOneCity(s, p.id);
+      // each pillaged player loses ONE city of their choice; with a single eligible city there is nothing to choose.
+      // Choices are queued in turn order from the current player (resolved in phase 'respond' by ckRespond).
+      const n = s.players.length;
+      for (let i = 0; i < n; i++) {
+        const id = (s.current + i) % n;
+        if (!able.some(p => p.id === id)) continue;
+        if (ckPillageCandidates(s, id).length > 1) { ck.queue.push({ kind: 'pillage', player: id }); s.log.push(`${s.players[id].name} must choose a city to lose.`); }
+        else ckPillageOneCity(s, id);
+      }
       break;
     }
   } else {
@@ -147,7 +169,7 @@ export function ckBarbarianAttack(s: GameState): void {
     const winners = s.players.filter(p => contrib[p.id] === top).map(p => p.id);
     if (winners.length === 1) {
       ck.defenderTokens[winners[0]]++;
-      s.log.push(`${s.players[winners[0]].name} is Defender of Catan (+1 VP).`);
+      s.log.push(`${s.players[winners[0]].name} is Defender of Pioneers (+1 VP).`);
     } else {
       // tied top: no VP token; each tied player draws a progress card of their choice (starting with the current player).
       // Resolved in phase 'respond' (queue order = turn order from the current player).

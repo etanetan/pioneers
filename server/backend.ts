@@ -32,6 +32,8 @@ export interface Backend {
   /** Public lobby / "your games" listings; also lazily drops index entries whose room has expired or been deleted. */
   listPublic(): Promise<string[]>;
   listMine(userId: number): Promise<string[]>;
+  /** Hide a room from this user's "your games" list only (room and other players untouched; saveRoom re-indexing does not bring it back). */
+  hideMine(userId: number, code: string): Promise<void>;
 
   /** Fixed-window counter: increments `key` and returns the new count; the window (seconds) starts at the first hit. */
   hit(key: string, windowSec: number): Promise<number>;

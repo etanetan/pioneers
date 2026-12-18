@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MemoryBackend } from '../server/memory-backend';
-import { createRoomOp, roomOp, publicRoomsOp, myRoomsOp } from '../server/room-service';
+import { createRoomOp, roomOp, publicRoomsOp, myRoomsOp, hideMyRoomOp } from '../server/room-service';
 import { autoMove, actorFor, type GameState } from '../src/engine';
 
 // These tests exercise the Vercel API layer (room-service + an async Backend) without Next.js or Redis.
@@ -234,5 +234,42 @@ describe('api rooms (serverless roomOp)', () => {
     const v2 = await roomOp(b, c2, impostor.u, null, { now: 2_100_000 });
     expect(v2.body.room.canRejoin).toBe(false);
     expect((await roomOp(b, c2, impostor.u, { t: 'rejoin' }, { now: 2_100_000 })).body.error).toMatch(/No seat/);
+  });
+});
+
+describe('your games: per-user remove', () => {
+  it('hides the room only for the caller, survives re-saves, room stays', async () => {
+    const b = new MemoryBackend();
+    const a = await newUser(b, 'Ann'); const c = await newUser(b, 'Cy');
+    const r = await createRoomOp(b, a.u, { bots: 1, maxPlayers: 3 } as any);
+    const code = r.body.code as string;
+    await roomOp(b, code, c.u, { t: 'join' } as any);
+    expect((await myRoomsOp(b, a.u)).body.rooms.map((x: any) => x.code)).toContain(code);
+    expect((await hideMyRoomOp(b, a.u, 'bad')).status).toBe(400);
+    expect((await hideMyRoomOp(b, a.u, code.toLowerCase())).status).toBe(200);
+    expect((await myRoomsOp(b, a.u)).body.rooms.map((x: any) => x.code)).not.toContain(code);
+    await roomOp(b, code, c.u, { t: 'chat', text: 'hi' } as any); // re-saves the room
+    expect((await myRoomsOp(b, a.u)).body.rooms.map((x: any) => x.code)).not.toContain(code);
+    expect((await myRoomsOp(b, c.u)).body.rooms.map((x: any) => x.code)).toContain(code);
+    expect((await roomOp(b, code, a.u, null)).status).toBe(200);
+    await hideMyRoomOp(b, c.u, code);
+    expect((await myRoomsOp(b, a.u)).body.rooms).toEqual([]);
+  });
+  it('redis backend: hideMine drops from my index and keeps hidden after save', async () => {
+    const { RedisBackend } = await import('../server/redis-backend');
+    const { FakeRedis } = await import('./fake-redis');
+    const fr = new FakeRedis(); vi.stubGlobal('fetch', fr.fetch);
+    try {
+      const b = new RedisBackend('http://fake', 'tok');
+      const room = JSON.stringify({ code: 'ABCDEF', status: 'playing', seats: [{ userId: 1 }, { userId: 2 }], settings: {} });
+      await b.saveRoom('ABCDEF', room);
+      expect((await b.listMine(1)).length).toBe(1);
+      await b.hideMine(1, 'ABCDEF');
+      expect(await b.listMine(1)).toEqual([]);
+      await b.saveRoom('ABCDEF', room);
+      expect(await b.listMine(1)).toEqual([]);
+      expect((await b.listMine(2)).length).toBe(1);
+      expect(fr.ttl.get('p:hide:1')).toBeGreaterThan(0);
+    } finally { vi.unstubAllGlobals(); }
   });
 });

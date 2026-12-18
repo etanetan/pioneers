@@ -48,7 +48,13 @@ export default function GameFx({ s, me }: { s: ClientState; me: number | null })
     if (!p || s.log.length < p.log.length || p.board.hexes.length !== s.board.hexes.length) return; // first render / new game / replay seek backwards: no effects
     if (s.log.length - p.log.length > 12) return; // big jump (scrubbing): stay quiet
     let placed = 0, roads = 0;
-    s.buildings.forEach((b, v) => { const o = p.buildings[v]; if (b && (!o || o.kind !== b.kind || o.owner !== b.owner)) { placed++; flash(`[data-testid="vertex-${v}"]`, 'fx-pop'); floater(`[data-testid="vertex-${v}"]`, 'fx-vp', '+1 VP', 1300); } });
+    s.buildings.forEach((b, v) => { const o = p.buildings[v]; if (b && (!o || o.kind !== b.kind || o.owner !== b.owner)) {
+      placed++; flash(`[data-testid="vertex-${v}"]`, 'fx-pop');
+      const base = b.kind === 'city' ? (o?.owner === b.owner ? 1 : 2) : 1;
+      const bonus = s.sf.islandBonus > 0 ? (s.sf.bonus[b.owner] ?? 0) - (p.sf.bonus[b.owner] ?? 0) : 0; // new-island / token bonus that came with this placement
+      const gain = base + bonus;
+      if (s.phase !== 'setup') floater(`[data-testid="vertex-${v}"]`, bonus > 0 ? 'fx-vp fx-vp-bonus' : 'fx-vp', gain > 1 || bonus > 0 ? `+${gain} VP` : '+1 VP', bonus > 0 ? 2200 : 1300);
+    } });
     s.roads.forEach((r, e) => { if (r !== null && p.roads[e] === null) { roads++; flash(`[data-testid="edge-${e}"]`, 'fx-pop'); } });
     s.sf.ships.forEach((r, e) => { if (r !== null && p.sf.ships[e] === null) { roads++; flash(`[data-testid="edge-${e}"]`, 'fx-pop'); } });
     if (placed) play('place'); else if (roads) play('road');

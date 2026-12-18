@@ -43,13 +43,13 @@ const playErr = (s: S, card: ProgressCard, args?: ProgressArgs) => err(s, { type
 const total = (s: S, p: number) => playerCardTotal(s, p);
 
 describe('CK2P setup and constants', () => {
-  it('CK2P-01 2-player C&K can be created: 13 VP, ck state for 2 players, base board; 2p + Seafarers still rejected', () => {
+  it('CK2P-01 2-player C&K can be created: 13 VP, ck state for 2 players, base board; 2p + Seafarers + C&K allowed on the CK scenarios', () => {
     const s = newGame(7, ['A', 'B'], { ck: true });
     expect(s.players.length).toBe(2); expect(s.vpTarget).toBe(13); expect(s.scenario).toBe('base');
     expect(s.ck!.improvements.length).toBe(2); expect(s.ck!.hands.length).toBe(2); expect(s.ck!.walls.length).toBe(2); expect(s.ck!.defenderTokens.length).toBe(2);
     expect(newGame(7, ['A', 'B'], { ck: true, vpTarget: 11 }).vpTarget).toBe(11);
-    expect(() => newGame(1, ['A', 'B'], { scenario: 'newShores', ck: true })).toThrow();
-    expect(() => newGame(1, ['A', 'B'], { scenario: 'newShores' })).toThrow();
+    expect(newGame(1, ['A', 'B'], { scenario: 'newShores', ck: true }).ck).toBeTruthy(); // 2p Seafarers + C&K house rule (ck.md s.14)
+    expect(() => newGame(1, ['A', 'B'], { scenario: 'cloth', ck: true })).toThrow();
     expect(viewFor(s, 0).ck).toBeTruthy();
   });
   it('CK2P-02 setup (snake order, second settlement is a city that pays out) completes for both players with legal moves only', () => {
@@ -105,7 +105,7 @@ describe('CK2P barbarian attack with one opponent', () => {
     expect(r.buildings.filter(b => b?.owner === 1 && b.kind === 'city').length).toBe(3);
     expect(r.ck!.knights.every(k => !k.active)).toBe(true);
   });
-  it('CK2P-07 barbarians lose: sole top defender is Defender of Catan (+1 VP); a tie draws one progress card each', () => {
+  it('CK2P-07 barbarians lose: sole top defender is Defender of Pioneers (+1 VP); a tie draws one progress card each', () => {
     const { s, vs } = attackState();
     s.ck!.knights.push({ owner: 0, vertex: vs[1], level: 1, active: true } as any, { owner: 1, vertex: vs[21], level: 3, active: true } as any);
     const r = rollAs(s, 1, 2, 'ship'); // 2 cities vs 4
@@ -209,11 +209,12 @@ describe('CK2P progress cards with exactly one opponent', () => {
 });
 
 describe('CK2P rooms (hub) and lobby settings', () => {
-  it('CK2P-30 cleanSettings: 2p allows C&K (13 VP, base board only); 2p + Seafarers scenario is forced to base; unticking C&K restores 15 VP', () => {
+  it('CK2P-30 cleanSettings: 2p allows C&K (13 VP); 2p keeps Seafarers scenarios (house rule) and drops C&K on non-CK scenarios; unticking C&K restores 15 VP', () => {
     const c = cleanSettings({ maxPlayers: 2, ck: true });
     expect(c.ck).toBe(true); expect(c.vpTarget).toBe(13); expect(c.scenario).toBe('base');
-    expect(cleanSettings({ maxPlayers: 2, ck: true, scenario: 'newShores' }).scenario).toBe('base');
-    expect(cleanSettings({ maxPlayers: 2, scenario: 'desert' }).scenario).toBe('base');
+    expect(cleanSettings({ maxPlayers: 2, ck: true, scenario: 'newShores' })).toMatchObject({ scenario: 'newShores', ck: true, vpTarget: 16 });
+    expect(cleanSettings({ maxPlayers: 2, scenario: 'desert' }).scenario).toBe('desert');
+    expect(cleanSettings({ maxPlayers: 2, ck: true, scenario: 'cloth' })).toMatchObject({ scenario: 'cloth', ck: false });
     expect(cleanSettings({ ck: false }, { ...c }).vpTarget).toBe(15);
     expect(cleanSettings({ maxPlayers: 3 }, { ...c }).vpTarget).toBe(13); // still ck at 3 players
     expect(minPlayers(2)).toBe(2);
@@ -231,12 +232,12 @@ describe('CK2P rooms (hub) and lobby settings', () => {
     const off = hub.create(host, { maxPlayers: 2, bots: 1 }); expect(off.settings.ck ?? false).toBe(false); expect(off.settings.vpTarget).toBe(15);
     expect(DEFAULTS.ck ?? false).toBe(false);
   });
-  it('CK2P-32 2p + Seafarers scenario via the hub is a base room (never a Seafarers 2-player game)', () => {
+  it('CK2P-32 2p + Seafarers + C&K via the hub starts a Seafarers C&K 2-player game', () => {
     const store = new Store(':memory:'); const hub = new Hub(store);
     const host = store.register('host2s', 'secret1') as any;
     const room = hub.create(host, { maxPlayers: 2, scenario: 'newShores', ck: true, bots: 1 });
-    expect(room.settings.scenario).toBe('base');
-    expect(hub.start(room, host, 99)).toBeNull(); expect(room.state!.scenario).toBe('base');
+    expect(room.settings.scenario).toBe('newShores');
+    expect(hub.start(room, host, 99)).toBeNull(); expect(room.state!.scenario).toBe('newShores'); expect(room.state!.ck).toBeTruthy(); expect(room.state!.players.length).toBe(2); expect(room.state!.vpTarget).toBe(16);
   });
 });
 

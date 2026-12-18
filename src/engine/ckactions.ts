@@ -52,7 +52,7 @@ export function knightReach(s: GameState, p: number, from: number): { empty: num
   seen.add(`${from}:0`);
   while (stack.length) {
     const [u, arrived] = stack.pop()!;
-    const own = u === from || s.buildings[u]?.owner === p || knightAt(s, u)?.owner === p; // may switch between roads and ships here
+    const own = u === from || s.buildings[u]?.owner === p; // roads and ships join only at your own buildings (not at a knight)
     for (const e of vertices[u].edges) {
       const kind = s.roads[e] === p ? 1 : s.sf?.ships[e] === p ? 2 : 0;
       if (!kind || (arrived && kind !== arrived && !own)) continue;

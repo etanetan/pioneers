@@ -20,7 +20,7 @@ export const CKP = {
   wantExtra: 2,         // knights: aim for ceil((cities+1)/players) + this strength
   nonPrimaryMaxLevel: 5, // improve secondary tracks only up to this level while the primary track is unfinished
   wallAtSlack: 1,       // build a wall when hand size >= limit - slack
-  topMargin: 1,         // aim to out-muscle the strongest rival's knight total by this much (Defender of Catan token)
+  topMargin: 1,         // aim to out-muscle the strongest rival's knight total by this much (Defender of Pioneers token)
   knightCap: 6,         // never chase more strength than this
   noImp: 0, noWall: 0, noKnights: 0, noCards: 0,
   convert: 1, resOre: 3,

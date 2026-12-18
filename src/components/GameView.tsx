@@ -1,19 +1,21 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { COMMODITIES, COSTS, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
-import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
+import { CK_KNIGHT_LIMITS, COMMODITIES, COSTS, LIMITS, SBP_ACTIONS, ckPillageCandidates, discardLimit, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
+import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, Improvement, ProgressCard, Resource } from '@/engine';
+import { ckMainActions } from '@/bots/legal';
 import type { RoomView } from '@/lib/api';
-import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
+import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TRACK_COLOR, TerrainArt, boardViewBox } from './Board';
 import PanZoom from './PanZoom';
 import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
-import { CardFlow, CkDiscardModal, CkHud, CkImproveDock, CkSheet, ImproveDot, ImproveMenuRow, ckImproveInfo, type ImproveInfo, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
-import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
+import { CardFlow, CkDiscardModal, CkHud, CkSheet, ImproveDot, ImproveMenuRow, ckImproveInfo, type ImproveInfo, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
+import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, TRACK_ABILITY, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
 import type { CkPick } from '@/lib/ckui';
 import { buildBlockReason } from '@/lib/buildhint';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
+import { useIsDesktop } from '@/lib/useDesktop';
 import { handDensity } from '@/lib/handfit';
-import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
+import { FREE_KIND_HINT, endTurnWarning, freeKindOf, isWideMap, lineStatus, needsKindChooser, nextHint, splitFreeSpots } from '@/lib/sfui';
 import Winner from './Winner';
 import GameFx, { useDiceShuffle } from './Fx';
 import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, ShipIcon, Stat } from './Icons';
@@ -73,22 +75,71 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // one tap = one improvement; only a metropolis with several eligible cities asks where to put it
   const doImprove = (r: ImproveInfo) => { if (r.pick) { setCkPick({ kind: 'metropolis', track: r.t }); setCkTab(null); } else act({ type: 'improveCity', track: r.t }); };
   const sp = actor;
+  // X-031 B: BUY ROAD / settlement / city — a small piece card flies from the hand strip to the placed piece (<=500ms, skipped for reduced motion)
+  const flyCard = useCallback((kind: 'road' | 'settlement' | 'city', sel: string) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const hand = document.querySelector('.hand'); if (!hand) return;
+    const tgt = Array.from(document.querySelectorAll(sel) as NodeListOf<HTMLElement>).find(el => { const r = el.getBoundingClientRect(); return r.width > 0 || r.height > 0; });
+    if (!tgt) return;
+    const a = hand.getBoundingClientRect(); const b = tgt.getBoundingClientRect();
+    const from = { x: Math.max(a.left + 22, a.right - 40), y: a.top + 22 };
+    const to = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    const el = document.createElement('div');
+    el.className = 'flycard ' + kind; el.setAttribute('aria-hidden', 'true');
+    el.textContent = kind === 'road' ? '🛤️' : kind === 'settlement' ? '🏠' : '🏙️';
+    document.body.appendChild(el);
+    const anim = el.animate([
+      { transform: `translate(${from.x - 19}px, ${from.y - 26}px) scale(1) rotate(0deg)`, opacity: 1 },
+      { transform: `translate(${from.x + (to.x - from.x) * 0.55 - 19}px, ${from.y + (to.y - from.y) * 0.55 - 40}px) scale(.82) rotate(-10deg)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${to.x - 19}px, ${to.y - 26}px) scale(.42) rotate(0deg)`, opacity: 0.15 },
+    ], { duration: 420, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+    const rm = () => el.remove();
+    anim.onfinish = rm; anim.oncancel = rm; setTimeout(rm, 700);
+  }, []);
+  // X-031 B: Esc cancels a pending build placement (BUY ROAD flow); right-click on the board does the same
+  useEffect(() => {
+    if (!mode) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMode(null); setSelShip(null); } };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [mode]);
 
   const [sheet, setSheet] = useState<null | 'chat' | 'log'>(null);
+  const desktop = useIsDesktop();
   // unread dot = new CHAT messages from other players only (never game-log lines); clears while the chat sheet is open
   const [seen, setSeen] = useState(() => chatFromOthers(room.chat, me));
   useEffect(() => { if (sheet === 'chat') setSeen(chatFromOthers(room.chat, me)); }, [sheet, room.chat, me]);
   const unread = unreadChat(room.chat, me, seen);
 
   // reset local mode whenever phase/turn changes
-  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setPlaceKind('road'); setCkPick(null); setFlow(null); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
+  useEffect(() => { setMode(null); setSelShip(null); setChoose(null); setCkPick(null); setFlow(null); }, [s.turn, s.phase, s.setup.index, s.setup.step, s.sf.portTurn]);
   useEffect(() => { setChoose(null); }, [mode, placeKind, selShip]);
 
   // roads vs ships: during setup / Road Building the player picks which piece to place (default road; ship if no road fits)
   const freePlacing = myTurn && ((setup && s.setup.step === 'road') || s.phase === 'roadBuilding');
-  const roadOk = useMemo(() => !freePlacing ? false : s.board.edges.some(e => setup ? legalSetupRoad(g, e.id) : legalRoad(s, sp, e.id)), [s, freePlacing, setup, sp]);
-  const shipOk = useMemo(() => !freePlacing || !sc ? false : s.board.edges.some(e => setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)), [s, freePlacing, setup, sp, sc]);
-  const freeKind: 'road' | 'ship' = placeKind === 'ship' && shipOk ? 'ship' : !roadOk && shipOk ? 'ship' : 'road';
+  const freeRoad = useMemo(() => {
+    const out = new Set<number>();
+    if (!freePlacing) return out;
+    for (const e of s.board.edges) if (setup ? legalSetupRoad(g, e.id) : legalRoad(s, sp, e.id)) out.add(e.id);
+    return out;
+  }, [s, freePlacing, setup, sp]);
+  const freeShip = useMemo(() => {
+    const out = new Set<number>();
+    if (!freePlacing || !sc) return out;
+    for (const e of s.board.edges) if (setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)) out.add(e.id);
+    return out;
+  }, [s, freePlacing, setup, sp, sc]);
+  const roadOk = freeRoad.size > 0;
+  const shipOk = freeShip.size > 0;
+  const freeKind: 'road' | 'ship' = freeKindOf(placeKind, roadOk, shipOk);
+  // X-035: both a road edge and a ship edge are legal -> prominent Road | Ship chooser + both edge sets shown at once
+  const kindChooser = freePlacing && needsKindChooser(roadOk, shipOk);
+  // The Road/Ship choice belongs to the current placing step. Only a new step (settlement -> road, a new Road Building
+  // window, another player's turn, a new setup round) resets it to Road; polls/re-renders must not flip it back.
+  const freeStepKey = `${s.turn}:${s.phase}:${setup ? `${s.setup.index}/${s.setup.step}` : ''}:${sp}`;
+  useEffect(() => { setPlaceKind('road'); }, [freeStepKey]);
+  const split = useMemo(() => splitFreeSpots(freeRoad, freeShip, freeKind), [freeRoad, freeShip, freeKind]);
   const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : freeKind) : s.phase === 'roadBuilding' ? freeKind : bp ? mode : null;
 
   const moveOpts = useMemo(() => myTurn && s.phase === 'main' && sc ? shipMoveOptions(g, sp) : [], [s, myTurn, sp, sc]);
@@ -104,18 +155,19 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   }, [s, effMode, setup, sp, myTurn]);
   const edgeSpots = useMemo(() => {
     const out = new Set<number>();
-    if (!myTurn || effMode !== 'road') return out;
-    if (setup) s.board.edges.forEach(e => legalSetupRoad(g, e.id) && out.add(e.id));
-    else if (bp || s.phase === 'roadBuilding') s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
+    if (!myTurn) return out;
+    if (freePlacing) { split.roads.forEach(e => out.add(e)); return out; } // both kinds at once: road edges (amber)
+    if (effMode === 'road' && bp) s.board.edges.forEach(e => legalRoad(s, sp, e.id) && out.add(e.id));
     return out;
-  }, [s, effMode, setup, sp, myTurn]);
+  }, [s, effMode, setup, sp, myTurn, freePlacing, split, bp]);
   const shipSpots = useMemo(() => {
     const out = new Set<number>();
     if (!myTurn) return out;
-    if (effMode === 'ship') s.board.edges.forEach(e => (setup ? legalSetupShip(g, e.id) : legalShip(g, sp, e.id)) && out.add(e.id));
+    if (freePlacing) { split.ships.forEach(e => out.add(e)); return out; } // both kinds at once: ship edges (cyan)
+    if (effMode === 'ship' && bp) s.board.edges.forEach(e => legalShip(g, sp, e.id) && out.add(e.id));
     else if (effMode === 'moveShip' && selShip !== null) moveOpts.find(o => o.from === selShip)?.to.forEach(e => out.add(e));
     return out;
-  }, [s, effMode, setup, sp, myTurn, selShip, moveOpts]);
+  }, [s, effMode, setup, sp, myTurn, selShip, moveOpts, freePlacing, split, bp]);
   const portSpots = useMemo(() => {
     const out = new Set<number>();
     if (myTurn && portsPhase) for (const e of legalPortEdges(g)) out.add(e);
@@ -134,19 +186,24 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // ---- Cities & Knights: board picks (knights, walls, metropolis, board-target cards) and forced decisions (displaced knight, treason)
   const q0 = ck?.queue[0];
   const iDisplace = !!ck && me !== null && s.phase === 'displace' && ck.displaced?.player === me;
-  const iRespondBoard = !!ck && me !== null && s.phase === 'respond' && q0?.player === me && (q0.kind === 'treason' || q0.kind === 'treasonPlace');
+  const iRespondBoard = !!ck && me !== null && s.phase === 'respond' && q0?.player === me && (q0.kind === 'treason' || q0.kind === 'treasonPlace' || q0.kind === 'pillage');
   const ckS = useMemo(() => (ck && myTurn && bp && ckPick ? ckSpots(g, me!, ckPick) : null), [s, ckPick, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
   const ckForced = useMemo(() => {
     const v = new Set<number>(); let ghost = false;
     if (!ck || me === null) return { v, ghost };
     if (iDisplace) { knightReach(g, me, ck.displaced!.from).empty.forEach(x => v.add(x)); ghost = true; }
     if (iRespondBoard && q0!.kind === 'treason') ck.knights.forEach(k => { if (k.owner === me) v.add(k.vertex); });
+    if (iRespondBoard && q0!.kind === 'pillage') ckPillageCandidates(g, me).forEach(x => v.add(x));
     if (iRespondBoard && q0!.kind === 'treasonPlace') { recruitSpots(g, me).forEach(x => v.add(x)); ghost = true; }
     return { v, ghost };
   }, [s, iDisplace, iRespondBoard]); // eslint-disable-line react-hooks/exhaustive-deps
   const vertexAll = useMemo(() => (ckS || ckForced.v.size ? new Set([...vertexSpots, ...(ckS?.vertex ?? []), ...ckForced.v]) : vertexSpots), [vertexSpots, ckS, ckForced]);
   const edgeAll = useMemo(() => (ckS?.edge.size ? new Set([...edgeSpots, ...ckS.edge]) : edgeSpots), [edgeSpots, ckS]);
   const hexAll = useMemo(() => (ckS?.hex.size ? new Set([...hexSpots, ...ckS.hex]) : hexSpots), [hexSpots, ckS]);
+  const pillage = useMemo(() => {
+    if (!iRespondBoard || q0?.kind !== 'pillage' || me === null) return undefined;
+    return { pick: new Set(ckPillageCandidates(g, me)), safe: new Set(s.buildings.flatMap((b, i) => (b && b.owner === me && b.kind === 'city' && b.metropolis ? [i] : []))) };
+  }, [s, iRespondBoard]); // eslint-disable-line react-hooks/exhaustive-deps
   const ghostKnight = !!(ckS?.ghostKnight || ckForced.ghost);
   const robberVictims = (hex: number) => {
     const set = new Set<number>();
@@ -180,10 +237,12 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (iDisplace) { act({ type: 'moveDisplaced', to: v }); return; }
     if (iRespondBoard) { act({ type: 'ckRespond', vertex: v }); return; }
     if (ckPick && ckS?.vertex.has(v)) { const r = ckTap(g, me!, ckPick, { v }); if (r.act) act(r.act); setCkPick(r.pick ?? null); setSelKnight(null); return; }
+    if (bp && effMode !== 'moveShip') flyCard(effMode === 'city' ? 'city' : 'settlement', `[data-testid="vertex-${v}"]`);
     act(effMode === 'city' ? { type: 'buildCity', vertex: v } : { type: 'placeSettlement', vertex: v }); setMode(null);
   };
   const onEdge = (e: number) => {
     if (ckPick && ckS?.edge.has(e)) { const r = ckTap(g, me!, ckPick, { e }); if (r.act) act(r.act); setCkPick(r.pick ?? null); return; }
+    if (bp) flyCard('road', `[data-testid="edge-${e}"]`);
     act({ type: 'placeRoad', edge: e }); if (bp) setMode(null);
   };
   const onKnight = (v: number) => {
@@ -210,6 +269,14 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
   const myColor = mine?.color ?? '#fff';
   const hand = mine?.hand;
+  // X-031 A: publish the action cluster width so the bottom status pill/timer sit just left of it and never collide
+  useEffect(() => {
+    const gv = document.querySelector('.gv') as HTMLElement | null; const el = gv?.querySelector('.actions') as HTMLElement | null;
+    if (!gv || !el || typeof ResizeObserver === 'undefined') return;
+    const set = () => gv.style.setProperty('--act-w', `${Math.ceil(el.getBoundingClientRect().width)}px`);
+    set(); const ro = new ResizeObserver(set); ro.observe(el);
+    return () => { ro.disconnect(); gv.style.removeProperty('--act-w'); };
+  }, [desktop, mine !== null && !!hand, s.phase === 'over']);
   const canBuild = myTurn && bp && !!hand;
   // which build buttons have anywhere to build (disable the rest — no dead-end tap)
   const [buildNote, setBuildNote] = useState('');
@@ -255,14 +322,15 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (ck && s.phase === 'displace' && ck.displaced) return ck.displaced.player === me ? 'Your knight was displaced — tap where it goes' : `${nm(ck.displaced.player)} is moving a displaced knight…`;
     if (ck && s.phase === 'respond' && q0) {
       if (q0.player !== me) return respondWaiting(s) ?? 'Waiting…';
-      return ({ draw: 'Choose a deck to draw from', discardCard: `Discard down to ${4} progress cards`, harbor: 'Give a commodity', wedding: 'Give cards (wedding)', treason: 'Tap a knight to remove',
+      return ({ draw: 'Choose a deck to draw from', discardCard: `Discard down to ${4} progress cards`, harbor: 'Give a commodity', wedding: 'Give cards (wedding)', treason: 'Tap a knight to remove', pillage: 'Barbarians! Choose a city to lose',
         treasonPlace: 'Place your free knight', guild: 'Take cards (Guild Dues)', spy: 'Take a progress card' } as Record<string, string>)[q0.kind];
     }
     if (portsPhase) return myTurn
       ? `Place a port — ${s.sf.portPool.length} port tile${s.sf.portPool.length === 1 ? '' : 's'} left to draw`
       : `${nm(portsP)} is placing a port…`;
     if (setup) return myTurn
-      ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement') : sc ? 'Place a road or a ship next to it' : 'Place your road')
+      ? (s.setup.step === 'settlement' ? (setupCity ? 'Place your city' : 'Place your settlement')
+        : sc ? (roadOk && shipOk ? 'Place a road or a ship next to it' : shipOk ? 'Place your ship next to it' : 'Place your road next to it') : 'Place your road')
       : `${nm(sp)} is placing a ${s.setup.step === 'settlement' ? (setupCity ? 'city' : 'settlement') : sc ? 'road or ship' : 'road'}…`;
     if (s.pp && s.phase === 'main') return s.pp.part === 2
       ? (myTurn ? 'Player 2: build, bank-trade or end' : `${nm(s.current)} is player 2 — building…`)
@@ -283,7 +351,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const chipLabel = (() => {
     if (s.phase === 'over') return '';
     if (s.phase === 'discard') return iOweDiscard ? 'Discarding' : 'Waiting';
-    if (setup) return `Placing ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : 'Road'}`;
+    if (setup) return `Placing ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : shipOk && !roadOk ? 'Ship' : 'Road'}`;
     if (s.phase === 'roll') return myTurn ? 'Your Turn' : 'Rolling';
     if (s.phase === 'robber') return 'Moving Robber';
     if (s.phase === 'roadBuilding') return 'Placing Road';
@@ -295,6 +363,15 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   })();
   const hint = ckPick ? 'Tap a glowing target on the board — ✕ Cancel at the top' : nextHint(s, { me, myTurn, iOweGold, iOweDiscard, mode: effMode, selShip, sc,
     canKnight: !s.ck && !s.devPlayedThisTurn && ((mine?.dev?.knight ?? 0) > 0), canAlchemy: !!s.ck && me !== null && (s.ck.hands[me] ?? []).includes('alchemy') });
+  // X-031 A: short bottom status pill label (setup/roll/action wording like colonist; longer prompts fall back to the prompt text)
+  const statusText = (() => {
+    if (ckPick) return ckPickText(ckPick);
+    if (setup) return myTurn ? `Place ${s.setup.step === 'settlement' ? (setupCity ? 'City' : 'Settlement') : sc ? (roadOk && shipOk ? 'Road or Ship' : shipOk ? 'Ship' : 'Road') : 'Road'}` : `${s.players[setupPlayer(s as unknown as GameState)]?.name ?? 'Opponent'} is ${s.setup.step === 'settlement' ? 'placing Settlement' : 'placing Road'}`;
+    if (portsPhase) return myTurn ? 'Place Port' : `${s.players[portsP].name} is placing Port`;
+    if (myTurn && s.phase === 'roll') return 'Roll Dice';
+    if (myTurn && s.phase === 'main' && !effMode) return s.pp && s.pp.part === 2 ? 'Build or End Turn' : 'Your Turn';
+    return prompt.length > 52 ? prompt.slice(0, 51) + '…' : prompt;
+  })();
   // bot pacing: server exposes the bot that is up and its due time -> show "<name> is thinking…" until it acts
   const botThink = room.botSeat !== null && room.botDue !== null && s.phase !== 'over' && s.players[room.botSeat]
     ? s.players[room.botSeat].name.replace(/ \(bot\)$/, '') : null;
@@ -304,9 +381,9 @@ export default function GameView({ room, send, act, error, connected }: Props) {
 
   return (
     <div className="gv" data-testid="game-view" data-scenario={s.scenario} data-ck={ck ? '1' : undefined} data-many={s.players.length > 4 ? '1' : undefined} data-spec={me === null ? '1' : undefined}>
-      <div className="boardwrap">
+      <div className="boardwrap" onContextMenu={e => { if (mode || selShip !== null) { e.preventDefault(); setMode(null); setSelShip(null); } }}>
         <PanZoom aspect={aspect}><Board s={s} myColor={myColor} vertexSpots={vertexAll} edgeSpots={edgeAll} hexSpots={hexAll} onVertex={onVertex} onEdge={onEdge} onHex={onHex}
-          onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight}
+          onKnight={onKnight} selKnight={selKnight} ghostKnight={ghostKnight} pillage={pillage}
           shipSpots={shipSpots} onShipSpot={onShipSpot} movableShips={movableShips} selectedShip={selShip} onShipPick={onShipPick}
           portSpots={portSpots} onPortSpot={onPortSpot}
           choose={choose?.ids} onAmbiguous={(x, y, ids) => setChoose({ x, y, ids })} /></PanZoom>
@@ -315,7 +392,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         )}
       </div>
       {choose && (
-        <div className="chooser" data-testid="chooser" style={{ left: Math.max(8, Math.min(choose.x - 70, (typeof window !== 'undefined' ? window.innerWidth : 400) - 148)), top: Math.max(8, choose.y - 86) }}>
+        <div className="chooser" data-testid="chooser" style={(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 400; const cw = 160 + choose.ids.length * 60; return { left: Math.max(8, Math.min(choose.x - cw / 2, vw - cw - 8)), top: Math.max(8, choose.y - 86) }; })()}>
           <span>Which one?</span>
           {choose.ids.map((id, i) => <button key={id} data-testid={`choose-${'ABC'[i]}`} onClick={() => resolveChoice(id)}>{'ABC'[i]}</button>)}
           <button className="x" aria-label="Cancel" onClick={() => setChoose(null)}>✕</button>
@@ -323,15 +400,17 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} >
+      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} desktop={desktop} >
         <div className="hs-row"><span>Lobby</span><a className="chip" data-testid="home-link" href="/" title="Leave this screen — you keep your seat and can rejoin from the lobby">🏠 Back to lobby</a></div>
         {me !== null && s.phase !== 'over' && <div className="hs-row"><span>Give up seat</span><button className="chip warn" data-testid="leave-game" title="A bot takes your seat" onClick={() => { if (confirm('Leave this game? A bot will take your seat and you can\'t come back.')) { send({ t: 'leave' }); location.href = '/'; } }}>🚪 Leave game</button></div>}
       </Hud>
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
-        {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
-          ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
-          : <div className="hintline" data-testid="next-hint"><span className="hinttx">{hint}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div>)}
+        {desktop
+          ? (s.phase !== 'over' && <div className="statusrow"><div className={'statuspill' + (myTurn ? ' mine' : '')} data-testid="status-pill" role="status"><span className="sp-tx">{statusText}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div><TimerPill room={room} /></div>)
+          : s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
+            ? <div className="botthink" data-testid="bot-thinking">⏳ {botThink} is thinking…</div>
+            : <div className="hintline" data-testid="next-hint"><span className="hinttx">{hint}</span>{mode && <button className="hintx" data-testid="cancel-build" aria-label="Cancel placing" title="Cancel" onClick={() => { setMode(null); setSelShip(null); }}>✕</button>}</div>)}
       <div className="topbar" data-testid="topbar">
         {s.pp && me !== null && (s.pp.p1 === me || s.pp.p2 === me) && s.phase !== 'over' && <div className="chip ppchip" data-testid="pp-chip" title={s.pp.p1 === me ? 'Player 1: you roll, trade with everyone and build; player 2 acts after you' : 'Player 2: you act after player 1 — bank trade, build, one dev card; no roll, no player trades'}>{s.pp.p1 === me ? '① You: player 1' : '② You: player 2'}</div>}
         {s.phase === 'sbp' && <div className="chip sbpchip" data-testid="sbp-chip" title="Special Building Phase: each other player may build once, no trading or card plays">🔨 Special building{s.sbp ? ` · ${s.sbp.order.length} left` : ''}</div>}
@@ -371,17 +450,27 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         </div>
       )}
 
+      {/* X-035: both Road and Ship can be placed right now -> obvious two-button chooser just above the hand strip.
+          Amber ghosts = road edges, cyan ghosts = ship edges; tapping either places that piece directly. */}
+      {kindChooser && (
+        <div className="kindpick" data-testid="kind-pick" role="group" aria-label="Choose a road or a ship">
+          <button type="button" className={'kp-btn' + (freeKind === 'road' ? ' on' : '')} data-testid="kindpick-road" aria-pressed={freeKind === 'road'} title="Place a road" onClick={() => setPlaceKind('road')}>
+            <span aria-hidden="true">🛤️</span> Road
+          </button>
+          <button type="button" className={'kp-btn' + (freeKind === 'ship' ? ' on' : '')} data-testid="kindpick-ship" aria-pressed={freeKind === 'ship'} title="Place a ship" onClick={() => setPlaceKind('ship')}>
+            <span aria-hidden="true">⛵</span> Ship
+          </button>
+        </div>
+      )}
       <Players s={s} room={room} chipLabel={chipLabel} />
-      {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot}>
-        {mine && me !== null && <CkImproveDock s={s} me={me} myTurn={myTurn} onImprove={doImprove} />}
-      </CkHud>}
-      <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} />
+      {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot} />}
+      <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} desktop={desktop} />
       <div className="tsheet-stack" data-testid="trade-stack">
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
       </div>
       {panel && s.phase !== 'over' && mine && hand && <div className="tdock" data-testid="trade-dock"><TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} /></div>}
-      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} />}
+      {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={kindChooser ? FREE_KIND_HINT : mustAct ? prompt : undefined} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} desktop={desktop} onPick={setCkPick} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
@@ -433,6 +522,12 @@ function Clock({ room }: { room: RoomView }) {
   return <span className={'pt' + (left <= 10 ? ' warn' : '')} data-testid="chip-timer">{String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</span>;
 }
 
+function TimerPill({ room }: { room: RoomView }) {
+  const left = useLeft(room);
+  if (left === null) return null;
+  return <div className={'statuspill timerpill' + (left <= 10 ? ' warn' : '')} data-testid="timer" title="Time left this turn">⏱ {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</div>;
+}
+
 function Timer({ room }: { room: RoomView }) {
   const [, tick] = useState(0);
   const skew = useRef(0);
@@ -456,9 +551,10 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
     const set = () => gv.style.setProperty('--players-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
     // --tiles-bottom: tile strip bottom edge inside .gv, so the trade banner can sit directly under the tiles
     const setB = () => gv.style.setProperty('--tiles-bottom', `${Math.ceil(el.getBoundingClientRect().bottom - gv.getBoundingClientRect().top)}px`);
-    const all = () => { set(); setB(); };
+    const setH = () => gv.style.setProperty('--pl-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    const all = () => { set(); setB(); setH(); };
     all(); const ro = new ResizeObserver(all); ro.observe(el); ro.observe(gv);
-    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); gv.style.removeProperty('--tiles-bottom'); };
+    return () => { ro.disconnect(); gv.style.removeProperty('--players-h'); gv.style.removeProperty('--tiles-bottom'); gv.style.removeProperty('--pl-h'); };
   }, []);
   return (
     <div className="players" ref={playersRef}>
@@ -489,7 +585,7 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
             </div>
             {((ckb && (ckb.tokens > 0 || s.ck?.merchant?.owner === p.id)) || s.scenario !== 'base' || bonus > 0 || cloth !== undefined || w || fort || line?.hasFort) && (
               <div className="px">
-                {ckb && ckb.tokens > 0 && <span title="Defender of Catan tokens">⭐{ckb.tokens}</span>}
+                {ckb && ckb.tokens > 0 && <span title="Defender of Pioneers tokens">⭐{ckb.tokens}</span>}
                 {s.ck?.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
                 {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`} aria-label={`Ships on the board: ${ships}`}><ShipIcon size={12} /> {ships}</span>}
                 {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
@@ -518,9 +614,27 @@ function colorize(text: string, s: ClientState) {
     return p ? <b key={i} style={{ color: p.color }}>{part}</b> : <span key={i}>{part}</span>;
   });
 }
+// X-031 A: desktop log line — roll lines read as turn headers; production lines show inline resource chips, e.g. "Ada got [wood][ore]".
+const PROD_RES: Record<string, string> = { lumber: 'lumber', wood: 'lumber', wool: 'wool', sheep: 'wool', grain: 'grain', wheat: 'grain', brick: 'brick', ore: 'ore', gold: 'gold', paper: 'paper', cloth: 'cloth', coin: 'coin' };
+function logLine(l: string, s: ClientState) {
+  const m = /^Production: (.*)\.$/.exec(l);
+  if (!m) return <><span className="ic">{logIcon(l)}</span> {colorize(l, s)}</>;
+  const parts = m[1].split('; ').map(seg => {
+    const g = /^(.+?) (?:got|gets|takes|take|receives|received) (.+)$/.exec(seg.trim());
+    if (!g) return <span key={seg}>{colorize(seg, s)}</span>;
+    return <span key={seg} className="lg-who">{colorize(g[1], s)} <span className="lg-got">got</span> {g[2].split(/,\s*/).map((tok, i) => {
+      const r = /^(\d*)\s*([a-z]+)$/.exec(tok.trim());
+      const key = r ? PROD_RES[r[2]] : undefined;
+      if (!r || !key) return <span key={i}>{tok} </span>;
+      return <span key={i} className={'rchip lg-rc ' + key} title={RES_NAME[key as CardKind] ?? r[2]}><span className="bki">{RES_ICON[key] ?? RES_ICON[r[2]] ?? '•'}</span>{r[1] && <b>{r[1]}</b>}</span>;
+    })}</span>;
+  });
+  return <>{parts}</>;
+}
+
 const logIcon = (l: string) => /^Production:/.test(l) ? '📦'
   : /rolls/.test(l) ? '🎲'
-  : /barbarian|Barbarians|pillage|loses a city/i.test(l) ? '🏴‍☠️' : /recruits a knight|promotes a knight|activates a knight|moves a knight|displaces|chases away|knight has nowhere|loses a knight|moves the displaced|deserter|Defender of Catan|share the defence/.test(l) ? '🛡️' : /improves|metropolis|Aqueduct|Trading House|Fortress/.test(l) ? '🏙️'
+  : /barbarian|Barbarians|pillage|loses a city/i.test(l) ? '🏴‍☠️' : /recruits a knight|promotes a knight|activates a knight|moves a knight|displaces|chases away|knight has nowhere|loses a knight|moves the displaced|deserter|Defender of (Pioneers|Catan)|share the defence/.test(l) ? '🛡️' : /improves|metropolis|Aqueduct|Trading House|Fortress/.test(l) ? '🏙️'
   : /progress card|face up|(Constitution|Printing)/.test(l) ? '🃏' : /takes the merchant|merchant/.test(l) ? '💰' : /city wall/.test(l) ? '🧱'
   : /pirate fleet|raid|captur|fortress/i.test(l) ? '🏴‍☠️' : /pirate/i.test(l) ? '🏴‍☠️'
   : /gold/i.test(l) ? '🪙' : /discovers|fog/i.test(l) ? '🌫️' : /moves a ship|ship|warship/i.test(l) ? '⛵'
@@ -540,7 +654,7 @@ function StallBanner({ room, send }: { room: RoomView; send: (m: object) => void
   );
 }
 
-function Feed({ s, room, send, sheet, setSheet, unread }: { s: ClientState; room: RoomView; send: (m: object) => void; sheet: null | 'chat' | 'log'; setSheet: (o: null | 'chat' | 'log') => void; unread: number }) {
+function Feed({ s, room, send, sheet, setSheet, unread, desktop }: { s: ClientState; room: RoomView; send: (m: object) => void; sheet: null | 'chat' | 'log'; setSheet: (o: null | 'chat' | 'log') => void; unread: number; desktop?: boolean }) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const chatNode = (c: RoomView['chat'][number], k: string) => ({ k, node: <div className="msg chat"><b style={{ color: room.seats[c.seat]?.color }}>{c.name}:</b> {c.text}</div> });
@@ -549,6 +663,48 @@ function Feed({ s, room, send, sheet, setSheet, unread }: { s: ClientState; room
     [s, room.chat, room.seats, sheet]);
   useEffect(() => { ref.current?.scrollTo(0, ref.current.scrollHeight); }, [items.length, sheet]);
   const toggle = (k: 'chat' | 'log') => setSheet(sheet === k ? null : k);
+  // X-031 A: desktop right column — an always-open log (grouped per turn, inline resource icons) above a one-line chat bar.
+  const logRef = useRef<HTMLDivElement>(null);
+  const chatOpen = sheet === 'chat';
+  useEffect(() => { if (desktop) logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [s.log.length, desktop]);
+  const chatItems = useMemo(() => room.chat.map((c, i) => chatNode(c, `c${i}`)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [room.chat, room.seats]);
+  if (desktop) {
+    const sendChat = () => { if (text.trim()) { send({ t: 'chat', text }); setText(''); } };
+    let groups = 0;
+    return (
+      <>
+        <div className="feed flog" data-testid="log-panel" role="log" aria-label="Game log">
+          <div className="flog-h"><span>Game log</span><span className="flog-t">turn {s.turn + 1}</span></div>
+          <div className="feedbody flog-b" ref={logRef} data-testid="feed">
+            {s.log.length === 0 ? <div className="msg">Nothing has happened yet.</div> : s.log.map((l, i) => {
+              const roll = / rolls /.test(l);
+              if (roll) groups++;
+              return <div key={i} className={'lrow' + (roll ? ' lg-head' : '')}>{roll && <span className="lg-n">{groups}</span>}{logLine(l, s)}</div>;
+            })}
+          </div>
+        </div>
+        <div className={'chatbar' + (chatOpen ? ' open' : '')} data-testid="chat-bar">
+          {chatOpen && (
+            <div className="chatpop" data-testid="chat-sheet" role="dialog" aria-label="Chat">
+              <div className="feedbody chatlog" data-testid="chat-feed">{chatItems.length === 0 ? <div className="msg">No messages yet.</div> : chatItems.map(i => <div key={i.k}>{i.node}</div>)}</div>
+            </div>
+          )}
+          <div className="chatrow">
+            <button className={'fbtn cbt' + (chatOpen ? ' on' : '')} data-testid="open-chat" aria-label={unread > 0 ? 'Chat (unread messages)' : 'Chat'} title="Chat" aria-expanded={chatOpen} onClick={() => toggle('chat')}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" /></svg>
+              {unread > 0 && !chatOpen && <i className="udot" data-testid="unread" aria-hidden="true" />}
+            </button>
+            {room.mySeat !== null
+              ? <input className="chatin" data-testid="chat-input" placeholder="Say something…" value={text} maxLength={300} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') sendChat(); }} onFocus={() => { if (!chatOpen) setSheet('chat'); }} />
+              : <span className="chatwatcher">Spectating — chat is read-only</span>}
+            <button className="chattog" data-testid="chat-toggle" aria-label={chatOpen ? 'Collapse chat' : 'Expand chat'} title={chatOpen ? 'Collapse chat' : 'Expand chat'} aria-expanded={chatOpen} onClick={() => toggle('chat')}><span aria-hidden="true">{chatOpen ? '▾' : '▴'}</span></button>
+          </div>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <div className="floatbtns" data-testid="float-btns">
@@ -599,10 +755,12 @@ function HandBar({ s, mine, act, myTurn, canTrade, onTrade, onDevPick, onCards, 
   const devKinds = ck ? [] : Object.keys(dev).filter(k => dev[k as keyof typeof dev] + nd[k as keyof typeof nd] > 0);
   const kindList = kindsOf(s);
   const kinds = kindList.filter(r => hand[r] > 0).length + devKinds.length + (ck ? 1 : 0);
+  // X-031 A: red-tinted hand strip while over the discard limit (base: 7 / 2p: 9; C&K: 7 + 2 per city wall)
+  const overLimit = mine.handCount > (ck ? 7 + 2 * (ck.walls[mine.id] ?? 0) : discardLimit(s as unknown as GameState));
   return (
     <>
     {needs && <div className="handhint" data-testid="hand-hint" role="status">{needs}</div>}
-    <div className="hand" data-testid="hand" data-kinds={kinds}>
+    <div className={'hand' + (overLimit ? ' overlimit' : '')} data-testid="hand" data-kinds={kinds} title={overLimit ? 'Over the discard limit — a 7 makes you discard half' : undefined}>
       {confirmK && typeof document !== 'undefined' && createPortal(
         <div className="topsheet" data-testid="dev-backdrop" onClick={() => setConfirmK(null)}>
           <div className="devconfirm" data-testid="dev-confirm" role="alertdialog" aria-label={`Play ${DEV_LABEL[confirmK]}?`} onClick={e => e.stopPropagation()}>
@@ -675,8 +833,8 @@ function useHandDiff(hand: Cards) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void;
+function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, desktop, onPick }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; desktop?: boolean; onPick?: (p: CkPick | null) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -696,6 +854,7 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   );
   const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
   const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
+  if (desktop) return <DeskActions s={s} hand={hand} me={me} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={note} mode={mode} setMode={setMode} act={act} openTrade={openTrade} warnEnd={warnEnd} onCk={onCk} onImprove={onImprove} onPick={onPick} cost={cost} Cost={Cost} blocked={blocked} devWhy={devWhy} />;
   const kinds = [['road', 'Road', '🛤️'], ...(s.scenario !== 'base' ? [['ship', 'Ship', '⛵']] : []), ['settlement', 'Settlement', '🏠'], ['city', 'City', '🏙️']] as ['road' | 'ship' | 'settlement' | 'city', string, string][];
   const anyBuild = kinds.some(([k, l]) => !blocked(k, l, COSTS[k])) || (!s.ck && !devWhy);
   const B = ({ k, label, icon }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string }) => {
@@ -730,6 +889,168 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
             : <button className={'bi' + (devWhy ? ' blocked' : '')} role="menuitem" data-testid="buy-dev" aria-disabled={!!devWhy} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => { if (devWhy) note(devWhy); else { act({ type: 'buyDev' }); setMenu(false); } }}><span className="ai">📜</span><span className="al">Dev card <small>({s.devDeckCount} left)</small></span><Cost c={COSTS.dev} /></button>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** X-031 B: desktop action bar. Big square tiles with remaining-piece badges + hover cost tooltips; C&K row
+ *  (knight / move / activate / city improvements) above the buy row (trade, road, settlement, city, end turn);
+ *  KNIGHT and CITY IMPROVEMENTS open a fly-out row directly above the button (no sheet). */
+const TRACK_LABEL: Record<Improvement, string> = { trade: 'Trade', politics: 'Politics', science: 'Science' };
+const TRACK_EMOJI: Record<Improvement, string> = { trade: '🪙', politics: '🏛️', science: '📖' };
+function BarIcon({ k }: { k: string }) {
+  const P = (d: string) => <path d={d} />;
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {k === 'road' && <><path d="M7 21 10 3h4l3 18" /><path d="M12 6v2.5M12 11v2.5M12 16v2.5" /></>}
+      {k === 'settlement' && <><path d="M3 11 12 4l9 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>}
+      {k === 'city' && <><path d="M3 20h18" /><path d="M5 20V9l5-3v14" /><path d="M10 20V5l6 3v12" /><path d="M16 20v-9h3v9" /><path d="M7 12h1M7 15h1M12.5 10h1M12.5 13h1" /></>}
+      {k === 'ship' && <><path d="M3 15h18l-3 5H6z" /><path d="M12 15V4" /><path d="M12 5c4 1 6 3 6 6h-6" /></>}
+      {k === 'end' && <><path d="M7 3h10" /><path d="M7 21h10" /><path d="M7 3c0 5 5 6 5 9s-5 4-5 9" /><path d="M17 3c0 5-5 6-5 9s5 4 5 9" /></>}
+      {k === 'go' && <><path d="M5 5l7 7-7 7" /><path d="M13 5l7 7-7 7" /></>}
+      {k === 'trade' && <><path d="M4 8h14l-3-3" /><path d="M20 16H6l3 3" /></>}
+      {k === 'dev' && <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></>}
+      {k === 'knight' && <><path d="M7 20h10" /><path d="M8 20c0-5 1-8 4-12l2-4 2 3c3 1 4 3 4 6l-4 1v2c0 2-1 3-2 4" /><path d="M14 8l2 .5" /></>}
+      {k === 'move' && <><path d="M4 12h14" /><path d="M13 7l5 5-5 5" /><path d="M4 7v10" /></>}
+      {k === 'activate' && <><path d="M13 3 5 14h6l-1 7 9-12h-6z" /></>}
+      {k === 'grid' && <><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="7" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /><rect x="13" y="13" width="7" height="7" rx="1" /></>}
+      {k === 'info' && <><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><path d="M12 7.5v.5" /></>}
+      {k === 'upgrade' && <><path d="M12 20V6" /><path d="M6 12l6-6 6 6" /><path d="M5 20h14" /></>}
+      {k === 'knights' && P('M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6z')}
+    </svg>
+  );
+}
+
+function DeskActions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, onPick, cost, Cost, blocked, devWhy }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; onPick?: (p: CkPick | null) => void;
+  cost: (c: Partial<Hand>) => string; Cost: (p: { c: Partial<Hand> }) => React.ReactElement; blocked: (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => string; devWhy: string;
+}) {
+  const [fly, setFly] = useState<null | 'knight' | 'imp'>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!fly) return;
+    const h = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setFly(null); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setFly(null); };
+    document.addEventListener('pointerdown', h); document.addEventListener('keydown', k);
+    return () => { document.removeEventListener('pointerdown', h); document.removeEventListener('keydown', k); };
+  }, [fly]);
+  useEffect(() => { setFly(null); }, [s.turn, s.phase, mode]);
+  const ck = s.ck; const g = s as unknown as GameState;
+  const rolling = s.phase === 'roll' || s.phase === 'setup';
+  const canRoll = myTurn && s.phase === 'roll';
+  const sbp = s.phase === 'sbp';
+  const canEnd = sbp ? myTurn : myTurn && s.phase === 'main';
+  // C&K knight actions that are legal right now (same generator the engine/bots use)
+  const legal = useMemo(() => (ck && myTurn && (s.phase === 'main' || s.phase === 'sbp') ? ckMainActions(g, me).filter(a => s.phase !== 'sbp' || SBP_ACTIONS.has(a.type)) : []), [s, ck, myTurn, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myKnights = ck ? ck.knights.filter(k => k.owner === me) : [];
+  const knightLeft = Math.max(0, CK_KNIGHT_LIMITS[1] + CK_KNIGHT_LIMITS[2] + CK_KNIGHT_LIMITS[3] - myKnights.length);
+  const actL = legal.filter(a => a.type === 'activateKnight') as Extract<Action, { type: 'activateKnight' }>[];
+  const proL = legal.filter(a => a.type === 'promoteKnight') as Extract<Action, { type: 'promoteKnight' }>[];
+  const movL = legal.filter(a => a.type === 'moveKnight') as Extract<Action, { type: 'moveKnight' }>[];
+  const imp = ck ? ckImproveInfo(s, me, myTurn) : null;
+  const runAct = (list: Extract<Action, { type: 'activateKnight' }>[]) => { if (list.length === 1) act(list[0]); else onCk?.(); setFly(null); };
+  const runPro = (list: Extract<Action, { type: 'promoteKnight' }>[]) => { if (list.length === 1) act(list[0]); else onCk?.(); setFly(null); };
+  const runMove = () => { if (movL.length === 1) onPick?.({ kind: 'move', from: movL[0].from }); else onCk?.(); setFly(null); };
+  // remaining pieces in the supply
+  const usedRoad = s.roads.filter(o => o === me).length;
+  const usedShip = s.sf.ships.filter(o => o === me).length;
+  const usedSet = s.buildings.filter(b => b && b.owner === me && b.kind === 'settlement').length;
+  const usedCity = s.buildings.filter(b => b && b.owner === me && b.kind === 'city').length;
+  const leftOf = (k: 'road' | 'ship' | 'settlement' | 'city') => Math.max(0, LIMITS[k] - (k === 'road' ? usedRoad : k === 'ship' ? usedShip : k === 'settlement' ? usedSet : usedCity));
+  const kinds = [['road', 'Road', 'road'], ...(s.scenario !== 'base' ? [['ship', 'Ship', 'ship']] : []), ['settlement', 'Settlement', 'settlement'], ['city', 'City', 'city']] as ['road' | 'ship' | 'settlement' | 'city', string, string][];
+  const anyBuild = kinds.some(([k, l]) => !blocked(k, l, COSTS[k]) && leftOf(k) > 0) || (!s.ck && !devWhy);
+  const pulse = canEnd && !sbp && !anyBuild;
+  const endLabel = sbp ? (myTurn ? 'Skip building' : 'Special building…') : warnEnd ? 'End turn (you have unused options)' : 'End turn';
+  const buildBtn = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, icon: string) => {
+    const c = COSTS[k]; const rem = leftOf(k);
+    const why = rem === 0 ? `No ${label.toLowerCase()}${k === 'ship' ? 's' : 's'} left in your supply` : blocked(k, label, c);
+    const tip = `${label} — costs ${cost(c)} · ${rem} left`;
+    return (
+      <button key={k} type="button" className={'btile' + (mode === k ? ' on' : '') + (why ? ' blocked' : '')} data-testid={`build-${k}`} data-badge={rem} aria-disabled={!!why} aria-pressed={mode === k} aria-label={tip} title={tip}
+        onClick={() => { if (why) { setMode(null); note(why); } else { setMode(mode === k ? null : k); setFly(null); } }}>
+        <BarIcon k={icon} />
+        <span className="bbadge" aria-hidden="true">{rem}</span>
+        <span className="btip" role="tooltip"><b>{label}</b><Cost c={c} /></span>
+      </button>
+    );
+  };
+  return (
+    <div className="actions abar-d" ref={ref} data-testid="action-bar">
+      {rolling || !s.dice
+        ? <button className={'dicebtn' + (canRoll ? ' go' : '')} data-testid="roll" disabled={!canRoll} aria-label="Roll the dice" title="Roll the dice" onClick={() => act({ type: 'roll' })}><Die v={5} t={-7} /><Die v={2} t={6} /><span className="rolltxt">{canRoll ? 'Roll' : '…'}</span></button>
+        : <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={s.ck ? s.ck.eventDie : undefined} />}
+      <div className="abar">
+        {ck && (
+          <div className="arow ckrow">
+            <button type="button" className={'btile ck' + (fly === 'knight' ? ' on' : '')} data-testid="ck-knight-btn" data-badge={knightLeft} aria-haspopup="menu" aria-expanded={fly === 'knight'} aria-label={`Knights — ${knightLeft} knight pieces left`} title={`Knights — ${knightLeft} pieces left`} onClick={() => setFly(f => f === 'knight' ? null : 'knight')}>
+              <BarIcon k="knight" /><span className="bbadge" aria-hidden="true">{knightLeft}</span>
+              <span className="btip" role="tooltip"><b>Knights</b><small>{myKnights.length} on the board · {actL.length} can activate · {proL.length} can upgrade</small></span>
+            </button>
+            <button type="button" className={'btile ck' + (movL.length === 0 ? ' blocked' : '')} data-testid="ck-move-btn" data-badge={movL.length} aria-disabled={movL.length === 0} aria-label={`Move knight — ${movL.length} can move`} title={`Move knight — ${movL.length} can move`} onClick={runMove}>
+              <BarIcon k="move" /><span className="bbadge" aria-hidden="true">{movL.length}</span>
+              <span className="btip" role="tooltip"><b>Move knight</b><small>Wakes an active knight (no road needed)</small></span>
+            </button>
+            <button type="button" className={'btile ck' + (actL.length === 0 ? ' blocked' : '')} data-testid="ck-activate-btn" data-badge={actL.length} aria-disabled={actL.length === 0} aria-label={`Activate knight — ${actL.length} can activate`} title={`Activate knight — ${actL.length} can activate`} onClick={() => runAct(actL)}>
+              <BarIcon k="activate" /><span className="bbadge" aria-hidden="true">{actL.length}</span>
+              <span className="btip" role="tooltip"><b>Activate knight</b><Cost c={{ grain: 1 }} /></span>
+            </button>
+            <button type="button" className={'btile ck' + (fly === 'imp' ? ' on' : '')} data-testid="ck-improve-btn-d" aria-haspopup="menu" aria-expanded={fly === 'imp'} aria-label="City improvements" title="City improvements" onClick={() => setFly(f => f === 'imp' ? null : 'imp')}>
+              <BarIcon k="grid" /><ImproveDot on={!!imp?.any} />
+              <span className="btip" role="tooltip"><b>City improvements</b><small>Trade · Politics · Science</small></span>
+            </button>
+            {fly === 'knight' && (
+              <div className="flyout kfly" role="menu" aria-label="Knights" data-testid="knight-flyout">
+                <button type="button" role="menuitem" className="ftile" data-testid="knight-fly-info" data-badge={myKnights.length} title="Knight — open the knights sheet" onClick={() => { setFly(null); onCk?.(); }}>
+                  <BarIcon k="info" /><span className="bbadge">{myKnights.length}</span><span className="fl">Knight</span>
+                </button>
+                <button type="button" role="menuitem" className={'ftile' + (actL.length ? ' go' : '')} data-testid="knight-fly-activate" data-badge={actL.length} disabled={actL.length === 0} title="Activate Knight — 1 grain" onClick={() => runAct(actL)}>
+                  <BarIcon k="activate" /><span className="bbadge">{actL.length}</span><span className="fl">Activate</span>
+                </button>
+                <button type="button" role="menuitem" className={'ftile' + (proL.length ? ' go' : '')} data-testid="knight-fly-upgrade" data-badge={proL.length} disabled={proL.length === 0} title="Upgrade Knight — 1 wool + 1 ore" onClick={() => runPro(proL)}>
+                  <BarIcon k="upgrade" /><span className="bbadge">{proL.length}</span><span className="fl">Upgrade</span>
+                </button>
+                <button type="button" role="menuitem" className={'ftile' + (movL.length ? ' go' : '')} data-testid="knight-fly-move" data-badge={movL.length} disabled={movL.length === 0} title="Move Knight" onClick={runMove}>
+                  <BarIcon k="move" /><span className="bbadge">{movL.length}</span><span className="fl">Move</span>
+                </button>
+              </div>
+            )}
+            {fly === 'imp' && imp && onImprove && (
+              <div className="flyout ifly" role="menu" aria-label="City improvements" data-testid="improve-flyout">
+                {imp.rows.map(r => {
+                  const why = !imp.live ? (myTurn ? 'Roll first' : 'Wait for your turn') : !imp.hasCity ? 'Needs a city' : r.have < r.cost ? `Need ${r.cost} ${TRACK_LABEL[r.t].toLowerCase()}, have ${r.have}` : 'Needs a free city';
+                  const label = `Improve ${TRACK_LABEL[r.t]} to level ${r.lvl + 1} — costs ${r.cost} ${RES_NAME[r.c]} (you have ${r.have})${r.takes ? ' — takes the metropolis' : ''}`;
+                  return (
+                    <button key={r.t} type="button" role="menuitem" className={'ftile imp' + (r.can ? ' go' : '')} data-testid={`improve-fly-${r.t}`} data-level={r.lvl} disabled={!r.can} title={r.can ? label : why} aria-label={label}
+                      style={{ ['--tc' as string]: TRACK_COLOR[r.t] }} onClick={() => { onImprove(r); setFly(null); }}>
+                      <span className="fi" aria-hidden="true">{TRACK_EMOJI[r.t]}</span>
+                      <span className="imp-pips" aria-label={`${TRACK_LABEL[r.t]} level ${r.lvl} of 5`}>{[1, 2, 3, 4, 5].map(n => <i key={n} className={n <= r.lvl ? 'on' : ''} />)}</span>
+                      <span className="fnext">{r.lvl >= 5 ? 'Max' : <>{RES_ICON[r.c]}<b className={r.have < r.cost ? 'short' : ''}>{r.have}/{r.cost}</b></>}</span>
+                      <span className="fl">{TRACK_LABEL[r.t]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="arow mainrow">
+          <button type="button" className="btile" data-testid="open-trade" aria-label="Trade" title="Trade" disabled={s.phase !== 'main'} onClick={openTrade}>
+            <BarIcon k="trade" /><span className="btip" role="tooltip"><b>Trade</b><small>Bank, ports or another player</small></span>
+          </button>
+          {!ck && (
+            <button type="button" className={'btile' + (devWhy ? ' blocked' : '')} data-testid="buy-dev" aria-disabled={!!devWhy} aria-label={`Development card — costs ${cost(COSTS.dev)}`} title={`Development card — costs ${cost(COSTS.dev)} · ${s.devDeckCount} left`}
+              onClick={() => { if (devWhy) note(devWhy); else { act({ type: 'buyDev' }); setFly(null); } }}>
+              <BarIcon k="dev" /><span className="bbadge" aria-hidden="true">{s.devDeckCount}</span>
+              <span className="btip" role="tooltip"><b>Development card</b><Cost c={COSTS.dev} /></span>
+            </button>
+          )}
+          {kinds.map(([k, l, icon]) => buildBtn(k, l, icon))}
+          <button type="button" className={'btile end' + (canEnd ? ' go' : '') + (pulse ? ' pulse' : '') + (warnEnd ? ' warn' : '')} data-testid={sbp ? 'sbp-skip' : 'end-turn'} aria-label={endLabel} title={endLabel} disabled={!canEnd} onClick={() => act({ type: 'endTurn' })}>
+            <BarIcon k={canEnd && !sbp ? 'go' : 'end'} />
+            <span className="btip" role="tooltip"><b>{endLabel}</b></span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

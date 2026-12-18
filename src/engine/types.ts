@@ -29,6 +29,7 @@ export type ProgressCard =
 /** A pending decision for one player during phase 'respond' (CN3087 p.10-16); the first entry of `ck.queue` is resolved by `ckRespond`. */
 export type CkPending =
   | { kind: 'draw'; player: number }                                    // tied top defenders: choose a deck to draw from
+  | { kind: 'pillage'; player: number }                                 // barbarians won: `player` chooses which of their (non-metropolis) cities is reduced to a settlement
   | { kind: 'discardCard'; player: number }                             // over the progress-card limit: choose a card to discard
   | { kind: 'harbor'; player: number; from: number; give: Resource }    // Commercial Harbor: `player` gives `from` 1 commodity of their choice for `give`
   | { kind: 'wedding'; player: number; to: number }                     // Wedding: `player` gives `to` 2 cards of their choice
@@ -82,7 +83,7 @@ export interface CkState {
   improvements: { trade: number; politics: number; science: number }[];
   /** city walls per player (max 3, each +2 hand size on a 7; later slices build them) */
   walls: number[];
-  /** Defender of Catan VP tokens per player (1 VP each, CN3087 p.11) */
+  /** Defender of Pioneers VP tokens per player (1 VP each, CN3087 p.11) */
   defenderTokens: number[];
   /** progress card draw piles (index 0 = top; played/discarded cards go to the bottom). Hidden from clients. */
   decks: Record<Improvement, ProgressCard[]>;
@@ -146,6 +147,8 @@ export interface SfState {
   regions: number[][];
   /** VP awarded for the first settlement in each new region (0 = none) */
   islandBonus: number;
+  /** vertices whose settlement earned the new-island bonus (kept for the permanent '+2' board marker) */
+  bonusVertices?: number[];
   /** phase to return to once all gold picks are made */
   afterGold: Phase;
   /** picks in `gold` that came from the C&K Aqueduct (UI label only) */

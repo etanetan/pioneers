@@ -513,7 +513,7 @@ describe('Cities & Knights (CN3087) slice 1', () => {
     expect(up.buildings[cityV]!.flipped).toBeUndefined();
   });
 
-  it('CK-049 Defender of Catan VP tokens are worth 1 VP each; a tie for top defender awards no token', () => {
+  it('CK-049 Defender of Pioneers VP tokens are worth 1 VP each; a tie for top defender awards no token', () => {
     const s = blank(121);
     const land = s.board.vertices.filter(v => vertexLand(s.board, v.id));
     bld(s, 0, land[0].id, 'city'); bld(s, 1, land[1].id, 'city');

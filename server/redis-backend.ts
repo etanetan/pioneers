@@ -127,8 +127,9 @@ export class RedisBackend implements Backend {
     await this.r.pipeline(cmds);
   }
   /** GET every indexed room in one pipeline; SREM the entries whose room no longer exists. */
-  private async listIndex(indexKey: string): Promise<string[]> {
-    const codes = ((await this.r.cmd('SMEMBERS', indexKey)) as string[]) ?? [];
+  private async listIndex(indexKey: string, hideKey?: string): Promise<string[]> {
+    let codes = ((await this.r.cmd('SMEMBERS', indexKey)) as string[]) ?? [];
+    if (hideKey && codes.length) { const hid = new Set(((await this.r.cmd('SMEMBERS', hideKey)) as string[]) ?? []); codes = codes.filter(c => !hid.has(c)); }
     if (!codes.length) return [];
     const vals = await this.r.pipeline(codes.map(c => ['GET', `p:room:${c}`]));
     const stale = codes.filter((_, i) => typeof vals[i] !== 'string');
@@ -136,7 +137,10 @@ export class RedisBackend implements Backend {
     return vals.filter(v => typeof v === 'string') as string[];
   }
   async listPublic(): Promise<string[]> { return this.listIndex('p:pub'); }
-  async listMine(userId: number): Promise<string[]> { return this.listIndex(`p:mine:${userId}`); }
+  async listMine(userId: number): Promise<string[]> { return this.listIndex(`p:mine:${userId}`, `p:hide:${userId}`); }
+  async hideMine(userId: number, code: string): Promise<void> {
+    await this.r.pipeline([['SADD', `p:hide:${userId}`, code], ['EXPIRE', `p:hide:${userId}`, MINE_TTL], ['SREM', `p:mine:${userId}`, code]]);
+  }
   async hit(key: string, windowSec: number): Promise<number> {
     const [n] = await this.r.pipeline([['INCR', `p:rl:${key}`], ['EXPIRE', `p:rl:${key}`, windowSec, 'NX']]);
     return Number(n) || 0;

@@ -163,7 +163,7 @@ describe('Setup [CN3081 p.4-5]', () => {
     expect(() => newGame(1, ['A'])).toThrow();
     expect(() => newGame(1, NAMES.concat('E', 'F', 'G'))).toThrow();
     expect(newGame(1, ['A', 'B']).players.length).toBe(2); // docs/rules/2p.md
-    expect(() => newGame(1, ['A', 'B'], { scenario: 'fourIslands' })).toThrow();
+    expect(newGame(1, ['A', 'B'], { scenario: 'fourIslands' }).players.length).toBe(2); // 2p Seafarers house rule (docs/rules/seafarers.md s.6)
   });
   it('B-SETUP-09 initial supply: 19 of each resource; robber starts on the desert', () => {
     const s = newGame(1, NAMES);

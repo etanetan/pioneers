@@ -3,6 +3,7 @@
  * C&K compatibility, bots (seeded sims), server settings. IDs P56-*.
  */
 import { describe, it, expect } from 'vitest';
+import { roomBotNames } from '../src/lib/botnames';
 import {
   Action, GameState, Hand, RESOURCES, actorFor, apply, autoMove, newGame, setupPlayer, totalVP, viewFor,
   P56_COORDS, P56_NUMBERS, edgeCoastal, legalSetupSettlement, COLORS,
@@ -347,7 +348,7 @@ describe('5-6 player server settings [docs/rules/p56.md]', () => {
     expect(room.settings.scenario).toBe('base');
     expect(hub.start(room, host, 3)).toBeNull();
     expect(room.state!.players.length).toBe(6); expect(room.state!.board.hexes.length).toBe(30);
-    expect(room.seats.map(s => s.name)).toEqual(['Hugh', 'Ada (bot)', 'Bram (bot)', 'Cleo (bot)', 'Dax (bot)', 'Edda (bot)']);
+    expect(room.seats.map(s => s.name)).toEqual(['Hugh', ...roomBotNames(room.code, 5).map(n => `${n} (bot)`)]);
   });
   it('P56-HUB-03 human + 4 bots 5-player game (with SBP turns) plays to completion through the hub', () => {
     for (const ck of [false, true]) {

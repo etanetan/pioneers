@@ -162,6 +162,14 @@ phase (there is no player decision in between), and sets phase `'main'` = Action
   - The lowest-contributing player(s) each have one city pillaged. Players with zero active knights are automatically in the lowest tier.
   - A pillaged city is replaced by a settlement; its city wall is removed (returned to the player's supply). Cities with a metropolis
     cannot be pillaged.
+  - **The pillaged player CHOOSES which city falls** (X-029). With 2+ eligible (non-metropolis) cities the engine queues
+    `{kind:'pillage', player}` on `ck.queue` (phase `respond`, same machinery as the tied-defender `draw`); the player answers with
+    `ckRespond {vertex}` (own city, no metropolis, else rejected). Tied players choose in turn order from the current player. With
+    exactly one eligible city nothing is asked and it is pillaged at once. The end-of-attack bookkeeping (ship reset, knights
+    inactive, robber, pirate) runs immediately; only the city loss waits, and nothing else (roll, build, end turn) is allowed until
+    every choice is made (after a 7 on the same roll: discard, robber, then the pending choice). Timeout / `autoMove` picks the city
+    **without a wall**, else the first; bots pick the lowest-pip city, preferring one without a wall. UI: red-ringed cities, a
+    shield badge on a walled one ("its wall is lost too"), a lock badge on protected metropolis cities.
   - If no player in the lowest tier can be pillaged, continue to the next-lowest strength tier; stop after the first tier that
     pillaged at least one city. **Decision:** the example on p.11 shows both tied next-lowest players (Blue and Red) losing a city,
     so every player in that tier with a pillageable city loses one — not just the first. Flagged in case the intended reading is
@@ -213,8 +221,10 @@ Engine + tests only (`src/engine/ckactions.ts`, tests in `tests/ck2.test.ts`); C
   immediately. Status is unchanged. Opponent knights may also be displaced when inactive (the rules only restrict the attacker).
 - Chase the robber: active knight on a corner of the robber's hex moves the robber to another land hex and steals 1 card like a 7; only after the first
   barbarian attack (robber active). Knight becomes inactive.
-- Knights block like buildings: no settlement on any knight's intersection, no road built **past** an opponent's knight (own knight counts as connected);
-  they end an opponent's route in `longestRoadLength` (like an opponent's building). Seafarers ships are not part of slice 2a (base board only).
+- Knights block like buildings on opponents' routes, but are **never a connection** for your own: no settlement on any knight's intersection, no road
+  built **past** an opponent's knight, and a road/ship must attach to one of *your* settlements/cities or another of your roads/ships — your own knight
+  standing alone at the far vertex does **not** make a road or ship legal (your own road may still run past your own knight). Knights end an opponent's
+  route in `longestRoadLength` (like an opponent's building). Seafarers ships are not part of slice 2a (base board only).
 - Longest Route tile = 2 VP, 5+ roads, recomputed after every knight action (recruit/move/displace). Largest Army never exists (`playKnight`/`buyDev` rejected).
 
 **City improvements** [p.8]
@@ -235,8 +245,7 @@ Engine + tests only (`src/engine/ckactions.ts`, tests in `tests/ck2.test.ts`); C
 
 **City walls** [p.8, p.11]
 - 2 brick (standard C&K cost; icon not in text), under one of your own cities (`Building.wall`), one per city, max 3 at a time (`ck.walls[p]` mirrors the flags).
-  Each wall adds 2 to the hand limit on a 7. When a city is pillaged its wall returns to the supply: the engine chooses the pillaged city (the rules let the
-  player choose; engine picks an unwalled, non-metropolis city first so walls survive when possible). Count-only legacy states (walls set without flags) still work.
+  Each wall adds 2 to the hand limit on a 7. When a city is pillaged its wall returns to the supply: the pillaged player chooses the city (X-029; on timeout the engine picks an unwalled, non-metropolis city first). Count-only legacy states (walls set without flags) still work.
 
 **Merchant** [p.7, p.12, p.14]
 - State: `ck.merchant = { hex, owner } | null`, `ck.merchantPlays[p]` = Merchant plays owed. `placeMerchant { hex }` consumes one play (the Merchant progress card
@@ -290,13 +299,13 @@ Tests: `tests/ck-sf.test.ts`.
 
 | Rule (p.12) | Engine |
 |---|---|
-| Ships obey the road rules wherever C&K mentions roads | `legalShip`: own knight connects like a building, an opponent's knight blocks; `knightReach` / `recruitSpots` / `ckRoadOpen` (Diplomacy) / `ckIntrigueTargets` count own ships like own roads; longest route unchanged (a foreign knight already ended a route of roads or ships) |
+| Ships obey the road rules wherever C&K mentions roads | `legalShip` / `legalRoad`: a ship/road connects only to your own settlement/city or another of your own ships/roads — your own knight is **not** a connection; an opponent's knight blocks; `knightReach` / `recruitSpots` / `ckRoadOpen` (Diplomacy) / `ckIntrigueTargets` count own ships like own roads; longest route unchanged (a foreign knight already ended a route of roads or ships) |
 | Pirate on the last barbarian-track space; enters play after the FIRST attack at the scenario's own start hex | `newGame` clears `sf.pirate`/`pirateInPlay` and stores `ck.pirateStart`; `ckBarbarianAttack` (first attack) sets them and activates the robber on the scenario's robber hex (`ck.robberStart`, else the desert) |
 | 7 before the first attack only discards | unchanged slice-1 rule (phase goes to `main`); `movePirate` is refused (`pirateInPlay` false) |
 | Taxation moves the robber only | `taxation` only uses `robberHexes`/`s.robber`; test asserts the pirate is untouched |
 | Barbarians attack all islands at once; cities and knights counted globally | `ckBarbarianStrength` / `ckDefenderStrength` already count the whole board (no per-island logic); test with cities on three islands |
 | Gold fields: resources only, never commodities; no merchant on gold | `ckProduce`: settlement on gold = 1 pick, city = 2 picks of the player's choice via the existing `gold` phase (never commodities); setup city on gold = 1 pick; `merchantSpotError` already refuses gold |
-| Move a Knight along continuous routes of roads and ships, may end on an empty sea intersection | `knightReach` walks roads AND ships; sea-only vertices are valid stops |
+| Move a Knight along continuous routes of roads and ships, may end on an empty sea intersection | `knightReach` walks roads AND ships; sea-only vertices are valid stops; like Seafarers' Longest Route, roads and ships join only at one of your **buildings** (a knight vertex does not let a route switch kind) |
 | Move a Ship: knights must stay connected to a route of their colour | `shipMoveKeepsKnights` (see flag 3) |
 | Diplomacy: road -> only a road, ship -> only a ship (rulebook p.12 + p.15) | `ck.freeOnly`, enforced in `placeRoad`/`placeShip` during `roadBuilding`; bots/auto respect it |
 | Win target | scenario VP + 2 (`ckVpTarget`: newShores 16, desert 16); base-board C&K stays 13 |
@@ -316,7 +325,7 @@ Tests: `tests/ck-sf.test.ts`.
 
 ## 13. Two-player Cities & Knights (house rule)
 
-**Status: house rule.** CN3087 is written for 3-4 players (5-6 via the extension); there is no official 2-player C&K. Ethan asked for it, so the engine allows `newGame(seed, [a, b], { ck: true })` on the base board (Seafarers + 2 players stays blocked, with or without C&K). Where the printed rules do not say, we chose the smallest change.
+**Status: house rule.** CN3087 is written for 3-4 players (5-6 via the extension); there is no official 2-player C&K. Ethan asked for it, so the engine allows `newGame(seed, [a, b], { ck: true })` on the base board (Seafarers + 2 players: see section 14). Where the printed rules do not say, we chose the smallest change.
 
 **Default ruleset: play the printed C&K rules with 2 players, and do NOT apply the 2-player *base* variant quirks.**
 
@@ -354,3 +363,11 @@ Implementation: `isTwoPlayer` quirks (`robberProtected`, `discardLimit`) apply o
 Tests: `tests/ck2p.test.ts` (creation, setup, every card above with one opponent, attack outcomes, hub rules, bot sweeps). Bot sweeps: `scripts/ck2p-sweep.ts`.
 
 **Not sure about / flagged:** (1) the barbarian "both lose a city at 0/0" is harsh with 2 players (the first attack often hits both); we keep it as printed. (2) We did not add a Friendly-Robber-like safety for the opening; the robber only starts after the first attack. (3) 13 VP may be quicker/slower with 2 players than with 3-4; nobody has play-tested the balance beyond bot sweeps.
+
+## 14. Two-player Seafarers + Cities & Knights (house rule)
+
+**Status: house rule**, a combination of two house rules: 2-player C&K (section 13) and 2-player Seafarers (`docs/rules/seafarers.md` section 6). `newGame(seed, [a, b], { scenario, ck: true })` is allowed for the scenarios `CK_LOBBY_SCENARIOS` permits for 3-4 players (Heading for New Shores, The Four Islands, Through the Desert). Fog, Forgotten Tribe, Cloth, Pirate Islands, Wonders and New World stay unavailable with C&K (as at 3-4 players, section 11).
+
+Ruleset = section 11 (combo as for 3-4 players: scenario VP + 2, robber and pirate wait on the barbarian track and enter after the first attack, no dev cards) + section 13 (hand limit 7, +2 per city wall; no Friendly Robber; barbarian strength = all cities of both players; every "other players" progress card as in the section 13 table). Map = the 3-player scenario map. `twoPlayerBase` (game.ts) is false whenever C&K is on or the scenario is not `base`, so the 9-card limit and Friendly Robber exist only in plain 2-player base games.
+
+**Not sure about / flagged:** barbarian "both lose at 0/0" is as harsh as in section 13, and on the larger island maps (more cities spread across islands, ships needed to expand) the 13-16 VP targets are untested for balance beyond bot sweeps.

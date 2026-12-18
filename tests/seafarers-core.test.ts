@@ -7,9 +7,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   apply, newGame, GameState, Action, Hand, RESOURCES, ScenarioId, Vertex, COSTS, LIMITS, SCENARIOS, setupPlayer,
-  legalSetupSettlement, legalSettlement, legalShip, legalRoad, shipMoveOptions, longestRoadLength, publicVP, totalVP, tradeRatio, viewFor,
+  legalSetupSettlement, legalSetupShip, legalSettlement, legalShip, legalRoad, shipMoveOptions, longestRoadLength, publicVP, totalVP, tradeRatio, viewFor,
   edgeSea, edgeLand, edgeCoastal, vertexLand, vertexRegion, shipCount, actorFor, total,
 } from '../src/engine';
+import { nextBotStep, botRng } from '../src/bots';
+import type { BotLevel } from '../src/bots';
 
 // ---------- helpers ----------
 const NAMES = ['A', 'B', 'C', 'D'];
@@ -212,6 +214,58 @@ describe('Setup with ships [CN3083 p.3]', () => {
     const i1 = must(s0, { type: 'placeSettlement', vertex: inland.id });
     expect(err(i1, { type: 'placeShip', edge: s0.board.edges.find(e => sea(s0, e.id))!.id })).toMatch(/must touch/i);
     expect(inland.edges.some(e => err(i1, { type: 'placeShip', edge: e }) === null)).toBe(false);
+  });
+  it('SF-006 setup ships by scenario: open sea edges allow one everywhere; fog spaces and the pirate hex do not count as water; Pirate Islands follows its ship-line rule', () => {
+    // fog (undiscovered) space next to a starting settlement is not an "empty sea edge" (CN3083 p.3, p.8): no starting ship there
+    const fog = newGame(7, NAMES, { scenario: 'fogIslands' });
+    let fogChecked = false;
+    for (const v of fog.board.vertices) {
+      if (fogChecked || !legalSetupSettlement(fog, 0, v.id)) continue;
+      const fogEdge = v.edges.find(e => !edgeSea(fog.board, e) && fog.board.edges[e].hexes.some(h => fog.board.hexes[h].terrain === 'fog'));
+      if (fogEdge === undefined) continue;
+      const after = apply(fog, { type: 'placeSettlement', vertex: v.id }); if (!after.ok) continue;
+      expect(legalSetupShip(after.state, fogEdge)).toBe(false);
+      expect(err(after.state, { type: 'placeShip', edge: fogEdge })).toMatch(/must touch/i);
+      fogChecked = true;
+    }
+    expect(fogChecked).toBe(true);
+
+    // every other scenario: a starting settlement with an open sea edge (not the pirate's hex) may start with a ship
+    for (const scn of ['newShores', 'fourIslands', 'desert', 'tribe', 'cloth', 'wonders'] as ScenarioId[]) {
+      let ok = false;
+      for (let seed = 1; seed <= 8 && !ok; seed++) {
+        const s0 = newGame(seed, NAMES, { scenario: scn });
+        for (const v of s0.board.vertices) {
+          if (ok || !legalSetupSettlement(s0, 0, v.id)) continue;
+          const seaEdge = v.edges.find(e => edgeSea(s0.board, e) && !(s0.sf.pirate !== null && s0.board.edges[e].hexes.includes(s0.sf.pirate)));
+          if (seaEdge === undefined) continue;
+          const s1 = apply(s0, { type: 'placeSettlement', vertex: v.id }); if (!s1.ok) continue;
+          expect(legalSetupShip(s1.state, seaEdge)).toBe(true);
+          const s2 = apply(s1.state, { type: 'placeShip', edge: seaEdge });
+          expect(s2.ok).toBe(true); ok = true;
+        }
+      }
+      expect(ok, `no setup ship offered in ${scn}`).toBe(true);
+    }
+
+    // The Pirate Islands: the booklet also says "starting settlements with roads/ships", so a starting ship is allowed
+    // on a wing edge (both ends on the main island) and as the first ship of the line towards the beachhead, but not
+    // on any other sea edge (the line may not branch or start away from the route).
+    let allowed = false, refused = false, bothSeen = false;
+    for (let seed = 1; seed <= 12 && !(allowed && refused); seed++) {
+      const s0 = newGame(seed, NAMES, { scenario: 'pirates' });
+      for (const v of s0.board.vertices) {
+        if (!legalSetupSettlement(s0, 0, v.id)) continue;
+        const edges = v.edges.filter(e => edgeSea(s0.board, e));
+        if (!edges.length) continue;
+        const s1 = apply(s0, { type: 'placeSettlement', vertex: v.id }); if (!s1.ok) continue;
+        let okHere = 0, noHere = 0;
+        for (const e of edges) { if (legalSetupShip(s1.state, e)) okHere++; else noHere++; if (legalSetupShip(s1.state, e)) allowed = true; else refused = true; }
+        if (okHere > 0 && noHere > 0) bothSeen = true;
+      }
+    }
+    expect(allowed).toBe(true);
+    expect(bothSeen || refused).toBe(true);
   });
   it('SF-006 a setup ship connects later ships and, being no "ship built this turn", can be moved in the first turn', () => {
     // player 0's first settlement is coastal with two sea edges and starts with a ship
@@ -491,6 +545,7 @@ describe('Harbours, starting settlements, Road Building, goals [CN3083 p.3]', ()
     // one VP short: no win
     const sh = blank(); const w2 = pickVertex(sh, onIsland(sh, 1)); sh.sf.ships[seaEdgesAt(sh, w2.id)[0]] = 0; sh.sf.bonus[0] = sh.vpTarget - 4; fund(sh, 0, { brick: 1, lumber: 1, wool: 1, grain: 1 });
     expect(must(sh, { type: 'placeSettlement', vertex: w2.id }).winner).toBeNull();
+    expect(won.sf.bonusVertices).toContain(w.id); // the earning settlement is remembered for the permanent +2 board marker
   });
 });
 
@@ -724,3 +779,20 @@ function yShape(s: S) {
   }
   throw new Error('no Y shape');
 }
+
+describe('new-island bonus + C&K starting city', () => {
+  it('SF-020: after setup every starting piece (incl. the C&K round-2 CITY) has its island registered, so no later same-island settlement earns the bonus', () => {
+    for (const ck of [false, true]) for (const seed of [900, 901, 902, 903]) {
+      let s: S = newGame(seed, NAMES.slice(0, 3), { scenario: 'fourIslands', ck });
+      const lv: Record<number, BotLevel> = { 0: 'smart', 1: 'smart', 2: 'greedy' }; const rnd = botRng(seed);
+      let guard = 0;
+      while (s.phase === 'setup' && guard++ < 100) s = must(s, nextBotStep(s, lv, rnd)!.action); // bots spread over several islands
+      expect(s.phase).not.toBe('setup');
+      for (const [v, b] of Object.entries(s.buildings)) {
+        if (!b) continue;
+        expect(s.sf.regions[b.owner], `ck=${ck} seed=${seed} vertex ${v}`).toContain(vertexRegion(s.board, Number(v)));
+      }
+      expect(s.sf.bonusVertices ?? []).toEqual([]); // setup never earns (or marks) the island bonus
+    }
+  });
+});

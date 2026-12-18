@@ -186,6 +186,14 @@ export async function myRoomsOp(backend: Backend, user: User): Promise<RoomOpRes
   return { status: 200, body: { rooms: hub.mine(user) } };
 }
 
+/** Hide a room from the caller's own "your games" list. Never touches the room itself or other players' lists. */
+export async function hideMyRoomOp(backend: Backend, user: User, codeRaw: string): Promise<RoomOpResult> {
+  const code = String(codeRaw ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return { status: 400, body: { error: 'Bad game code' } };
+  await backend.hideMine(user.id, code);
+  return { status: 200, body: { ok: true } };
+}
+
 /** Post-game replay log. Only available once the game is over (before that the log would reveal hidden hands / hidden fog tiles). */
 export async function replayOp(backend: Backend, codeRaw: string): Promise<RoomOpResult> {
   const code = String(codeRaw ?? '').toUpperCase();

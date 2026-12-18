@@ -60,17 +60,18 @@ const SF_CFG: Record<Exclude<ScenarioId, 'base'>, Partial<SfState>> = {
 const NEW_WORLD_PORTS: Harbor['type'][] = ['brick', 'lumber', 'wool', 'grain', 'ore', 'any', 'any', 'any', 'any', 'any'];
 
 /**
- * 2-player variant (docs/rules/2p.md, modelled on colonist.io ranked 1v1): base game only, 2 seats,
+ * 2-player base variant (docs/rules/2p.md, modelled on colonist.io ranked 1v1): 2 seats,
  * 15 VP to win by default, 9-card discard limit, Friendly Robber (players with <=2 public VP are protected).
+ * Those quirks are plain base 2p only: 2-player C&K (ck.md s.13) and 2-player Seafarers (seafarers.md s.6) play the 3+ player rules.
  */
 export const isTwoPlayer = (s: Pick<GameState, 'players'>): boolean => s.players.length === 2;
-/** 2-player Cities & Knights (house rule, docs/rules/ck.md): the C&K rules as printed, so NO base 2p quirks (Friendly Robber, 9-card limit). */
-const twoPlayerBase = (s: Pick<GameState, 'players'> & { ck?: unknown }): boolean => isTwoPlayer(s) && !s.ck;
+/** 2-player C&K / Seafarers house rules: rules as printed, so NO base 2p quirks (Friendly Robber, 9-card limit). */
+const twoPlayerBase = (s: Pick<GameState, 'players'> & { ck?: unknown; scenario?: ScenarioId }): boolean => isTwoPlayer(s) && !s.ck && (s.scenario ?? 'base') === 'base';
 /** Friendly Robber (2p only): a player is protected while they openly show at most 2 VP (VP dev cards don't count). */
-export const robberProtected = (s: Pick<GameState, 'players'> & { ck?: unknown } & Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy' | 'sf'>, p: number): boolean =>
+export const robberProtected = (s: Pick<GameState, 'players'> & { ck?: unknown; scenario?: ScenarioId } & Pick<GameState, 'buildings' | 'longestRoad' | 'largestArmy' | 'sf'>, p: number): boolean =>
   twoPlayerBase(s) && publicVP(s as GameState, p) <= 2;
 /** Cards a player may hold after a 7 before discarding: 9 in 2-player, 7 otherwise. */
-export const discardLimit = (s: Pick<GameState, 'players'> & { ck?: unknown }): number => (twoPlayerBase(s) ? 9 : 7);
+export const discardLimit = (s: Pick<GameState, 'players'> & { ck?: unknown; scenario?: ScenarioId }): number => (twoPlayerBase(s) ? 9 : 7);
 
 /** One die roll (1-6, or an index into `n` faces): uses the dedicated dice stream when the game has one. */
 function dieRoll(s: GameState, n = 6): number {
@@ -89,7 +90,6 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
   const sc = opts.scenario ?? 'base';
   if (names.length > 4 && sc !== 'base' && !hasScenario56(sc)) throw new Error('5-6 players: base game, Cities & Knights and the implemented Seafarers 5-6 scenarios only');
   if (names.length > 4 && sc !== 'base' && opts.ck) throw new Error('5-6 players: Cities & Knights with Seafarers is not supported');
-  if (names.length === 2 && sc !== 'base') throw new Error('2-player is base game only (with or without Cities & Knights)');
   const ck = !!opts.ck;
   if (ck && sc !== 'base' && !CK_SF_SCENARIOS.includes(sc)) throw new Error('Cities & Knights supports the base board and the Seafarers scenarios Heading for New Shores, Through the Desert and The Four Islands');
   const s: GameState = {
@@ -301,11 +301,11 @@ export function legalRoad(s: Geo, p: number, e: number): boolean {
   if (!ed || !edgeFree(s, e) || !edgeLand(s.board, e)) return false;
   return [ed.a, ed.b].some(v => {
     const b = s.buildings[v];
-    if (b && b.owner === p) return true;
-    if (b) return false; // blocked by opponent
+    if (b) return b.owner === p; // your own building connects; an opponent's building blocks
     const ko = knightOwnerAt(s, v);
-    if (ko === p) return true; // your own knight connects like a building
-    if (ko !== null) return false; // you may not build a road past another player's knight (CN3087 p.9)
+    if (ko !== null && ko !== p) return false; // you may not build a road past another player's knight (CN3087 p.9)
+    // Connection = your own settlement/city or another of your own roads. A knight (even your own) is NOT a connection:
+    // it only blocks an opponent's route through its vertex; your own road may still run past your own knight.
     return s.board.vertices[v].edges.some(x => s.roads[x] === p);
   });
 }
@@ -316,11 +316,10 @@ export function legalShip(s: GameState, p: number, e: number): boolean {
   if (s.scenario === 'pirates' && !piratesShipAllowed(s, p, e)) return false;
   return [ed.a, ed.b].some(v => {
     const b = s.buildings[v];
-    if (b && b.owner === p) return true;
-    if (b) return false;
+    if (b) return b.owner === p;
     const ko = knightOwnerAt(s, v);
-    if (ko === p) return true; // ships obey the road rules (CN3087 p.12): your own knight connects like a building
-    if (ko !== null) return false; // ... and an opponent's knight blocks a ship like a road
+    if (ko !== null && ko !== p) return false; // ships obey the road rules (CN3087 p.12): an opponent's knight blocks a ship
+    // Ships connect to your own settlement/city or another of your own ships only (SF-003) — never through a knight.
     return s.board.vertices[v].edges.some(x => s.sf.ships[x] === p);
   });
 }
@@ -331,8 +330,12 @@ export function legalSetupRoad(s: GameState, e: number): boolean {
 /** A starting settlement on the coast may place a ship instead of a road (CN3083 p.3). */
 export function legalSetupShip(s: GameState, e: number): boolean {
   const ed = s.board.edges[e];
-  return !!ed && edgeFree(s, e) && edgeSea(s.board, e) && s.setup.lastVertex !== null && (ed.a === s.setup.lastVertex || ed.b === s.setup.lastVertex)
-    && !(s.sf.pirate !== null && ed.hexes.includes(s.sf.pirate)) && (s.scenario !== 'pirates');
+  if (!ed || !edgeFree(s, e) || !edgeSea(s.board, e) || s.setup.lastVertex === null || (ed.a !== s.setup.lastVertex && ed.b !== s.setup.lastVertex)) return false;
+  if (s.sf.pirate !== null && ed.hexes.includes(s.sf.pirate)) return false; // no ship on an edge of the pirate's hex (CN3083 p.2)
+  // Pirate Islands: the booklet also says "starting settlements with roads/ships", so a start ship is allowed when the
+  // scenario's own ship-line rule accepts it (piratesShipAllowed: wing ships always, a line start only toward the beachhead).
+  if (s.scenario === 'pirates' && !piratesShipAllowed(s, setupPlayer(s), e)) return false;
+  return true;
 }
 
 /** Ships `p` may move this turn (CN3083 p.2 "Move a Ship"), each with its legal destinations. */
@@ -652,6 +655,7 @@ function islandBonus(s: GameState, p: number, v: number, setup: boolean) {
   if (s.sf.regions[p].includes(r)) return;
   s.sf.regions[p].push(r);
   if (!setup && s.sf.islandBonus > 0) { s.sf.bonus[p] += s.sf.islandBonus; s.log.push(`${s.players[p].name} settles a new island: +${s.sf.islandBonus} VP.`); }
+  if (!setup && s.sf.islandBonus > 0) (s.sf.bonusVertices ??= []).push(v);
 }
 
 export function robberHexes(s: GameState): number[] {
@@ -779,6 +783,7 @@ function step(s: GameState, a: Action): string | null {
           s.buildings[a.vertex] = { owner: p, kind: 'city' };
           s.setup.step = 'road'; s.setup.lastVertex = a.vertex;
           s.log.push(`${s.players[p].name} places a city.`);
+          islandBonus(s, p, a.vertex, true); // the starting city counts as settled land: no new-island bonus for the next settlement on this island
           for (const h of s.board.vertices[a.vertex].hexes) {
             const t = s.board.hexes[h].terrain;
             if (t === 'gold') { oweGold(s, p, 1); continue; } // gold: 1 resource of choice (never a commodity)

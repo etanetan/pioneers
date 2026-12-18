@@ -20,6 +20,16 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T & { 
   }
 }
 
+/** DELETE request (JSON in/out), same error handling as `api`. */
+export async function apiDelete<T = any>(path: string): Promise<T & { error?: string }> {
+  try {
+    const r = await fetch(path, { method: 'DELETE', cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok && !j.error) j.error = `Error ${r.status}`;
+    return j;
+  } catch { return { error: 'Network error' } as any; }
+}
+
 export function useMe() {
   const [me, setMe] = useState<Me | null>(null);
   const [loaded, setLoaded] = useState(false);

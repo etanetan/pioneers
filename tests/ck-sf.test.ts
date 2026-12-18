@@ -87,7 +87,7 @@ const landStep = (s: S, c: number, not: number[] = []): number => {
 };
 
 describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
-  it('CK-051 ships obey the road rules: an opponent\'s knight blocks building a ship, your own knight connects one, and routes of ships end at foreign knights like roads', () => {
+  it('CK-051 ships obey the road rules: an opponent\'s knight blocks building a ship, your own knight is NOT a connection (a settlement is), and routes of ships end at foreign knights like roads', () => {
     const s = combo('newShores', 51);
     const { c, path } = coast(s, 3, false);
     bld(s, 0, c); ship(s, 0, path.slice(0, 2));
@@ -96,9 +96,17 @@ describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
     // an opponent's knight on the open end blocks the next ship (road rule: no building past a foreign knight)
     const blocked = structuredClone(s); addKnight(blocked, 1, path[1], 1, false);
     expect(legalShip(blocked, 0, next)).toBe(false);
-    // my own knight there connects like a building: a ship may start from a knight with no other ship nearby
-    const own = combo('newShores', 51); addKnight(own, 0, path[1], 1, false);
-    expect(legalShip(own, 0, next)).toBe(true);
+    // my own knight on the far vertex is NOT a connection: a ship cannot start from a knight with nothing else of mine there
+    const ownKnightOnly = combo('newShores', 51); addKnight(ownKnightOnly, 0, path[1], 1, false);
+    expect(legalShip(ownKnightOnly, 0, next)).toBe(false);
+    // ... but my own settlement/city there DOES connect it
+    const ownSettle = combo('newShores', 51); bld(ownSettle, 0, path[1], 'settlement');
+    expect(legalShip(ownSettle, 0, next)).toBe(true);
+    const ownCity = combo('newShores', 51); bld(ownCity, 0, path[1], 'city');
+    expect(legalShip(ownCity, 0, next)).toBe(true);
+    // an own knight standing at a vertex that already holds my own ship does not break that connection
+    const shipAndKnight = structuredClone(s); addKnight(shipAndKnight, 0, path[1], 1, false);
+    expect(legalShip(shipAndKnight, 0, next)).toBe(true);
     expect(legalShip(combo('newShores', 51), 0, next)).toBe(false); // nothing of mine there at all
     // longest route is unchanged: ships count one each; a foreign knight ends the route exactly like a foreign building
     const l = combo('newShores', 52); const lp = coast(l, 4, false);
@@ -305,7 +313,8 @@ describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
     }
     expect(newGame(1, NAMES, { scenario: 'newShores' }).vpTarget).toBe(14); // Seafarers alone is unchanged
     expect(() => newGame(1, NAMES, { ck: true, scenario: 'cloth' })).toThrow();
-    expect(() => newGame(1, NAMES.slice(0, 2), { ck: true, scenario: 'newShores' })).toThrow();
+    expect(newGame(1, NAMES.slice(0, 2), { ck: true, scenario: 'newShores' }).vpTarget).toBe(16); // 2-player Seafarers + C&K (house rule, ck.md s.14)
+    expect(() => newGame(1, NAMES.slice(0, 2), { ck: true, scenario: 'cloth' })).toThrow();
     // a player wins at scenario + 2: a settlement on a new island is +1 +2 VP: 13 bonus + 3 = 16 -> over, 12 + 3 = 15 -> not
     const w1 = combo('desert', 65); w1.sf.bonus[0] = 12; const sv = coast(w1, 1, false).c; w1.roads[w1.board.vertices[sv].edges.find(e => edgeLand(w1.board, e))!] = 0; setHand(w1, 0, { brick: 1, lumber: 1, wool: 1, grain: 1 });
     const w1b = must(w1, { type: 'placeSettlement', vertex: sv });
@@ -317,13 +326,13 @@ describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
 });
 
 describe('Cities & Knights + Seafarers: extras (CKSF)', () => {
-  it('CKSF-LOBBY server settings: C&K is allowed with Heading for New Shores and Through the Desert (VP = scenario + 2), still off for other scenarios and 2 players', () => {
+  it('CKSF-LOBBY server settings: C&K is allowed with Heading for New Shores / Four Islands / Through the Desert (VP = scenario + 2) at 2-4 players, still off for other scenarios', () => {
     expect(CK_LOBBY_SCENARIOS).toEqual(['newShores', 'fourIslands', 'desert']);
     expect(ckVpTarget('newShores')).toBe(16);
     for (const sc of ['newShores', 'fourIslands', 'desert']) { const c = cleanSettings({ ck: true, scenario: sc }); expect(c.ck).toBe(true); expect(c.vpTarget).toBe(SCENARIOS[sc as 'desert'].vp + 2); }
     expect(cleanSettings({ ck: true, scenario: 'base' }).vpTarget).toBe(13);
     for (const sc of ['fogIslands', 'cloth', 'pirates', 'wonders', 'tribe', 'newWorld']) expect(cleanSettings({ ck: true, scenario: sc }).ck).toBe(false);
-    { const c = cleanSettings({ ck: true, scenario: 'newShores', maxPlayers: 2 }); expect(c.scenario).toBe('base'); expect(c.vpTarget).toBe(13); } // 2p is base-board only (Seafarers + 2p stays blocked)
+    { const c = cleanSettings({ ck: true, scenario: 'newShores', maxPlayers: 2 }); expect(c.scenario).toBe('newShores'); expect(c.ck).toBe(true); expect(c.vpTarget).toBe(16); } // 2p Seafarers + C&K house rule (ck.md s.14)
   });
 
   it('CKSF-LEGAL the legal-move generator offers sea-intersection knight moves, pirate chases and ship moves that respect knights, and every offered move is accepted by the engine', () => {

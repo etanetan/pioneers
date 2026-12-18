@@ -4,7 +4,7 @@
  * game.ts imports this file and this file imports game.ts: only function bodies cross the cycle (nothing runs at load).
  */
 import { Action, Card, Cards, COMMODITIES, GameState, Improvement, Knight, ProgressArgs, ProgressCard, RESOURCES, Resource } from './types';
-import { CK_CARD_DECK, CK_DECK_LISTS, CK_KNIGHT_LIMITS, CK_PROGRESS_LIMIT, CK_PROGRESS_NAMES, CK_VP_CARDS } from './ck';
+import { ckPillageCandidates, ckPillageCity, CK_CARD_DECK, CK_DECK_LISTS, CK_KNIGHT_LIMITS, CK_PROGRESS_LIMIT, CK_PROGRESS_NAMES, CK_VP_CARDS } from './ck';
 import { ckAction, ckKnightCount, merchantSpotError, recruitSpots, startDisplaced, knightAt } from './ckactions';
 import { LIMITS, anyFreeRoute, cardCount, cardsList, checkWin, count, playerCardTotal, publicVP, robberHexes, roadCount, shipCount, steal, updateLongestRoad } from './game';
 import { shuffle } from './rng';
@@ -321,6 +321,14 @@ export function ckRespond(s: GameState, a: Extract<Action, { type: 'ckRespond' }
       ck.queue.shift();
       ckDrawProgress(s, q.player, a.deck);
       if (q.player !== s.current && ckProgressOver(s, q.player) > 0 && !ck.queue.some(x => x.kind === 'discardCard' && x.player === q.player)) ck.queue.unshift({ kind: 'discardCard', player: q.player });
+      return null;
+    }
+    case 'pillage': {
+      const cands = ckPillageCandidates(s, q.player);
+      if (!cands.length) { ck.queue.shift(); return null; } // nothing left to lose (cannot happen)
+      if (a.vertex === undefined || !cands.includes(a.vertex)) return 'Pick one of your cities without a metropolis';
+      ck.queue.shift();
+      ckPillageCity(s, q.player, a.vertex);
       return null;
     }
     case 'discardCard': {

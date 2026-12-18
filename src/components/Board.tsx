@@ -138,6 +138,8 @@ interface Props {
   onKnight?: (v: number) => void; selKnight?: number | null;
   /** C&K: vertex targets are knight destinations (draw knight ghosts, not settlement ghosts) */
   ghostKnight?: boolean;
+  /** C&K barbarian pillage: `pick` = own cities that may be chosen (red ring), `safe` = own metropolis cities that are protected */
+  pillage?: { pick: Set<number>; safe: Set<number> };
 }
 
 export const TRACK_COLOR: Record<string, string> = { trade: '#e0a319', politics: '#2f72d0', science: '#2b9a58' };
@@ -223,11 +225,12 @@ function PiratePiece({ x, y, fleet }: { x: number; y: number; fleet?: boolean })
   );
 }
 
-export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot, onKnight, selKnight, ghostKnight }: Props) {
+export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, onVertex, onEdge, onHex, shipSpots, onShipSpot, movableShips, selectedShip, onShipPick, choose, onAmbiguous, portSpots, onPortSpot, onKnight, selKnight, ghostKnight, pillage }: Props) {
   const b = s.board;
   const base = s.scenario === 'base';
   const hexPts = (h: typeof b.hexes[number]) => h.vertices.map(v => `${px(b.vertices[v].x)},${px(b.vertices[v].y)}`).join(' ');
   const sf = s.sf;
+  const both = edgeSpots.size > 0 && !!shipSpots && shipSpots.size > 0; // free placing: road and ship edge sets shown together
 
   // viewBox: the base board keeps its fixed frame; scenario maps fit their hex extents
   const vb = useMemo(() => boardViewBox(b, base), [base, b]);
@@ -265,7 +268,10 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
       return { id, x: p.x, y: p.y };
     });
     const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-    const r = pickTap(ev.clientX, ev.clientY, cands, coarse ? 44 : 36, coarse ? 16 : 10);
+    // X-035: with road AND ship spots shown together the sea edge next to a settlement is only a few px from its two
+    // coastal (road) edges — ask "which one?" only when the tap is really on top of two spots, so a direct tap places.
+    const margin = both ? (coarse ? 9 : 6) : (coarse ? 16 : 10);
+    const r = pickTap(ev.clientX, ev.clientY, cands, coarse ? 44 : 36, margin);
     if (r.kind === 'none') return;
     if (r.kind === 'choose') { onAmbiguous?.(ev.clientX, ev.clientY, r.ids); return; }
     act(r.id);
@@ -405,14 +411,16 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         if (canShip) {
           return (
             <g key={e.id} data-testid={`edge-${e.id}`} data-kind="ship" style={{ cursor: 'pointer' }}>
-              <line {...l} stroke="#fff" strokeOpacity={0.2} strokeWidth={14} strokeLinecap="round" strokeDasharray="3 8" />
-              <ShipPiece {...l} color={myColor} ghost />
+              {/* X-035: when road AND ship spots are shown together (free placing), ship edges get a cyan band so the two sets read apart */}
+              {both && <line {...l} stroke="#35b7f3" strokeWidth={20} strokeLinecap="round" className="pulse" />}
+              <line {...l} stroke="#fff" strokeOpacity={both ? 0.75 : 0.2} strokeWidth={both ? 10 : 14} strokeLinecap="round" strokeDasharray={both ? undefined : '3 8'} />
+              <ShipPiece {...l} color={both ? '#e8f7ff' : myColor} ghost />
             </g>
           );
         }
         return (
           <g key={e.id} data-testid={`edge-${e.id}`} data-kind="road" style={{ cursor: 'pointer' }}>
-            <line {...l} stroke="transparent" strokeWidth={24} strokeLinecap="round" /><line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" className="pulse" /><line {...l} stroke={myColor} strokeOpacity={0.55} strokeWidth={8} strokeLinecap="round" className="pulse" />
+            <line {...l} stroke="transparent" strokeWidth={24} strokeLinecap="round" /><line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" className="pulse" /><line {...l} stroke={both ? '#f59a16' : myColor} strokeOpacity={both ? 0.95 : 0.55} strokeWidth={both ? 9 : 8} strokeLinecap="round" className="pulse" />
           </g>
         );
       })}
@@ -462,13 +470,28 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
                 ? <><polygon points={`${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 3} y={y + 2} width={6} height={8} rx={1} fill="#000" fillOpacity={0.28} /></>
                 : <><polygon points={`${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 12} y={y - 2} width={5} height={6} rx={1} fill="#000" fillOpacity={0.28} /><rect x={x + 2} y={y - 2} width={5} height={13} rx={1} fill="#000" fillOpacity={0.28} /></>}</>
               : <><circle cx={x} cy={y} r={22} fill="#fff" fillOpacity={0.01} /><circle cx={x} cy={y} r={15} fill="#fff" fillOpacity={0.4} className="pulse" /><polygon points={settle} fill={col} fillOpacity={0.9} stroke="#fff" strokeWidth={3} strokeLinejoin="round" className="pulse" /></>}
-            {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x},${y - 26}) scale(1.45) translate(${-x},${-(y - 26)})`}>
-              <path d={`M${x - 11},${y - 29} l4,-9 l7,6 l7,-6 l4,9 Z`} fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={2} strokeLinejoin="round" />
-              <circle cx={x} cy={y - 24} r={0.1} />
-              <text x={x} y={y - 29.5} textAnchor="middle" fontSize={8} fontWeight={900} fill="#fff" stroke="#0006" strokeWidth={0.5}>{TRACK_LETTER[bd.metropolis]}</text>
+            {bd && sf.islandBonus > 0 && (sf.bonusVertices ?? []).includes(v.id) && <g data-testid={`island-bonus-${v.id}`}>
+              <title>{`New island bonus (+${sf.islandBonus} VP)`}</title>
+              <circle cx={x + 15} cy={y - 19} r={10.5} fill="#e0a319" stroke="#fff" strokeWidth={2.2} />
+              <text x={x + 15} y={y - 15.4} textAnchor="middle" fontSize={10} fontWeight={900} fill="#2a2216">+{sf.islandBonus}</text>
+            </g>}
+            {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x + 5},${y - 34}) scale(0.58)`}>
+              <title>{`Metropolis (${bd.metropolis})`}</title>
+              {/* a small star crowning the roof peak: dark outline + white rim keep it readable on any player colour; track colour inside */}
+              <path d="M0,-11 L3.2,-3.6 L11,-3.4 L4.9,1.5 L7,9 L0,4.7 L-7,9 L-4.9,1.5 L-11,-3.4 L-3.2,-3.6 Z" fill="none" stroke="#1d1a14" strokeWidth={3.6} strokeLinejoin="round" />
+              <path d="M0,-11 L3.2,-3.6 L11,-3.4 L4.9,1.5 L7,9 L0,4.7 L-7,9 L-4.9,1.5 L-11,-3.4 L-3.2,-3.6 Z" fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={1.8} strokeLinejoin="round" />
             </g>}
             {can && <circle cx={x} cy={y - 3} r={vHit} fill="transparent" />}
-            {can && bd && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
+            {can && bd && !pillage?.pick.has(v.id) && <circle cx={x} cy={y - 3} r={20} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="4 4" className="pulse" />}
+            {pillage?.pick.has(v.id) && <g data-testid={`pillage-${v.id}`}>
+              <circle cx={x} cy={y - 6} r={27} fill="#d32f2f" fillOpacity={0.32} stroke="#ff3b30" strokeWidth={4.5} strokeDasharray="5 4" className="pulse" />
+              {bd?.wall && <g data-testid={`pillage-wall-${v.id}`}><title>Its wall is lost too</title>
+                <path d={`M${x + 14},${y - 24} h14 v8 q0,8 -7,11 q-7,-3 -7,-11 Z`} fill="#fff" stroke="#d32f2f" strokeWidth={2} />
+                <path d={`M${x + 17},${y - 17} l8,-0.1 M${x + 21},${y - 21} v10`} stroke="#d32f2f" strokeWidth={1.6} /></g>}
+            </g>}
+            {pillage?.safe.has(v.id) && <g data-testid={`pillage-safe-${v.id}`}><title>Metropolis — protected</title>
+              <circle cx={x + 19} cy={y - 22} r={9} fill="#fffdf6" stroke="#2a2216" strokeWidth={1.8} />
+              <text x={x + 19} y={y - 18} textAnchor="middle" fontSize={11}>🔒</text></g>}
           </g>
         );
       })}

@@ -70,7 +70,7 @@ export default function PlayerSheet({ s, id, online, isCurrent, onClose }: { s: 
                 <span className="psh-chip" title="Metropolises">🏙️ {p.ck.metros}</span>
                 <span className="psh-chip" title="City walls">🧱 {p.ck.walls}</span>
                 <span className="psh-chip" title="Commodity cards in hand">📜 {p.ck.comm}</span>
-                {p.ck.defenders > 0 && <span className="psh-chip" title="Defender of Catan tokens">⭐ {p.ck.defenders}</span>}
+                {p.ck.defenders > 0 && <span className="psh-chip" title="Defender of Pioneers tokens">⭐ {p.ck.defenders}</span>}
                 {p.ck.merchant && <span className="psh-chip" title="Controls the merchant">💰 Merchant</span>}
               </div></div>
           )}
