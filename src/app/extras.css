@@ -216,7 +216,8 @@
   .gv .promptfloat, .gv .alchbtn { left: calc(var(--rail-w) + 8px + (100vw - var(--rail-w) - var(--rcol-w) - 22px) / 2); bottom: calc(var(--strip-h) + 62px); }
   .gv .promptbox .topbar .chip { min-height: 30px; }
   .gv .victimbar, .gv .tsheet-stack { left: calc(var(--rail-w) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); }
-  .gv .tsheet-stack { top: 46px; }
+  /* the base rule centres the stack with left:50% + translateX(-50%); once left/right pin it to the board column that shift pushed offers ~280px off the left edge */
+  .gv .tsheet-stack { top: 46px; transform: none; width: auto; max-width: 560px; margin-inline: auto; }
   .gv .tdock { left: calc(var(--rail-w) + 8px); right: calc(var(--rcol-w) + var(--rcol-r) + 8px); bottom: var(--strip-h); }
   .gv .stallban { top: 46px; }
   .gv.gv:has(.tdock) .promptbox { visibility: hidden; }
