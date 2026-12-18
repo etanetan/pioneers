@@ -155,7 +155,6 @@ export function KnightPiece({ x, y, color, level, active, selected, ghost }: { x
         <path d={shield} fill="none" stroke="#000" strokeOpacity={0.5} strokeWidth={1} strokeLinejoin="round" />
         {Array.from({ length: level }).map((_, i) => <path key={i} d={`M-6,${-7 + i * 5.2} L0,${-11 + i * 5.2} L6,${-7 + i * 5.2}`} fill="none" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />)}
       </g>
-      {!active && !ghost && <text x={13} y={-9} fontSize={11} fontWeight={900} fill="#fff" stroke="#000" strokeWidth={0.6}>z</text>}
     </g>
   );
 }
