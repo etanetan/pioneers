@@ -135,25 +135,41 @@ input:focus { outline: none; border-color: #e8720c; }
 .pm { display: flex; gap: 4px; align-items: center; } .pm button { padding: 1px 10px; }
 .win .panel { min-width: 340px; }
 
+/* ---- home: compact custom-game form (all widths) ---- */
+.homecustom { gap: 4px; padding: 12px 16px; }
+.homecustom h2 { font-size: 18px; margin: 0; }
+.homecustom .tab { padding: 3px 11px; min-height: 0; font-size: 13px; }
+.homecustom .cta { padding: 9px; }
+.homecustom .joinrow input, .homecustom .joinrow button { padding: 5px 8px; min-height: 0; }
+.homecustom .scenarios { display: grid; grid-template-columns: 1fr 1fr; max-height: none; overflow: visible; gap: 5px; }
+.homecustom .scard { padding: 5px 8px; min-height: 0; }
+.homecustom .scard .si { font-size: 15px; } .homecustom .scard .sh b { font-size: 13px; }
+.homecustom .scard .sb, .homecustom .scard .sr { display: none; }
+.homecustom .scard.on { grid-column: 1 / -1; }
+.homecustom .scard.on .sb { display: block; }
+.homecustom .scard.ckopt:not(.on) .sb { display: none; }
+.homecustom .hint { margin: 0; font-size: 12px; }
+.customtoggle { display: none; }
+.scsel { display: none; }
+
 /* ---- desktop home: three columns so a custom game needs no scrolling ---- */
 @media (min-width: 1000px) {
   .home { padding: 14px 12px; gap: 12px; }
   .home .logo { font-size: 34px; padding: 2px 20px; }
   .home .tag { margin-top: 6px; }
   .homewide { grid-template-columns: minmax(280px, 340px) minmax(480px, 580px) minmax(240px, 300px); max-width: 1240px; align-items: start; }
-  .homecustom { gap: 4px; padding: 12px 16px; }
-  .homecustom h2 { font-size: 18px; margin: 0; }
-  .homecustom .tab { padding: 3px 11px; min-height: 0; font-size: 13px; }
-  .homecustom .cta { padding: 9px; }
-  .homecustom .joinrow input, .homecustom .joinrow button { padding: 5px 8px; min-height: 0; }
-  .homecustom .scenarios { display: grid; grid-template-columns: 1fr 1fr; max-height: none; overflow: visible; gap: 5px; }
-  .homecustom .scard { padding: 5px 8px; min-height: 0; }
-  .homecustom .scard .si { font-size: 15px; } .homecustom .scard .sh b { font-size: 13px; }
-  .homecustom .scard .sb, .homecustom .scard .sr { display: none; }
-  .homecustom .scard.on { grid-column: 1 / -1; }
-  .homecustom .scard.on .sb { display: block; }
-  .homecustom .scard.ckopt:not(.on) .sb { display: none; }
-  .homecustom .hint { margin: 0; font-size: 12px; }
+}
+
+/* phone: Play vs bots + Daily fit on one screen; custom game is one tap away */
+@media (max-width: 999px) {
+  .customtoggle { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+  .homecustom:not(.open) > :not(.customtoggle) { display: none; }
+  .homecustom h2 { display: none; }
+  .hint.dailyhint { display: none; }
+  .homecustom .scenarios { display: none; }
+  .scsel { display: block; width: 100%; }
+  .homewide.customopen > .panel:first-child, .homewide.customopen > .panel:last-child, .home:has(.customopen) .hero .tag { display: none; }
+  .homecustom .scard.ckopt { padding: 5px 8px; }
 }
 
 /* ---- tablet / phone portrait ---- */
