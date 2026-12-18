@@ -14,11 +14,12 @@ import { rankDaily } from '../server/backend';
 
 const rollsOf = (s0: any, seedBots: number, maxRolls: number) => {
   let s = s0; const lv: any = {}; s.players.forEach((_: any, i: number) => (lv[i] = 'smart')); const rnd = botRng(seedBots);
-  const out: number[] = []; let n = 0;
+  const out: number[] = []; let n = 0; let alch = false;
   while (s.phase !== 'over' && out.length < maxRolls && n++ < 20000) {
     const st = nextBotStep(s, lv, rnd)!; const before = s;
     s = (apply(s, st.action) as any).state;
-    if (st.action.type === 'roll') out.push(s.dice[0] + s.dice[1]);
+    if ((st.action as any).card === 'alchemy') alch = true; // Alchemist: the player picks the dice, so that roll is play-dependent by design
+    if (st.action.type === 'roll') { if (!alch) out.push(s.dice[0] + s.dice[1]); else out.push(-1); alch = false; }
   }
   return out;
 };
@@ -42,7 +43,8 @@ describe('daily game', () => {
       const { state } = buildDaily(date);
       const r1 = rollsOf(state, 1, 25), r2 = rollsOf(state, 999, 25);
       expect(r1.length).toBeGreaterThan(10);
-      expect(r2.slice(0, r1.length)).toEqual(r1.slice(0, r2.length));
+      const n = Math.min(r1.length, r2.length);
+      for (let i = 0; i < n; i++) if (r1[i] !== -1 && r2[i] !== -1) expect(r2[i]).toBe(r1[i]);
     }
   });
   it('how far in the game you land varies by date, and nobody is about to win', () => {
@@ -113,8 +115,9 @@ describe('daily game', () => {
     const dates = Object.keys(plan as any);
     expect(dates.length).toBeGreaterThanOrEqual(90);
     for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.7);
-    const a = buildDaily('2026-12-17'), b = buildDaily('2026-12-17');
-    expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)['2026-12-17'].turn); expect(a).toBe(b);
+    const first = dates.sort()[0];
+    const a = buildDaily(first), b = buildDaily(first);
+    expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)[first].turn); expect(a).toBe(b);
   });
   it('robber steals are deterministic: the Nth steal draws the same card no matter what else happened (main rng differs)', () => {
     const { state } = buildDaily('2026-12-17');

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { COMMODITIES, COSTS, longestRoadLength, RESOURCES, SCENARIOS, ckBankRatio, goldDue, knightReach, legalPortEdges, legalRoad, legalSetupRoad, legalSetupSettlement, legalSetupShip, legalShip, legalSettlement, pirateHexes, portsPlayer, recruitSpots, robberHexes, setupPlayer, setupRound, shipMoveOptions, tradeRatio } from '@/engine';
 import type { Action, Card as CardKind, Cards, ClientState, GameState, Hand, ProgressCard, Resource } from '@/engine';
@@ -16,8 +16,9 @@ import { handDensity } from '@/lib/handfit';
 import { endTurnWarning, isWideMap, lineStatus, nextHint } from '@/lib/sfui';
 import Winner from './Winner';
 import GameFx, { useDiceShuffle } from './Fx';
-import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, Stat } from './Icons';
+import { CardsIcon, DevIcon, ArmyIcon, ShieldIcon, RoadIcon, ProgressIcon, ShipIcon, Stat } from './Icons';
 import Hud from './Hud';
+import PlayerSheet from './PlayerSheet';
 
 type Mode = null | 'road' | 'ship' | 'settlement' | 'city' | 'moveShip';
 type Victim = { hex: number; kind: 'robber' | 'pirate'; via?: number };
@@ -207,6 +208,25 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   // which build buttons have anywhere to build (disable the rest — no dead-end tap)
   const [buildNote, setBuildNote] = useState('');
   useEffect(() => { if (!buildNote) return; const t = setTimeout(() => setBuildNote(''), 2600); return () => clearTimeout(t); }, [buildNote]);
+  // a trade between two OTHER players (or watched as a spectator) just completed: brief non-blocking confirmation, since the log is behind a sheet on phones
+  const [tradeNote, setTradeNote] = useState('');
+  const lastTrade = useRef<{ t: NonNullable<typeof s.trade>; log: number } | null>(null);
+  useEffect(() => {
+    const prev = lastTrade.current;
+    if (prev && !s.trade) {
+      const line = s.log[s.log.length - 1] ?? '';
+      const m = s.log.length > prev.log ? /^(.+) trades with (.+)\.$/.exec(line) : null;
+      const nm = (n: string) => n.replace(/ \(bot\)$/, '');
+      const pa = m && s.players.findIndex(x => x.name === m[2]);
+      if (m && pa !== null && pa >= 0 && me !== prev.t.from && me !== pa) {
+        const c = (h: Partial<Record<string, number>>) => Object.entries(h).filter(([, n]) => n).map(([k, n]) => `${n} ${(RES_NAME[k] ?? k).toLowerCase()}`).join(' + ');
+        const r = prev.t.responses[pa];
+        setTradeNote(`${nm(m[1])} traded ${r?.kind === 'counter' ? '' : `${c(prev.t.give)} for ${c(prev.t.get)} `}with ${nm(m[2])}`);
+      }
+    }
+    lastTrade.current = s.trade ? { t: s.trade, log: s.log.length } : null;
+  }, [s.trade, s.log, s.players, me]);
+  useEffect(() => { if (!tradeNote) return; const t = setTimeout(() => setTradeNote(''), 3200); return () => clearTimeout(t); }, [tradeNote]);
   const spotOk = useMemo(() => {
     const none = { road: false, ship: false, settlement: false, city: false };
     if (!myTurn || !bp) return none;
@@ -316,6 +336,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {room.stall && s.phase !== 'over' && s.players[room.stall.seat] && <StallBanner room={room} send={send} />}
       {error && <div className="toast" data-testid="toast">{error}</div>}
       {!error && buildNote && <div className="toast hint" data-testid="build-note" role="status">{buildNote}</div>}
+      {!error && !buildNote && tradeNote && <div className="toast hint" data-testid="trade-note" role="status">{tradeNote}</div>}
 
       {/* scenario state chips + contextual controls: road/ship toggle, move-ship, pirate-to-frame, wonders */}
       {sc && (
@@ -413,6 +434,8 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
   const cur = s.phase === 'setup' ? setupPlayer(s as unknown as GameState) : s.current;
   const wonderOf = (id: number) => s.sf.wonders?.tiles.find(t => t.owner === id);
   const playersRef = useRef<HTMLDivElement>(null);
+  const [sheetId, setSheetId] = useState<number | null>(null); // X-026: tapped tile -> public stats sheet
+  const closeSheet = useCallback(() => setSheetId(null), []);
   // C&K phones: publish the real strip height so the barbarian HUD / board sit below it (V-003)
   useEffect(() => {
     const el = playersRef.current; const gv = el?.closest('.gv') as HTMLElement | null;
@@ -434,7 +457,7 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
         const ckb = s.ck ? ckPlayerBits(s, p.id) : null;
         const roadLen = longestRoadLength(s as unknown as GameState, p.id);
         return (
-          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ ['--pc' as string]: p.color }} data-testid={`player-${p.id}`}>
+          <div key={p.id} className={'pp' + (cur === p.id ? ' cur' : '') + (s.me === p.id ? ' me' : '')} style={{ ['--pc' as string]: p.color }} data-testid={`player-${p.id}`} role="button" tabIndex={0} aria-label={`${p.name}: show stats`} onClick={() => setSheetId(p.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheetId(p.id); } }}>
             <div className="ptag" style={{ background: p.color }}>
               <span className="vp" title="Victory points">{p.vp}</span>
               <span className="pn" title={p.name}>{p.name.replace(/ \(bot\)$/, '')}{/ \(bot\)$/.test(p.name) && <span aria-label="bot"> 🤖</span>}{s.me === p.id && <span className="you"> (you)</span>}</span>
@@ -442,20 +465,20 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
               {s.pp && (s.pp.p1 === p.id || s.pp.p2 === p.id) && <span className={'ppmark' + (s.pp.p1 === p.id ? ' p1' : ' p2')} data-testid={`marker-${s.pp.p1 === p.id ? 'p1' : 'p2'}`} title={s.pp.p1 === p.id ? 'Player 1: rolls, trades with everyone, builds' : 'Player 2: acts after player 1 — bank trade and building only'}>{s.pp.p1 === p.id ? 'P1' : 'P2'}</span>}
             </div>
             <div className="ps">
-              <Stat icon={<CardsIcon />} n={p.handCount} label="Cards in hand" testid={`cards-${p.id}`} />
+              <Stat icon={<CardsIcon flat />} n={p.handCount} label="Cards in hand" testid={`cards-${p.id}`} />
               {ckb
-                ? <Stat icon={<ProgressIcon />} n={ckb.progress} label="Progress cards" testid={`pc-${p.id}`} />
-                : <Stat icon={<DevIcon />} n={p.devCount} label="Development cards" testid={`devs-${p.id}`} />}
+                ? <Stat icon={<ProgressIcon flat />} n={ckb.progress} label="Progress cards" testid={`pc-${p.id}`} />
+                : <Stat icon={<DevIcon flat />} n={p.devCount} label="Development cards" testid={`devs-${p.id}`} />}
               {ckb
-                ? <Stat icon={<ShieldIcon />} n={`${ckb.active}/${ckb.total}`} label="Active knight strength / total" hold={s.largestArmy.holder === p.id} testid={`ks-${p.id}`} />
-                : <Stat icon={<ArmyIcon />} n={p.knightsPlayed} label="Knights played (army)" hold={s.largestArmy.holder === p.id} testid={`army-${p.id}`} />}
-              <Stat icon={<RoadIcon />} n={roadLen} label="Longest road length" hold={s.longestRoad.holder === p.id} testid={`road-${p.id}`} />
+                ? <Stat icon={<ShieldIcon flat />} n={`${ckb.active}/${ckb.total}`} label="Active knight strength / total" hold={s.largestArmy.holder === p.id} testid={`ks-${p.id}`} />
+                : <Stat icon={<ArmyIcon flat />} n={p.knightsPlayed} label="Knights played (army)" hold={s.largestArmy.holder === p.id} testid={`army-${p.id}`} />}
+              <Stat icon={<RoadIcon flat />} n={roadLen} label="Longest road length" hold={s.longestRoad.holder === p.id} testid={`road-${p.id}`} />
             </div>
             {((ckb && (ckb.tokens > 0 || s.ck?.merchant?.owner === p.id)) || s.scenario !== 'base' || bonus > 0 || cloth !== undefined || w || fort || line?.hasFort) && (
               <div className="px">
                 {ckb && ckb.tokens > 0 && <span title="Defender of Catan tokens">⭐{ckb.tokens}</span>}
                 {s.ck?.merchant?.owner === p.id && <span title="Controls the merchant (+1 VP)" data-testid={`merchant-${p.id}`}>💰</span>}
-                {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`}>⛵ {ships}</span>}
+                {s.scenario !== 'base' && <span title="Ships on the board" data-testid={`ships-${p.id}`} aria-label={`Ships on the board: ${ships}`}><ShipIcon size={12} /> {ships}</span>}
                 {bonus > 0 && <span title="Bonus VP (island / token)" data-testid={`bonus-${p.id}`}>🎖️ +{bonus}</span>}
                 {cloth !== undefined && <span title="Cloth tokens (2 = 1 VP)" data-testid={`cloth-${p.id}`}>🧵 {cloth}</span>}
                 {w && <span title={`Wonder: ${w.id}, level ${w.level}/4`} data-testid={`wonder-lvl-${p.id}`}>🏛️ {w.level}/4</span>}
@@ -469,6 +492,7 @@ function Players({ s, room, chipLabel }: { s: ClientState; room: RoomView; chipL
           </div>
         );
       })}
+      {sheetId !== null && s.players[sheetId] && <PlayerSheet s={s} id={sheetId} online={room.seats[sheetId].online} isCurrent={cur === sheetId && s.phase !== 'over'} onClose={closeSheet} />}
     </div>
   );
 }
@@ -713,7 +737,7 @@ function Dice({ d, ev }: { d: [number, number]; ev?: string | null }) {
 
 function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | null; act: (a: Action) => void; onCounter: () => void }) {
   const [col, setCol] = useState(false);
-  const t = s.trade; if (!t || me === null) return null;
+  const t = s.trade; if (!t) return null;
   const from = s.players[t.from];
   const chev = <button className="tb-chev" data-testid="trade-collapse" aria-label={col ? 'Expand offer' : 'Collapse offer'} aria-expanded={!col} onClick={() => setCol(!col)}>{col ? '▾' : '▴'}</button>;
   if (me === t.from) {
@@ -739,7 +763,23 @@ function TradeBanner({ s, me, act, onCounter }: { s: ClientState; me: number | n
       </div>
     );
   }
-  if (!t.to.includes(me)) return <div className="tradeban"><b>{from.name}</b> is trading with others.</div>;
+  if (me === null || !t.to.includes(me)) { // spectators and players not asked: watch the offer read-only
+    const nm = (p: number) => s.players[p].name.replace(/ \(bot\)$/, '');
+    return (
+      <div className="tradeban watching" data-testid="trade-watch">
+        <div className="tb-head tb-one"><div className="tb-line"><span className="dot" style={{ background: from.color }} aria-label={from.name} /><b className="tb-from">{nm(t.from)}</b><span className="tb-arrow red" aria-label="gives">⬆</span><CardRow h={t.give} small /><span className="tb-arrow green" aria-label="wants">⬇</span><CardRow h={t.get} small /></div>{chev}</div>
+        {!col && <div className="tb-resps tb-inline">
+          {t.to.map(p => { const r = t.responses[p]; return (
+            <div key={p} className="resp" style={{ borderLeftColor: s.players[p].color }}><b><span className="dot" style={{ background: s.players[p].color }} />{nm(p)}</b>
+              {!r && <span className="hint">…</span>}
+              {r?.kind === 'reject' && <span className="no">declined</span>}
+              {r?.kind === 'accept' && <span className="yes">accepted</span>}
+              {r?.kind === 'counter' && <span className="yes">counter: <CardRow h={r.give!} small /> ⇄ <CardRow h={r.get!} small /></span>}
+            </div>); })}
+        </div>}
+      </div>
+    );
+  }
   const r = t.responses[me]; const hand = allCards(s.players[me]);
   const need = kindsOf(s).filter(k => hand[k] < (t.get[k] ?? 0));
   const can = need.length === 0;

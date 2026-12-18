@@ -4,7 +4,7 @@ import { autoMove } from '../engine/auto';
 import { SBP_ACTIONS } from '../engine/p56';
 import { apply } from '../engine/game';
 import { defaultDiscard, devPlays, legalActions, pendingActors, robberVictims, tradeResponses } from './legal';
-import { Rnd, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, SPOT_W, TRADE_W, sumP, total, vertexPips } from './common';
+import { Rnd, roadAdvance, siteDistances, emptyRes, missing, pickBy, pipOf, portsAt, production, RES_W, SPOT_W, TRADE_W, sumP, total, vertexPips } from './common';
 import { sfDecide } from './sf';
 import { ckPreMain, ckRespondPick, ckAlchemyPick } from './ck';
 import { ckSmartPre } from './cksmart';
@@ -58,13 +58,36 @@ function bestFutureSpot(s: GameState, p: number, smart: boolean, extraRoadEdge?:
   }
   return best;
 }
+/** Road score. A road that brings no currently-legal settlement site closer scores -1 (never worth building unless another reason applies, e.g. Longest Road). */
 function roadScore(s: GameState, p: number, e: number, smart: boolean): number {
-  let sc = bestFutureSpot(s, p, smart, e);
+  const adv = roadAdvance(s, p, e, v => spotValue(s, p, v, smart));
+  if (adv <= 0) return -1;
+  let sc = Math.max(adv, bestFutureSpot(s, p, smart, e));
   const ed = s.board.edges[e];
   // reward reaching new vertices (not retracing)
   const touches = (v: number) => s.board.vertices[v].edges.some(x => s.roads[x] === p) || s.buildings[v]?.owner === p;
   if (!(touches(ed.a) && touches(ed.b))) sc += 0.5;
   return sc;
+}
+/** Does any legal road of mine bring a currently-legal settlement site closer? */
+function anyAdvancingRoad(s: GameState, p: number, roads: { edge: number }[], smart: boolean): boolean {
+  const db = siteDistances(s, p);
+  return db.size > 0 && roads.some(a => roadAdvance(s, p, a.edge, v => spotValue(s, p, v, smart), db) > 0);
+}
+/** Road extending my longest road the most (Longest Road bid); ties broken by the usual road score. */
+function longestRoadPick(s: GameState, p: number, roads: { edge: number }[], smart: boolean): { edge: number } {
+  const lenAfter = (e: number) => longestRoadLength({ ...s, roads: s.roads.map((r, i) => (i === e ? p : r)) }, p);
+  let best = roads[0], bs = -Infinity;
+  for (const a of roads) { const sc = lenAfter(a.edge) * 20 + roadScore(s, p, a.edge, smart); if (sc > bs) { bs = sc; best = a; } }
+  return best;
+}
+
+/** Road Building is only worth playing when a free road would advance toward a legal settlement site (or the Longest Road bid is on). */
+function rbUseful(s: GameState, p: number): boolean {
+  const edges = s.board.edges.filter(e => legalRoad(s, p, e.id)).map(e => ({ edge: e.id }));
+  if (anyAdvancingRoad(s, p, edges, true)) return true;
+  const myLen = longestRoadLength(s, p);
+  return s.longestRoad.holder !== p && myLen >= 3 && myLen + 2 >= Math.max(5, s.longestRoad.length + 1);
 }
 
 // ---------- target planning ----------
@@ -178,7 +201,7 @@ function chooseSetup(s: GameState, p: number, level: BotLevel, rnd: Rnd): Action
     const g = { board: s.board, buildings: s.buildings, roads: s.roads };
     let sc = 0;
     for (const cand of [w, ...s.board.vertices[w].neighbors]) if (cand !== last && legalSettlement(g, p, cand, false)) sc = Math.max(sc, spotValue(s, p, cand, smart));
-    sc += rnd() * 0.01;
+    sc += roadAdvance(s, p, e, v => spotValue(s, p, v, smart)) * 0.02 + rnd() * 0.01; // tie-break toward any legal site within 4 edges
     if (sc > bs) { bs = sc; best = e; }
   }
   return { type: 'placeRoad', edge: best };
@@ -202,7 +225,7 @@ function smartMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action {
       if (armyGain || robberGain(s, p) >= 3 || me.dev.knight >= 2) return k;
     }
     const rb = plays.find(a => a.type === 'playRoadBuilding');
-    if (rb && !sets.length && roadCount(s, p) <= 12 && !(cities.length && missing(hand, COSTS.city) === 0)) return rb;
+    if (rb && !sets.length && roadCount(s, p) <= 12 && !(cities.length && missing(hand, COSTS.city) === 0) && rbUseful(s, p)) return rb;
     if (plays.some(a => a.type === 'playYearOfPlenty')) {
       const g = pickGoal(s, p);
       if (g) {
@@ -240,13 +263,13 @@ function smartMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action {
   if (roads.length) {
     const best = pickBy(roads, a => roadScore(s, p, a.edge, true));
     const noSpot = !legalSpots(s, p, true).length && count(s, p, 'settlement') < 5;
-    const bestSc = roadScore(s, p, best.edge, true);
-    const cur = bestFutureSpot(s, p, true);
+    const advances = roadScore(s, p, best.edge, true) > 0; // leads toward a currently-legal settlement site
     // longest-road push
     const myLen = longestRoadLength(s, p);
     const lr = s.longestRoad.holder !== p && myLen >= 3 && myLen + 1 >= Math.max(5, s.longestRoad.length + 1);
-    if ((noSpot && bestSc > cur + 0.2 && hand.brick + hand.lumber >= 2 && (hand.brick >= 1)) || lr) return best;
-    if (noSpot && bestSc > cur + 0.2 && goal?.goal === 'road') return best;
+    if (noSpot && advances && hand.brick + hand.lumber >= 2 && hand.brick >= 1) return best;
+    if (lr) return longestRoadPick(s, p, roads, true) as typeof best;
+    if (noSpot && advances && goal?.goal === 'road') return best;
   }
 
   // player trade: offer a fair swap for the card the next build is missing (max 1 per turn, none while an offer is open)
@@ -294,7 +317,10 @@ function greedyMain(s: GameState, p: number, legal: Action[], rnd: Rnd): Action 
   const cities = of('buildCity'); if (cities.length) return pickBy(cities, a => spotValue(s, p, a.vertex, false));
   const buy = of('buyDev')[0]; if (buy) return buy;
   const roads = of('placeRoad');
-  if (roads.length && roadCount(s, p) < 12 && !legalSpots(s, p, true).length && count(s, p, 'settlement') < 5) return pickBy(roads, a => roadScore(s, p, a.edge, false) + rnd() * 0.5);
+  if (roads.length && roadCount(s, p) < 12 && !legalSpots(s, p, true).length && count(s, p, 'settlement') < 5) {
+    const r = pickBy(roads, a => roadScore(s, p, a.edge, false) + rnd() * 0.5);
+    if (roadScore(s, p, r.edge, false) > 0) return r; // only toward a legal settlement site
+  }
   // naive 4:1 (or whatever ratio) conversion of a big pile into something missing for the next goal
   const g = pickGoal(s, p);
   if (g) {

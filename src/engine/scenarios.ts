@@ -85,8 +85,8 @@ export const SCENARIOS: Record<Exclude<ScenarioId, 'base'>, ScenarioDef> = {
     id: 'desert', name: 'Through the Desert', vp: 14,
     blurb: 'A desert splits the big island. Explore the land strip and the islands to the east for +2 VP each.',
     map: [
-      'a a D 0 0 0 ~',
-      'a D 0 0 0 ~ ~',
+      '1 1 D 0 0 0 ~',
+      '1 D 0 0 0 ~ ~',
       'D D 0 0 0 ~ 2',
       '~ ~ 0 0 ~ ~ 2',
       '~ ~ ~ ~ ~ 3 ~',

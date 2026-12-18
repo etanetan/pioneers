@@ -112,6 +112,8 @@ function buildDailyUncached(date: string, known?: { variant: number; turn: numbe
     }
     if (accepted) break;
   }
+  // A stale precomputed plan (bot behaviour changed since it was made) never reaches its recorded turn: search live instead of failing.
+  if (known && !best) return buildDailyUncached(date, undefined, saltIn);
   const pick = best ?? (closest ? { s: closest.s, wr: 0, variant: 0 } : null);
   if (!pick) throw new Error('daily: no start position');
   pick.s.log = pick.s.log.slice(-30);
