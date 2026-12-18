@@ -783,6 +783,7 @@ function step(s: GameState, a: Action): string | null {
           s.buildings[a.vertex] = { owner: p, kind: 'city' };
           s.setup.step = 'road'; s.setup.lastVertex = a.vertex;
           s.log.push(`${s.players[p].name} places a city.`);
+          islandBonus(s, p, a.vertex, true); // the starting city counts as settled land: no new-island bonus for the next settlement on this island
           for (const h of s.board.vertices[a.vertex].hexes) {
             const t = s.board.hexes[h].terrain;
             if (t === 'gold') { oweGold(s, p, 1); continue; } // gold: 1 resource of choice (never a commodity)

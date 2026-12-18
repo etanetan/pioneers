@@ -10,6 +10,8 @@ import {
   legalSetupSettlement, legalSetupShip, legalSettlement, legalShip, legalRoad, shipMoveOptions, longestRoadLength, publicVP, totalVP, tradeRatio, viewFor,
   edgeSea, edgeLand, edgeCoastal, vertexLand, vertexRegion, shipCount, actorFor, total,
 } from '../src/engine';
+import { nextBotStep, botRng } from '../src/bots';
+import type { BotLevel } from '../src/bots';
 
 // ---------- helpers ----------
 const NAMES = ['A', 'B', 'C', 'D'];
@@ -777,3 +779,20 @@ function yShape(s: S) {
   }
   throw new Error('no Y shape');
 }
+
+describe('new-island bonus + C&K starting city', () => {
+  it('SF-020: after setup every starting piece (incl. the C&K round-2 CITY) has its island registered, so no later same-island settlement earns the bonus', () => {
+    for (const ck of [false, true]) for (const seed of [900, 901, 902, 903]) {
+      let s: S = newGame(seed, NAMES.slice(0, 3), { scenario: 'fourIslands', ck });
+      const lv: Record<number, BotLevel> = { 0: 'smart', 1: 'smart', 2: 'greedy' }; const rnd = botRng(seed);
+      let guard = 0;
+      while (s.phase === 'setup' && guard++ < 100) s = must(s, nextBotStep(s, lv, rnd)!.action); // bots spread over several islands
+      expect(s.phase).not.toBe('setup');
+      for (const [v, b] of Object.entries(s.buildings)) {
+        if (!b) continue;
+        expect(s.sf.regions[b.owner], `ck=${ck} seed=${seed} vertex ${v}`).toContain(vertexRegion(s.board, Number(v)));
+      }
+      expect(s.sf.bonusVertices ?? []).toEqual([]); // setup never earns (or marks) the island bonus
+    }
+  });
+});
