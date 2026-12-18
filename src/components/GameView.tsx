@@ -323,7 +323,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <GameFx s={s} me={me} />
-      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} />
+      <Hud dismissKey={[panel, sheet, rulesOpen, ckTab, flow, victim, devPick, !!s.trade, s.phase].join('|')} s={s} code={room.code} mine={mine} onRules={sc ? () => setRulesOpen(true) : undefined} scenarioName={sc ? SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name : undefined} >
+        <div className="hs-row"><span>Lobby</span><a className="chip" data-testid="home-link" href="/" title="Leave this screen — you keep your seat and can rejoin from the lobby">🏠 Back to lobby</a></div>
+        {me !== null && s.phase !== 'over' && <div className="hs-row"><span>Give up seat</span><button className="chip warn" data-testid="leave-game" title="A bot takes your seat" onClick={() => { if (confirm('Leave this game? A bot will take your seat and you can\'t come back.')) { send({ t: 'leave' }); location.href = '/'; } }}>🚪 Leave game</button></div>}
+      </Hud>
       <div className="promptbox">
         <div className="sr-only" data-testid="prompt" role="status">{prompt}</div>
         {s.phase !== 'over' && !(mustAct && mine && hand) && (botThink
@@ -337,9 +340,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
         {me !== null && room.reshuffle && (() => { const v = room.reshuffle!, voted = v.votes.includes(me); return <button className={'chip' + (voted ? ' warn' : '')} data-testid="reshuffle" title="Vote to reshuffle the map and numbers (needs every player)" onClick={() => send({ t: 'reshuffle' })}>🔀 Reshuffle {v.votes.length}/{v.needed}{voted ? ' ✓' : ''}</button>; })()}
-        <a className="chip" data-testid="home-link" href="/" title="Back to lobby (you stay seated — rejoin from the lobby)" aria-label="Back to lobby">🏠</a>
         <Timer room={room} />
-        {me !== null && s.phase !== 'over' && <button className="chip" data-testid="leave-game" title="Leave the game (a bot takes your seat)" onClick={() => { if (confirm('Leave this game? A bot will take your seat and you can\'t come back.')) { send({ t: 'leave' }); location.href = '/'; } }}>🚪 Leave</button>}
         {!connected && <div className="chip warn reconn" data-testid="reconnecting">Reconnecting…</div>}
       </div>
       </div>
