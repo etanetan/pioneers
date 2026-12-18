@@ -652,6 +652,7 @@ function islandBonus(s: GameState, p: number, v: number, setup: boolean) {
   if (s.sf.regions[p].includes(r)) return;
   s.sf.regions[p].push(r);
   if (!setup && s.sf.islandBonus > 0) { s.sf.bonus[p] += s.sf.islandBonus; s.log.push(`${s.players[p].name} settles a new island: +${s.sf.islandBonus} VP.`); }
+  if (!setup && s.sf.islandBonus > 0) (s.sf.bonusVertices ??= []).push(v);
 }
 
 export function robberHexes(s: GameState): number[] {

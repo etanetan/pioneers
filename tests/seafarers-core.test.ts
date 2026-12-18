@@ -491,6 +491,7 @@ describe('Harbours, starting settlements, Road Building, goals [CN3083 p.3]', ()
     // one VP short: no win
     const sh = blank(); const w2 = pickVertex(sh, onIsland(sh, 1)); sh.sf.ships[seaEdgesAt(sh, w2.id)[0]] = 0; sh.sf.bonus[0] = sh.vpTarget - 4; fund(sh, 0, { brick: 1, lumber: 1, wool: 1, grain: 1 });
     expect(must(sh, { type: 'placeSettlement', vertex: w2.id }).winner).toBeNull();
+    expect(won.sf.bonusVertices).toContain(w.id); // the earning settlement is remembered for the permanent +2 board marker
   });
 });
 

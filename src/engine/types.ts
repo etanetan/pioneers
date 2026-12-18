@@ -147,6 +147,8 @@ export interface SfState {
   regions: number[][];
   /** VP awarded for the first settlement in each new region (0 = none) */
   islandBonus: number;
+  /** vertices whose settlement earned the new-island bonus (kept for the permanent '+2' board marker) */
+  bonusVertices?: number[];
   /** phase to return to once all gold picks are made */
   afterGold: Phase;
   /** picks in `gold` that came from the C&K Aqueduct (UI label only) */

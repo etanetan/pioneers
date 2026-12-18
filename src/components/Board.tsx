@@ -464,6 +464,11 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
                 ? <><polygon points={`${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 3} y={y + 2} width={6} height={8} rx={1} fill="#000" fillOpacity={0.28} /></>
                 : <><polygon points={`${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 12} y={y - 2} width={5} height={6} rx={1} fill="#000" fillOpacity={0.28} /><rect x={x + 2} y={y - 2} width={5} height={13} rx={1} fill="#000" fillOpacity={0.28} /></>}</>
               : <><circle cx={x} cy={y} r={22} fill="#fff" fillOpacity={0.01} /><circle cx={x} cy={y} r={15} fill="#fff" fillOpacity={0.4} className="pulse" /><polygon points={settle} fill={col} fillOpacity={0.9} stroke="#fff" strokeWidth={3} strokeLinejoin="round" className="pulse" /></>}
+            {bd && sf.islandBonus > 0 && (sf.bonusVertices ?? []).includes(v.id) && <g data-testid={`island-bonus-${v.id}`}>
+              <title>{`New island bonus (+${sf.islandBonus} VP)`}</title>
+              <circle cx={x + 15} cy={y - 19} r={10.5} fill="#e0a319" stroke="#fff" strokeWidth={2.2} />
+              <text x={x + 15} y={y - 15.4} textAnchor="middle" fontSize={10} fontWeight={900} fill="#2a2216">+{sf.islandBonus}</text>
+            </g>}
             {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x + 5},${y - 34}) scale(0.58)`}>
               <title>{`Metropolis (${bd.metropolis})`}</title>
               {/* a small star crowning the roof peak: dark outline + white rim keep it readable on any player colour; track colour inside */}
