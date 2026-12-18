@@ -148,6 +148,8 @@ export interface SfState {
   islandBonus: number;
   /** phase to return to once all gold picks are made */
   afterGold: Phase;
+  /** picks in `gold` that came from the C&K Aqueduct (UI label only) */
+  aq?: Record<number, number>;
   /** pirate piece exists in this scenario */
   pirateInPlay: boolean;
   /** gold picks still owed: player -> number of cards */
@@ -207,6 +209,8 @@ export interface GameState {
   seed: number; rng: number;
   /** Optional separate dice stream (Daily game): when set, dice rolls never touch `rng`, so everyone sees the same rolls. */
   diceRng?: number;
+  /** Daily game: separate stream for robber/pirate steals, so the Nth steal of a game draws the same random number for everyone. */
+  stealRng?: number;
   scenario: ScenarioId;
   board: Board;
   players: Player[];

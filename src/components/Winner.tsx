@@ -46,6 +46,7 @@ function DailyResult({ s, room }: { s: ClientState; room: RoomView }) {
   return <div className="wn-daily" data-testid="daily-result">
     <pre style={{ whiteSpace: 'pre-wrap', margin: '0 0 8px', font: 'inherit' }}>{text}</pre>
     <button className="cta" data-testid="daily-share" onClick={share}>{copied ? 'Copied!' : 'Share result'}</button>
+    <a className="link" data-testid="daily-best" href={`/daily/best/${room.code}`} style={{ display: 'inline-block', marginLeft: 10 }}>💡 See a strong line</a>
     <DailyBoard showMode={false} refreshKey={1} />
   </div>;
 }

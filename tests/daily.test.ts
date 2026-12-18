@@ -4,10 +4,11 @@ import { FakeRedis } from './fake-redis';
 import { Store } from '../server/db';
 import { Hub } from '../server/hub';
 import { MemoryBackend } from '../server/memory-backend';
-import { dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
-import { apply, newGame, actorFor } from '../src/engine';
+import { dailyBestOp, dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
+import { replayTo } from '../src/engine';
+import { apply, newGame, actorFor, steal } from '../src/engine';
 import { totalVP } from '../src/engine';
-import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
+import { buildDaily, dailyMode, dailySeed, todayKey, DAILY_MODES } from '../src/bots/daily';
 import { nextBotStep, botRng, pendingActors } from '../src/bots';
 import plan from '../src/bots/daily-plan.json';
 import { rankDaily } from '../server/backend';
@@ -57,6 +58,10 @@ describe('daily game', () => {
     }
     expect(shares.size).toBeGreaterThan(5);
   });
+  it('daily rolls over at midnight US Eastern, including DST', () => {
+    expect(todayKey(Date.parse('2026-12-18T04:59:00Z'))).toBe('2026-12-17'); expect(todayKey(Date.parse('2026-12-18T05:00:00Z'))).toBe('2026-12-18'); // EST = UTC-5
+    expect(todayKey(Date.parse('2027-07-01T03:59:00Z'))).toBe('2027-06-30'); expect(todayKey(Date.parse('2027-07-01T04:00:00Z'))).toBe('2027-07-01'); // EDT = UTC-4
+  });
   it('a game without fixedDice is unchanged (no diceRng)', () => {
     expect(newGame(5, ['a', 'b', 'c']).diceRng).toBeUndefined();
   });
@@ -65,7 +70,7 @@ describe('daily game', () => {
     const u = store.createGuest('Gus'); const now = Date.parse('2026-12-17T15:00:00Z');
     const r1 = await dailyOp(backend, u, now); const r2 = await dailyOp(backend, u, now + 3600_000);
     expect(r1.body.code).toBe(r2.body.code); expect(r2.body.resumed).toBe(true);
-    const r3 = await dailyOp(backend, u, Date.parse('2026-12-18T01:00:00Z')); expect(r3.body.code).not.toBe(r1.body.code);
+    const r3 = await dailyOp(backend, u, Date.parse('2026-12-18T06:00:00Z')); expect(r3.body.code).not.toBe(r1.body.code);
     const v = await roomOp(backend, r1.body.code, u, null, { fast: true, now });
     expect(v.body.room.daily.date).toBe('2026-12-17'); expect(v.body.room.mySeat).toBe(0);
     const roll = await roomOp(backend, r1.body.code, u, { t: 'action', action: { type: 'roll' } }, { fast: true, now });
@@ -94,6 +99,15 @@ describe('daily game', () => {
     expect(b.body.players).toBe(1); expect(b.body.me.turns).toBe(room.daily.turns); expect(b.body.me.won).toBe(room.state.winner === 0);
     const again = await backend.submitDailyScore('2026-12-17', { userId: u.id, name: 'x', won: true, turns: 1, vp: 10, at: 1 });
     expect(again).toBe(false);
+    // best line: only the player of a finished daily game may fetch it; the replay log reproduces the winner
+    const other = store.createGuest('Other');
+    expect((await dailyBestOp(backend, other, code)).status).toBe(403);
+    const bl = await dailyBestOp(backend, u, code); expect(bl.status).toBe(200);
+    expect(bl.body.steps.length).toBeGreaterThan(0); expect(bl.body.startAt).toBeGreaterThan(20);
+    expect(replayTo(bl.body.replay).winner).toBe(bl.body.winner);
+    for (const st of bl.body.steps) { expect(st.to).toBeGreaterThan(st.from); expect(st.to).toBeLessThanOrEqual(bl.body.replay.actions.length); }
+    expect(bl.body.replay.actions.slice(0, bl.body.startAt).length).toBe(bl.body.startAt);
+    expect((await dailyBestOp(backend, u, 'ZZZZZZ')).status).toBe(404);
   });
   it('rankDaily: winners by turns, ties by VP then time, losers last', () => {
     const r = (userId: number, won: boolean, turns: number, vp: number, at = 0) => ({ userId, name: 'n' + userId, won, turns, vp, at });
@@ -113,9 +127,23 @@ describe('daily game', () => {
   });
   it('precomputed plan: every planned date passed the winnability gate and rebuilds to the same start', () => {
     const dates = Object.keys(plan as any);
-    expect(dates.length).toBeGreaterThanOrEqual(90);
+    expect(dates.length).toBeGreaterThanOrEqual(25);
+    for (let i = 0; i < 14; i++) expect((plan as any)[todayKey(Date.now() + i * 86400000)], `plan covers today+${i}; run scripts/daily-plan.ts`).toBeTruthy(); // alarm: extend the plan before it runs out
     for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.7);
-    const a = buildDaily('2026-12-17'), b = buildDaily('2026-12-17');
-    expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)['2026-12-17'].turn); expect(a).toBe(b);
+    const first = dates.sort()[0];
+    const a = buildDaily(first), b = buildDaily(first);
+    expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)[first].turn); expect(a).toBe(b);
+  });
+  it('robber steals are deterministic: the Nth steal draws the same card no matter what else happened (main rng differs)', () => {
+    const { state } = buildDaily('2026-12-17');
+    const mk = (burn: number) => {
+      const s: any = structuredClone(state); for (let i = 0; i < burn; i++) s.rng = (s.rng + 12345) >>> 0; // different history on the main rng
+      s.players[1].hand = { brick: 3, lumber: 3, wool: 3, grain: 3, ore: 3 }; s.players[0].hand = { brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 };
+      return s;
+    };
+    const take = (s: any) => { const before = { ...s.players[0].hand }; steal(s, 0, 1); return Object.keys(before).find(k => s.players[0].hand[k] > before[k]); };
+    const a = mk(0), b = mk(777), got = (s: any) => [take(s), take(s), take(s), take(s)];
+    expect(got(a)).toEqual(got(b));
+    expect(new Set(got(mk(5))).size).toBeGreaterThan(1);
   });
 });

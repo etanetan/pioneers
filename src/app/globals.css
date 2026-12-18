@@ -1108,6 +1108,10 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
 .vchip small { font-size: 12px; font-weight: 700; opacity: .7; }
 .vchip.vx { min-width: 44px; padding: 0; justify-content: center; }
 
+/* Hand cards are art-only like colonist (name stays in title/aria-label) */
+.hand .card-label { display: none; }
+.hand .card-art { flex: 1; display: flex; align-items: center; justify-content: center; }
+
 /* ---- X-025: flat player tiles — dark walnut card, flat cream icon + bold number cells (no coins) ---- */
 .gv.gv.gv .players .pp { --cut: #2b2316; background: #2b2316; color: #f6ecd2; border: 1.5px solid #4a3d28; border-top: 4px solid var(--pc); border-radius: 10px; box-shadow: 0 2px 0 #1b150b, 0 3px 8px #0004; padding: 2px 3px 3px; }
 .gv.gv.gv .players .pp.cur { box-shadow: 0 0 0 2.5px #ffb02e, 0 2px 0 #1b150b, 0 5px 14px #0005; border-color: #6b5835; }
@@ -1148,6 +1152,12 @@ button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #
   .gv.gv.gv[data-many] .players .ps .stat + .stat { border-left: 1px solid rgba(246, 236, 210, .16); }
 }
 .wn-chip .sico { display: inline-block; vertical-align: -3px; }
+/* placement cancel chip inside the hint pill (44px tap area via ::after) */
+.hintline { display: inline-flex; align-items: center; gap: 6px; }
+.hintline .hinttx { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hintline .hintx { pointer-events: auto; position: relative; flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 0; background: #e8720c; color: #fff; font-size: 12px; font-weight: 900; line-height: 20px; cursor: pointer; }
+.hintline .hintx::after { content: ""; position: absolute; inset: -12px; }
+.gv.gv.gv .hintline .hintx { min-width: 0; min-height: 0; width: 20px; height: 20px; }
 
 /* ---- C&K city improvements: desktop dock + phone entry points (X-030) ---- */
 .ckrow1 { display: flex; align-items: center; gap: 6px; pointer-events: none; } .ckrow1 > * { pointer-events: auto; }

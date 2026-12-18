@@ -170,6 +170,21 @@ describe('api rooms (serverless roomOp)', () => {
     expect(after.room.deadline).toBe(t0 + 61_000 + 60_000);
   });
 
+  it('leaving mid-game hands the seat to a bot; last human leaving deletes the room', async () => {
+    const b = new MemoryBackend();
+    const a = await newUser(b, 'LeaverA'); const c = await newUser(b, 'StayerC');
+    const code = (await createRoomOp(b, a.u, { maxPlayers: 3, bots: 1 })).body.code;
+    await roomOp(b, code, c.u, { t: 'join' });
+    expect((await roomOp(b, code, a.u, { t: 'start' })).body.error).toBeFalsy();
+    const left = await roomOp(b, code, a.u, { t: 'leave' });
+    expect(left.body.gone).toBeFalsy();
+    const view = (await roomOp(b, code, c.u, null)).body.room;
+    expect(view.status).toBe('playing');
+    expect(view.seats.filter((s: any) => s.bot).length).toBe(2);
+    expect(view.hostSeat).not.toBeNull();
+    expect((await roomOp(b, code, c.u, { t: 'leave' })).body.gone).toBe(true);
+  });
+
   it('leave deletes an empty room; missing room is 404/gone; bad codes are rejected', async () => {
     const b = new MemoryBackend();
     const host = await newUser(b, 'HostL');

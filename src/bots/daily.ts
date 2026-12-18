@@ -2,7 +2,7 @@ import { GameState, ScenarioId, apply, newGame, totalVP } from '../engine';
 import { BotLevel, botRng, nextBotStep } from './index';
 import plan from './daily-plan.json';
 
-/** Daily game: same mode, board, bots and dice for everyone on a given date (UTC). You take seat 0 mid-game and race for the fewest turns. */
+/** Daily game: same mode, board, bots and dice for everyone on a given date (US Eastern). You take seat 0 mid-game and race for the fewest turns. */
 export interface DailyMode { id: string; label: string; scenario: ScenarioId; ck: boolean; players: number; vp?: number }
 export const DAILY_MODES: DailyMode[] = [
   { id: 'base3', label: 'Classic · 3 players', scenario: 'base', ck: false, players: 3 },
@@ -15,7 +15,7 @@ export const DAILY_MODES: DailyMode[] = [
 ];
 /** How far in the game you land varies by date: the bots play until the leader holds this share of the VP target (50-80%), so some days
  *  are mid-game, some are a late-game sprint. Min rounds and a round cap keep odd days sane. */
-export const DAILY_PROGRESS_MIN = 0.5, DAILY_PROGRESS_MAX = 0.8;
+export const DAILY_PROGRESS_MIN = 0.4, DAILY_PROGRESS_MAX = 0.6;
 export const DAILY_MIN_ROUNDS = 6, DAILY_MAX_ROUNDS = 40;
 /** Never start the human when someone is already within this many VP of winning. */
 export const DAILY_MAX_LEAD_GAP = 2;
@@ -24,7 +24,10 @@ export const dailyProgress = (date: string): number => DAILY_PROGRESS_MIN + ((ha
 export const DAILY_BOT_LEVEL: BotLevel = 'smart';
 
 export function isDateKey(d: unknown): d is string { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d); }
-export const todayKey = (now = Date.now()): string => new Date(now).toISOString().slice(0, 10);
+/** The daily rolls over at midnight US Eastern (handles DST). */
+export const DAILY_TZ = 'America/New_York';
+const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: DAILY_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const todayKey = (now = Date.now()): string => ymd.format(new Date(now));
 
 function hash(str: string): number {
   let h = 2166136261;
@@ -47,8 +50,8 @@ export const DAILY_CFG = { variants: 24 };
 export const DAILY_MIN_WINRATE = 0.7, DAILY_PLAYOUTS = 16, DAILY_MAX_TRIES = 4, DAILY_MAX_DEFICIT = 2;
 
 /** Share of playouts a smart bot wins from seat 0 (proxy for "winnable with good play"). Opponents are smart bots too. */
-export function dailyWinRate(s0: GameState, playouts = DAILY_PLAYOUTS, stopAt = Infinity): number {
-  const lv: Record<number, BotLevel> = {}; s0.players.forEach((_, i) => (lv[i] = DAILY_BOT_LEVEL));
+export function dailyWinRate(s0: GameState, playouts = DAILY_PLAYOUTS, stopAt = Infinity, seat0: BotLevel = DAILY_BOT_LEVEL): number {
+  const lv: Record<number, BotLevel> = {}; s0.players.forEach((_, i) => (lv[i] = i === 0 ? seat0 : DAILY_BOT_LEVEL));
   let wins = 0;
   for (let k = 0; k < playouts; k++) {
     let s = s0; const rnd = botRng(1000 + k * 17);
@@ -62,11 +65,21 @@ export function dailyWinRate(s0: GameState, playouts = DAILY_PLAYOUTS, stopAt = 
   return wins / playouts;
 }
 
+/** Margin for human error: besides a smart bot winning >= DAILY_MIN_WINRATE, a sloppier "greedy" bot in your seat must still win >= DAILY_MIN_SLOPPY_WINRATE.
+ *  Returned as one number: min(smart, greedy * MIN/MIN_SLOPPY), so `>= DAILY_MIN_WINRATE` means both gates pass. */
+export const DAILY_MIN_SLOPPY_WINRATE = 0.4;
+export function dailyGate(s0: GameState): number {
+  const smart = dailyWinRate(s0, DAILY_PLAYOUTS, Math.ceil(DAILY_MIN_WINRATE * DAILY_PLAYOUTS));
+  if (smart < DAILY_MIN_WINRATE) return smart;
+  const sloppy = dailyWinRate(s0, DAILY_PLAYOUTS, Math.ceil(DAILY_MIN_SLOPPY_WINRATE * DAILY_PLAYOUTS), 'greedy');
+  return Math.min(smart, sloppy * (DAILY_MIN_WINRATE / DAILY_MIN_SLOPPY_WINRATE));
+}
+
 /** Precomputed by scripts/daily-plan.ts: date -> which warm-up variant and which turn counter gave a winnable start. Dates not in the plan are searched live (slow, seconds). */
 export type Plan = Record<string, { variant: number; turn: number; wr: number; salt?: number }>;
 const cache = new Map<string, ReturnType<typeof buildDailyUncached>>();
 /** Build the day's starting position (memoised per date). */
-export function buildDaily(date: string) { let r = cache.get(date); if (!r) { r = buildDailyUncached(date, (plan as Plan)[date]); cache.set(date, r); if (cache.size > 8) cache.delete(cache.keys().next().value!); } return r; }
+export function buildDaily(date: string) { let r = cache.get(date); if (!r) { r = buildDailyUncached(date, (plan as Plan)[date], 0, !(plan as Plan)[date]); cache.set(date, r); if (cache.size > 8) cache.delete(cache.keys().next().value!); } return r; }
 
 /** Live search, ignoring the precomputed plan (used by scripts/daily-plan.ts). */
 export const searchDaily = (date: string, salt = 0) => buildDailyUncached(date, undefined, salt);
@@ -74,7 +87,7 @@ export const searchDaily = (date: string, salt = 0) => buildDailyUncached(date, 
 /** Bots play every seat until the date's target depth; from there, the first seat-0 turn where a smart bot would win >= DAILY_MIN_WINRATE of the time becomes your start.
  *  The warm-up is replayed with a different bot RNG ("variant") when a start isn't winnable, so the board and dice stay the same but the position changes.
  *  If no variant passes, the most winnable start found is used. Deterministic in `date`. */
-function buildDailyUncached(date: string, known?: { variant: number; turn: number; wr: number; salt?: number }, saltIn = 0): { state: GameState; mode: DailyMode; seed: number; progress: number; winRate: number; variant: number; turn: number; salt: number } {
+function buildDailyUncached(date: string, known?: { variant: number; turn: number; wr: number; salt?: number }, saltIn = 0, quick = false): { state: GameState; mode: DailyMode; seed: number; progress: number; winRate: number; variant: number; turn: number; salt: number } {
   const salt = known?.salt ?? saltIn, mode = dailyMode(date), seed = dailySeed(date, salt), progress = dailyProgress(date);
   let best: { s: GameState; wr: number; variant: number } | null = null, closest: { s: GameState; gap: number } | null = null;
   for (let variant = known ? known.variant : 0; variant < (known ? known.variant + 1 : DAILY_CFG.variants); variant++) {
@@ -96,7 +109,7 @@ function buildDailyUncached(date: string, known?: { variant: number; turn: numbe
           // cheap prefilter: you must not start well behind the leader; then confirm with playouts
           if (!closest || vps[0] - lead > closest.gap) closest = { s, gap: vps[0] - lead };
           if (vps[0] >= lead - DAILY_MAX_DEFICIT) {
-            const wr = dailyWinRate(s, DAILY_PLAYOUTS, Math.ceil(DAILY_MIN_WINRATE * DAILY_PLAYOUTS)); tries++;
+            const wr = quick ? DAILY_MIN_WINRATE : dailyGate(s); tries++; // quick = date not in the plan: no playouts (those take minutes), just the VP prefilter
             if (!best || wr > best.wr) best = { s, wr, variant };
             if (wr >= DAILY_MIN_WINRATE) accepted = true;
           }
@@ -113,7 +126,7 @@ function buildDailyUncached(date: string, known?: { variant: number; turn: numbe
     if (accepted) break;
   }
   // A stale precomputed plan (bot behaviour changed since it was made) never reaches its recorded turn: search live instead of failing.
-  if (known && !best) return buildDailyUncached(date, undefined, saltIn);
+  if (known && !best) return buildDailyUncached(date, undefined, saltIn, true);
   const pick = best ?? (closest ? { s: closest.s, wr: 0, variant: 0 } : null);
   if (!pick) throw new Error('daily: no start position');
   pick.s.log = pick.s.log.slice(-30);

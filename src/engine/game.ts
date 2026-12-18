@@ -33,7 +33,7 @@ export interface GameOptions { /** Daily game: roll dice from a separate seeded 
 /** Seafarers scenarios the engine can combine with Cities & Knights (CN3087 p.12 recommends newShores + desert; fourIslands works but is discouraged there). */
 export const CK_SF_SCENARIOS: ScenarioId[] = ['newShores', 'desert', 'fourIslands'];
 /** Scenarios offered with Cities & Knights in the lobby (the two CN3087 p.12 recommends); fourIslands/fog stay disabled there. */
-export const CK_LOBBY_SCENARIOS: ScenarioId[] = ['newShores', 'desert'];
+export const CK_LOBBY_SCENARIOS: ScenarioId[] = ['newShores', 'fourIslands', 'desert'];
 /** Victory target for a C&K game: 13 on the base board, scenario VP + 2 for the Seafarers combo. */
 export const ckVpTarget = (scenario: ScenarioId): number => (scenario === 'base' ? 13 : SCENARIOS[scenario].vp + 2);
 
@@ -78,6 +78,12 @@ function dieRoll(s: GameState, n = 6): number {
   const h = { rng: s.diceRng }; const v = randInt(h, n); s.diceRng = h.rng; return v;
 }
 
+/** Index into a stolen-from hand: uses the dedicated steal stream when the game has one (Daily), else the main rng. */
+export function stealPick(s: GameState, n: number): number {
+  if (s.stealRng === undefined) return randInt(s, n);
+  const h = { rng: s.stealRng }; const v = randInt(h, n); s.stealRng = h.rng; return v;
+}
+
 export function newGame(seed: number, names: string[], opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2-6 players');
   const sc = opts.scenario ?? 'base';
@@ -105,7 +111,7 @@ export function newGame(seed: number, names: string[], opts: GameOptions = {}): 
     s.board = b.board; s.robber = b.robber ?? -1; pirate = b.pirate; fogHexes = b.fogHexes; fogNumbers = b.fogNumbers;
     s.vpTarget = opts.vpTarget ?? def.vp;
   }
-  if (opts.fixedDice !== undefined) s.diceRng = (opts.fixedDice ^ 0x9e3779b9) >>> 0;
+  if (opts.fixedDice !== undefined) { s.diceRng = (opts.fixedDice ^ 0x9e3779b9) >>> 0; s.stealRng = (opts.fixedDice ^ 0x85ebca6b) >>> 0; }
   s.buildings = s.board.vertices.map(() => null);
   s.roads = s.board.edges.map(() => null);
   s.sf = emptySf(s.board.edges.length, names.length);
@@ -686,7 +692,7 @@ export function anyFreeRoute(s: GameState, p: number, only: 'road' | 'ship' | nu
 export function steal(s: GameState, thief: number, victim: number) {
   const pool: Card[] = [];
   for (const c of cardsList(s)) for (let i = 0; i < cardCount(s, victim, c); i++) pool.push(c);
-  const c = pool[randInt(s, pool.length)];
+  const c = pool[stealPick(s, pool.length)];
   changeCards(s, victim, { [c]: -1 }); changeCards(s, thief, { [c]: 1 });
   s.log.push(`${s.players[thief].name} steals a card from ${s.players[victim].name}.`);
 }
@@ -1218,7 +1224,8 @@ function ckRoll(s: GameState) {
     const goldOwed = new Set(Object.keys(s.sf.gold).map(Number));
     // Aqueduct (science level 3, CN3087 p.8): a player who received no cards in the Production phase takes 1 resource of their
     // choice (not on a 7). Reuses the gold pick: the player chooses the resource in phase 'gold'.
-    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id] || goldOwed.has(p.id))) oweGold(s, p.id, 1);
+    s.sf.aq = {};
+    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id] || goldOwed.has(p.id))) { oweGold(s, p.id, 1); s.sf.aq[p.id] = 1; }
     for (const k of Object.keys(s.sf.gold)) if (goldDue(s, Number(k)) === 0) delete s.sf.gold[Number(k)];
     if (Object.keys(s.sf.gold).length && (s.phase as string) !== 'gold') { s.sf.afterGold = 'main'; s.phase = 'gold'; }
   }

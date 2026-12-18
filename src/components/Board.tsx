@@ -412,7 +412,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
         }
         return (
           <g key={e.id} data-testid={`edge-${e.id}`} data-kind="road" style={{ cursor: 'pointer' }}>
-            <line {...l} stroke="#fff" strokeOpacity={0.22} strokeWidth={16} strokeLinecap="round" /><line {...l} stroke={myColor} strokeOpacity={0.75} strokeWidth={7} strokeLinecap="round" className="pulse" />
+            <line {...l} stroke="transparent" strokeWidth={24} strokeLinecap="round" /><line {...l} stroke="#fff" strokeWidth={12} strokeLinecap="round" className="pulse" /><line {...l} stroke={myColor} strokeOpacity={0.55} strokeWidth={8} strokeLinecap="round" className="pulse" />
           </g>
         );
       })}
@@ -461,7 +461,7 @@ export default function Board({ s, myColor, vertexSpots, edgeSpots, hexSpots, on
               {bd.kind === 'settlement'
                 ? <><polygon points={`${x - 12},${y - 4} ${x},${y - 16} ${x + 12},${y - 4}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 3} y={y + 2} width={6} height={8} rx={1} fill="#000" fillOpacity={0.28} /></>
                 : <><polygon points={`${x - 7},${y - 18} ${x + 5},${y - 26} ${x + 16},${y - 18}`} fill="#fff" fillOpacity={0.3} /><rect x={x - 12} y={y - 2} width={5} height={6} rx={1} fill="#000" fillOpacity={0.28} /><rect x={x + 2} y={y - 2} width={5} height={13} rx={1} fill="#000" fillOpacity={0.28} /></>}</>
-              : <><circle cx={x} cy={y} r={14} fill="#fff" fillOpacity={0.22} /><polygon points={settle} fill={col} fillOpacity={0.7} stroke="#fff" strokeWidth={2} strokeLinejoin="round" className="pulse" /></>}
+              : <><circle cx={x} cy={y} r={22} fill="#fff" fillOpacity={0.01} /><circle cx={x} cy={y} r={15} fill="#fff" fillOpacity={0.4} className="pulse" /><polygon points={settle} fill={col} fillOpacity={0.9} stroke="#fff" strokeWidth={3} strokeLinejoin="round" className="pulse" /></>}
             {bd?.metropolis && <g data-testid={`metropolis-${v.id}`} transform={`translate(${x},${y - 26}) scale(1.45) translate(${-x},${-(y - 26)})`}>
               <path d={`M${x - 11},${y - 29} l4,-9 l7,6 l7,-6 l4,9 Z`} fill={TRACK_COLOR[bd.metropolis]} stroke="#fff" strokeWidth={2} strokeLinejoin="round" />
               <circle cx={x} cy={y - 24} r={0.1} />
