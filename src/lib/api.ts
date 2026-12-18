@@ -150,9 +150,9 @@ export function useRoom(code: string, enabled = true) {
         const first = await fetch(`/api/ably-token?code=${encodeURIComponent(c)}`, { cache: 'no-store' });
         if (!first.ok || !aliveRef.current) return; // 503 = realtime not configured
         let firstTok: any = await first.json();
-        const Ably = await import('ably');
+        const { createClient } = await import('@ably/pubsub-device');
         if (!aliveRef.current) return;
-        const client = new Ably.Realtime({
+        const client = createClient({
           authCallback: (_p: any, cb: any) => {
             if (firstTok) { const t = firstTok; firstTok = null; cb(null, t); return; }
             fetch(`/api/ably-token?code=${encodeURIComponent(c)}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error('token'))).then(t => cb(null, t), e => cb(e, null));
