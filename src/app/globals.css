@@ -30,6 +30,12 @@ input:focus { outline: none; border-color: #e8720c; }
 .tab { background: #ece2c8; padding: 6px 12px; border: 2px solid #d5c39d; color: #4a3c26; box-shadow: none; }
 .tab.on { background: #e8720c; border-color: #c75f0e; color: #fff; box-shadow: 0 2px 0 #a84a00; }
 .badge { background: #ece2c8; color: #4a3c26; font-size: 11px; padding: 1px 7px; border-radius: 10px; margin-left: 6px; font-weight: 700; }
+.row-wrap { position: relative; }
+.row-wrap .row-link { margin-right: 0; padding-right: 36px; }
+.row-wrap .row-x { box-shadow: none; min-height: 0; margin: 0; position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #8a7a5a; font-size: 14px; line-height: 1; cursor: pointer; opacity: 0; }
+.row-wrap .row-x:active:not(:disabled) { transform: translateY(-50%); box-shadow: none; background: #ecd9b0; }
+.row-wrap:focus-within .row-x, .row-wrap .row-x:focus-visible { opacity: 1; }
+@media (hover: none) { .row-wrap .row-x { opacity: .6; width: 44px; height: 44px; right: 0; font-size: 16px; } }
 .row-link { display: block; background: #fffdf6; border: 2px solid #e2d3b1; border-radius: 10px; padding: 8px 10px; text-decoration: none; color: #2a2216; margin: 3px 0; }
 .joinrow, .invite { display: flex; gap: 6px; } .joinrow input, .invite input { flex: 1; min-width: 0; }
 .seat { display: flex; align-items: center; gap: 8px; background: #fffdf6; border: 2px solid #e2d3b1; border-radius: 10px; padding: 8px 10px; margin: 2px 0; }
@@ -527,6 +533,8 @@ input:focus { outline: none; border-color: #e8720c; }
   .link:hover:not(:disabled) { background: none; color: #5e3008; }
   .tab:hover:not(:disabled):not(.on) { background: #e3d6b8; }
   .row-link:hover { border-color: #d9a25a; }
+  .row-wrap:hover .row-x { opacity: .75; }
+  .row-wrap .row-x:hover:not(:disabled) { opacity: 1; background: #f3e3c0; color: #8a2a1a; }
   .card.click:hover { transform: translateY(-4px); }
   .dev.click:hover { transform: translateY(-5px); }
   .act:hover:not(:disabled) { background: #fff7e0; transform: translateY(-1px); box-shadow: 0 5px 0 #bfa97c; }

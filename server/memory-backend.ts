@@ -11,6 +11,7 @@ interface MemState {
   rooms: Map<string, string>;
   seen: Map<string, Record<number, number>>;
   mine: Map<number, Set<string>>;
+  hidden?: Map<number, Set<string>>;
   pub: Set<string>;
   hits: Map<string, { n: number; until: number }>;
   idem: Map<string, number>;
@@ -89,7 +90,14 @@ export class MemoryBackend implements Backend {
     return out;
   }
   async listPublic(): Promise<string[]> { return this.listIndex([...this.s.pub], c => this.s.pub.delete(c)); }
-  async listMine(userId: number): Promise<string[]> { const set = this.s.mine.get(userId); return set ? this.listIndex([...set], c => set.delete(c)) : []; }
+  async listMine(userId: number): Promise<string[]> {
+    const set = this.s.mine.get(userId); const hid = this.s.hidden?.get(userId);
+    return set ? this.listIndex([...set].filter(c => !hid?.has(c)), c => set.delete(c)) : [];
+  }
+  async hideMine(userId: number, code: string): Promise<void> {
+    const h = (this.s.hidden ??= new Map()); let set = h.get(userId); if (!set) h.set(userId, set = new Set()); set.add(code);
+    this.s.mine.get(userId)?.delete(code);
+  }
   async hit(key: string, windowSec: number): Promise<number> {
     const now = Date.now(); let h = this.s.hits.get(key);
     if (!h || h.until <= now) { if (this.s.hits.size > 5000) for (const [k, v] of this.s.hits) if (v.until <= now) this.s.hits.delete(k); this.s.hits.set(key, h = { n: 0, until: now + windowSec * 1000 }); }

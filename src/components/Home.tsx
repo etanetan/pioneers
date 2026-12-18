@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api, useMe } from '@/lib/api';
+import { api, apiDelete, useMe } from '@/lib/api';
 import AuthForm from './Auth';
 import ScenarioPicker, { CkOption, ModePicker, scenarioVp, ckAllowed, scenarioName } from './ScenarioPicker';
 import { ckVpTarget, hasScenario56, SCENARIOS, CK_LOBBY_SCENARIOS } from '@/engine';
@@ -24,6 +24,12 @@ export default function Home() {
     else if (vp === 15) setVp(10);
   };
   const chooseScenario = (s: ScenarioId) => { setScenario(s); if (!ckAllowed(s, maxPlayers)) setCk(false); };
+  const removeMine = async (c: string) => {
+    const before = mine;
+    setMine(m => m.filter(x => x.code !== c));
+    const r = await apiDelete(`/api/rooms/mine/${c}`);
+    if (r.error) setMine(before);
+  };
   useEffect(() => {
     const load = async () => { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
     load(); const t = setInterval(load, 4000); return () => clearInterval(t);
@@ -95,7 +101,13 @@ export default function Home() {
             {!me.isGuest && <p className="hint">{me.games} games · {me.wins} wins</p>}
             <h3>Your games</h3>
             {mine.length === 0 && <p className="hint">None yet.</p>}
-            {mine.map(g => <a key={g.code} className="row-link" href={`/room/${g.code}`}><b>{g.code}</b> {g.status} · {g.players.join(', ')}</a>)}
+            {mine.map(g => (
+              <div key={g.code} className="row-wrap" data-testid="mine-row" onKeyDown={e => { if (e.key === 'Delete') { e.preventDefault(); removeMine(g.code); } }}>
+                <a className="row-link" href={`/room/${g.code}`}><b>{g.code}</b> {g.status} · {g.players.join(', ')}</a>
+                <button type="button" className="row-x" data-testid={`mine-remove-${g.code}`} aria-label={`Remove game ${g.code} from your games`} title="Remove from your list (you can rejoin via its link)"
+                  onClick={e => { e.preventDefault(); e.stopPropagation(); removeMine(g.code); }}>✕</button>
+              </div>
+            ))}
             <h3>Public games</h3>
             {pubs.length === 0 && <p className="hint">No open public games.</p>}
             {pubs.map(g => <a key={g.code} className="row-link" href={`/join/${g.code}`}><b>{g.host}</b> {g.players}/{g.maxPlayers} · {g.scenarioName ?? 'Base game'} · {g.vpTarget} VP</a>)}
