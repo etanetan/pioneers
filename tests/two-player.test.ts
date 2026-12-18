@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   apply, newGame, autoMove, actorFor, GameState, Action, Hand, RESOURCES, setupPlayer, legalSettlement,
   publicVP, totalVP, count, roadCount, robberHexes, robberVictimsAt, robberProtected, discardLimit, tradeRatio, edgeLand,
+  SF_SCENARIOS, SCENARIOS, CK_LOBBY_SCENARIOS, ckVpTarget, ScenarioId,
 } from '../src/engine';
 import { playGame } from '../src/bots/sim';
 import { BotLevel, botRng, legalActions, nextBotStep, pendingActors } from '../src/bots';
@@ -95,9 +96,10 @@ describe('2P setup', () => {
     }
     for (const r of RESOURCES) expect(s.bank[r] + s.players.reduce((n, p) => n + p.hand[r], 0)).toBe(19);
   });
-  it('2P-SETUP-03 2-player + Seafarers scenario is rejected; 1 or 5 players rejected', () => {
-    expect(() => newGame(1, ['A', 'B'], { scenario: 'newShores' })).toThrow();
-    expect(() => newGame(1, ['A', 'B'], { scenario: 'newShores', ck: true })).toThrow();
+  it('2P-SETUP-03 2-player Seafarers is allowed (house rule); C&K only on the CK scenarios; 1 or 7 players rejected', () => {
+    expect(newGame(1, ['A', 'B'], { scenario: 'newShores' }).players.length).toBe(2);
+    expect(newGame(1, ['A', 'B'], { scenario: 'newShores', ck: true }).ck).not.toBeNull();
+    expect(() => newGame(1, ['A', 'B'], { scenario: 'tribe', ck: true })).toThrow();
     expect(() => newGame(1, ['A'])).toThrow();
     expect(() => newGame(1, ['A', 'B', 'C', 'D', 'E', 'F', 'G'])).toThrow();
   });
@@ -359,10 +361,10 @@ describe('2p bots', () => {
 });
 
 describe('2p hub + room service', () => {
-  it('2P-HUB-01 cleanSettings: 2 seats accepted, bots clamp to 1, scenario forced base, default VP 15', () => {
+  it('2P-HUB-01 cleanSettings: 2 seats accepted, bots clamp to 1, scenario kept, default VP 15', () => {
     expect(minPlayers(2)).toBe(2); expect(minPlayers(3)).toBe(3); expect(minPlayers(4)).toBe(3);
     const s = cleanSettings({ maxPlayers: 2, scenario: 'fourIslands', bots: 3 });
-    expect(s.maxPlayers).toBe(2); expect(s.scenario).toBe('base'); expect(s.bots).toBe(1); expect(s.vpTarget).toBe(15);
+    expect(s.maxPlayers).toBe(2); expect(s.scenario).toBe('fourIslands'); expect(s.bots).toBe(1); expect(s.vpTarget).toBe(15);
     expect(cleanSettings({ maxPlayers: 2, vpTarget: 12 }).vpTarget).toBe(12);
     expect(cleanSettings({ maxPlayers: 3 }, s).vpTarget).toBe(10);
     expect(cleanSettings({ maxPlayers: 4, vpTarget: 10, bots: 3 })).toMatchObject({ maxPlayers: 4, vpTarget: 10, bots: 3 });
@@ -451,5 +453,38 @@ describe('2p hub + room service', () => {
       steps++;
     }
     expect(steps).toBeGreaterThan(5);
+  });
+});
+
+describe('2-player Seafarers (house rule, docs/rules/seafarers.md s.6, ck.md s.14)', () => {
+  const SC = SF_SCENARIOS;
+  it('2P-SF-01 every scenario builds for 2 players with the 3-player map, scenario VP, 7-card limit and no Friendly Robber', () => {
+    for (const sc of SC) {
+      const s2 = newGame(5, ['A', 'B'], { scenario: sc }); const s3 = newGame(5, ['A', 'B', 'C'], { scenario: sc });
+      expect(s2.players.length).toBe(2);
+      expect(s2.board.hexes.length).toBe(s3.board.hexes.length);
+      expect(s2.vpTarget).toBe(SCENARIOS[sc as Exclude<ScenarioId, 'base'>].vp);
+      expect(discardLimit(s2)).toBe(7);
+      expect(robberProtected(s2, 0)).toBe(false); expect(robberProtected(s2, 1)).toBe(false);
+    }
+  });
+  it('2P-SF-02 2-player Seafarers + C&K: allowed for the CK scenarios, scenario VP + 2, 7-card limit', () => {
+    for (const sc of CK_LOBBY_SCENARIOS) {
+      const s = newGame(5, ['A', 'B'], { scenario: sc, ck: true });
+      expect(s.vpTarget).toBe(ckVpTarget(sc)); expect(discardLimit(s)).toBe(7); expect(robberProtected(s, 0)).toBe(false);
+    }
+    expect(() => newGame(1, ['A', 'B'], { scenario: 'cloth', ck: true })).toThrow();
+    expect(discardLimit(newGame(5, ['A', 'B']))).toBe(9); // plain base 2p keeps the 9-card rule
+  });
+  it('2P-SF-04 2-player Seafarers bot games finish with 0 illegal moves / stalls (with and without C&K)', () => {
+    for (const [sc, ck] of [['newShores', false], ['desert', false], ['newShores', true], ['desert', true], ['pirates', false]] as [ScenarioId, boolean][]) {
+      const r = playGame(11, ['smart', 'smart'], { scenario: sc, ck, maxTurns: 400 });
+      expect(r.illegal).toBe(0); expect(r.fallbacks).toBe(0); expect(r.capped).toBe(false); expect(r.winner).not.toBeNull();
+    }
+  });
+  it('2P-SF-03 cleanSettings keeps scenario + C&K for 2 seats and forces the combo VP', () => {
+    expect(cleanSettings({ maxPlayers: 2, scenario: 'newShores' })).toMatchObject({ maxPlayers: 2, scenario: 'newShores' });
+    expect(cleanSettings({ maxPlayers: 2, scenario: 'desert', ck: true })).toMatchObject({ scenario: 'desert', ck: true, vpTarget: ckVpTarget('desert') });
+    expect(cleanSettings({ maxPlayers: 2, scenario: 'fogIslands', ck: true }).ck).toBe(false);
   });
 });

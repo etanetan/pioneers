@@ -20,7 +20,7 @@ export default function Home() {
   const choosePlayers = (n: number) => {
     setMax(n); setBots(b => Math.min(b, n - 1));
     if (n >= 5 && !hasScenario56(scenario)) setScenario('base');
-    if (n === 2) { setScenario('base'); if (![10, 12, 15].includes(vp)) setVp(15); else if (maxPlayers !== 2 && vp === 10) setVp(15); }
+    if (n === 2) { if (![10, 12, 15].includes(vp)) setVp(15); else if (maxPlayers !== 2 && vp === 10) setVp(15); }
     else if (vp === 15) setVp(10);
   };
   const chooseScenario = (s: ScenarioId) => { setScenario(s); if (!ckAllowed(s, maxPlayers)) setCk(false); };
@@ -73,17 +73,19 @@ export default function Home() {
           <div className={'panel homecustom' + (customOpen ? ' open' : '')}>
             <button className="cta customtoggle" data-testid="custom-toggle" onClick={() => setCustomOpen(o => !o)}>Custom game <span>{customOpen ? '▴' : '▾'}</span></button>
             <h2>Custom game</h2>
-            <select className="scsel" data-testid="scenario-select" value={scenario} disabled={maxPlayers === 2} onChange={e => chooseScenario(e.target.value as ScenarioId)}>
+            <select className="scsel" data-testid="scenario-select" value={scenario} onChange={e => chooseScenario(e.target.value as ScenarioId)}>
               {(scenario === 'base' ? ['base' as ScenarioId] : (Object.keys(SCENARIOS) as ScenarioId[]).filter(id => !(ck && ckOk) || CK_LOBBY_SCENARIOS.includes(id))).map(id => <option key={id} value={id} disabled={maxPlayers >= 5 && id !== 'base' && !hasScenario56(id)}>{scenarioName(id)} · {scenarioVp(id)} VP</option>)}
             </select>
             <MapPreview scenario={scenario} players={maxPlayers} className="big phonepv" />
             <ModePicker scenario={scenario} ck={ck && ckOk} players={maxPlayers} onChange={m => { setScenario(m.scenario); setCk(m.ck); }} />
-            <ScenarioPicker ck={ck && ckOk} value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
-            <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'With 2 players Cities & Knights uses the base board only.' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
+            <ScenarioPicker ck={ck && ckOk} value={scenario} onChange={chooseScenario} players={maxPlayers} />
+            <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
             {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger board (30-hex base map, or the official Seafarers 5-6 maps); player 1 takes the turn, then player 2 (third seat to the left) builds and trades with the bank (official Paired Players; the older Special Building Phase is a lobby option). Base game, Cities & Knights (base board) or the reproduced Seafarers scenarios.</p>}
-            {maxPlayers === 2 && ck && <p className="hint" data-testid="two-player-ck-note">2-player Cities &amp; Knights (house rule): the rulebook is written for 3–4 players, so we play it as printed — 13 VP, 7-card limit (+2 per city wall), barbarians strength = all cities — with no Friendly Robber and no 9-card limit.</p>}
-            {maxPlayers === 2 && !ck && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
+            {maxPlayers === 2 && ck && scenario !== 'base' && <p className="hint" data-testid="two-player-sfck-note">2-player Seafarers + Cities &amp; Knights (house rule): the scenario map as for 3 players, scenario VP + 2, 7-card limit (+2 per city wall), barbarians strength = all cities — no Friendly Robber, no 9-card limit.</p>}
+            {maxPlayers === 2 && ck && scenario === 'base' && <p className="hint" data-testid="two-player-ck-note">2-player Cities &amp; Knights (house rule): the rulebook is written for 3–4 players, so we play it as printed — 13 VP, 7-card limit (+2 per city wall), barbarians strength = all cities — with no Friendly Robber and no 9-card limit.</p>}
+            {maxPlayers === 2 && !ck && scenario !== 'base' && <p className="hint" data-testid="two-player-sf-note">2-player Seafarers (house rule): the rulebook has no 2-player rules, so the scenario is played as printed for 3 players — same map and scenario VP target, 7-card limit — with no Friendly Robber and no 9-card limit.</p>}
+            {maxPlayers === 2 && !ck && scenario === 'base' && <p className="hint" data-testid="two-player-note">2-player variant: base board, Friendly Robber (opponents protected until they show 3+ VP), 9-card hand limit, 15 VP to win by default.</p>}
             {ck && ckOk
               ? <label>Victory points <b data-testid="scenario-vp">{ckVpTarget(scenario)} (Cities &amp; Knights{scenario === 'base' ? '' : `, scenario +2`})</b></label>
               : scenario === 'base'

@@ -82,7 +82,7 @@ export function cleanSettings(input: any, base: Settings = DEFAULTS): Settings {
     if (typeof input.beginnerBoard === 'boolean') s.beginnerBoard = input.beginnerBoard;
     if (typeof input.randomHarbors === 'boolean') s.randomHarbors = input.randomHarbors;
   }
-  if (s.maxPlayers === 2 || (s.maxPlayers >= 5 && !hasScenario56(s.scenario))) s.scenario = 'base'; // 2-player variant: base only; 5-6 players: base, C&K and the reproduced Seafarers 5-6 scenarios
+  if (s.maxPlayers >= 5 && !hasScenario56(s.scenario)) s.scenario = 'base'; // 5-6 players: base, C&K and the reproduced Seafarers 5-6 scenarios (2-4 players: every scenario; 2p Seafarers = house rule, docs/rules/seafarers.md)
   if (s.maxPlayers >= 5 && s.scenario !== 'base') { s.ck = false; s.classicSbp = false; } // Seafarers 5-6: no C&K combo, Paired Players only
   if (s.scenario !== 'base' && !CK_LOBBY_SCENARIOS.includes(s.scenario)) s.ck = false; // C&K: 2-4 players (2p = house rule, docs/rules/ck.md); base board or Heading for New Shores / Through the Desert (docs/rules/ck.md §11)
   if (s.ck) s.vpTarget = ckVpTarget(s.scenario); // C&K: 13 VP on the base board (CN3087 p.10), scenario VP + 2 in the Seafarers combo

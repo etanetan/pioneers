@@ -168,3 +168,24 @@ They are *not* copies of the printed maps. Consequences:
 ## 5. Engine bugs found while testing (fixed)
 - `finishSetupPiece` (game.ts): ships placed during setup stayed in `sf.shipsNew`, so the first player could not move their starting ship on turn 1 → cleared when setup completes.
 - `buildScenarioBoard` (scenarios.ts): the number-disc loop gave up after 4000 random attempts and then *accepted adjacent 6/8* (≈15 % of Four Islands boards) and ignored village discs / red gold on Cloth villages (≈20-25 % of Cloth boards) → rejection sampling now stops after 1500 tries and a swap-repair pass fixes all violations (adjacent reds, red gold, low numbers on forest/pasture, village discs).
+
+## 6. Two-player Seafarers (house rule)
+
+**Status: house rule.** The Seafarers booklets (CN3083) print scenarios for 3-4 players (5-6 via the extension) and say nothing about 2 players. Ethan asked for it, so `newGame(seed, [a, b], { scenario })` is allowed for every implemented scenario. We chose the smallest change: **play each scenario exactly as printed for 3 players** and do not carry over the base-game 2-player quirks (`docs/rules/2p.md`).
+
+| Topic | 2-player Seafarers |
+|---|---|
+| Map | the 3-player map, islands, harbours, number tokens and token pools (`scenarioDef(id, 2)` = the 3-4 player definition). Nothing in the engine is per-colour, so there are no "unused player" pieces |
+| Setup | standard snake order (A, B, B, A; Cloth for Catan's third round A, B, B, A, A, B), start regions, resources for the last setup settlement, Pirate Islands pre-placed settlement + ship per player |
+| Victory target | the scenario's printed target (New Shores 14, Four Islands 13, Fog Islands 12, Through the Desert 14, Forgotten Tribe 13, Cloth for Catan 14, Pirate Islands 12, Wonders 10, New World 12 - as in `SCENARIOS[id].vp`) |
+| Hand limit on a 7 | **7 cards** (not the base-2p 9) |
+| Friendly Robber | **off** (scenario games: robber/pirate as printed) |
+| Pirate / robber / gold / fog / ships / island bonus | as printed |
+| Pirate Islands dev deck | VP cards removed, as for 3 players (the 4-player replacement by Knights is not used) |
+| Pirate Islands fortresses | 2 of the 4 pirate islands get a fortress (random), as 3 players leave one island empty |
+
+Rules that mention other players, with exactly one opponent: pirate / robber steals (one victim, or none if no card/ship there); gold shortage (A1: first come first served); Cloth for Catan's village race and 5-empty-villages ending, Wonders (the first to build all 5 levels and "no opponent has a higher wonder level"), Forgotten Tribe tokens, the Pirate Islands fleet (hits whoever owns a building/ship on the stopped hex) all reference "any/each player" and work with one. Longest Route / Largest Army: unchanged (holder keeps ties).
+
+Lobby: 2 seats + bots clamp to 1 bot; the scenario list is not restricted for 2 players; the VP target shown is the scenario's. Tests: `tests/two-player.test.ts` (2P-SF-*). Bot sweeps: `scripts/sf2p-sweep.ts [games] [scenario...]` (every scenario x smart/greedy/random/mixed, plus C&K where allowed).
+
+**Not sure about / flagged:** (1) 2 players share the same board as 3, so each player has more room and fewer opponents to race for island bonuses - balance is untested beyond bot sweeps; (2) 14 VP in New Shores/Through the Desert may play long with 2 players; (3) Pirate Islands: with one opponent less, pirate raids hit only the two owners - fine, but the random fortress assignment leaves two islands unclaimed.

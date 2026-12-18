@@ -81,7 +81,7 @@ export const piratesWarshipCount = (s: GameState, p: number) => (s.sf.pirates?.w
 /** Called once from newGame: fill s.sf.pirates, prebuild 1 settlement + 1 ship per player, adjust the dev deck. */
 export function initPirates(s: GameState): void {
   const b = s.board; const n = s.players.length;
-  s.devDeck = n === 3 ? s.devDeck.filter(c => c !== 'victoryPoint') : s.devDeck.map(c => (c === 'victoryPoint' ? 'knight' : c));
+  s.devDeck = n <= 3 ? s.devDeck.filter(c => c !== 'victoryPoint') : s.devDeck.map(c => (c === 'victoryPoint' ? 'knight' : c));
   const cx = (h: { q: number; r: number }) => Math.sqrt(3) * (h.q + h.r / 2);
   const track = TRACK.map(([r, c]) => b.hexes.find(h => h.r === r && h.q === c - (r - (r & 1)) / 2 && h.terrain === 'sea')?.id).filter((x): x is number => x !== undefined);
   // one fortress + beachhead per pirate island: east-most hex, its top corner = fortress, SE corner = beachhead (2 edges apart along the coast)

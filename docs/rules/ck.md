@@ -325,7 +325,7 @@ Tests: `tests/ck-sf.test.ts`.
 
 ## 13. Two-player Cities & Knights (house rule)
 
-**Status: house rule.** CN3087 is written for 3-4 players (5-6 via the extension); there is no official 2-player C&K. Ethan asked for it, so the engine allows `newGame(seed, [a, b], { ck: true })` on the base board (Seafarers + 2 players stays blocked, with or without C&K). Where the printed rules do not say, we chose the smallest change.
+**Status: house rule.** CN3087 is written for 3-4 players (5-6 via the extension); there is no official 2-player C&K. Ethan asked for it, so the engine allows `newGame(seed, [a, b], { ck: true })` on the base board (Seafarers + 2 players: see section 14). Where the printed rules do not say, we chose the smallest change.
 
 **Default ruleset: play the printed C&K rules with 2 players, and do NOT apply the 2-player *base* variant quirks.**
 
@@ -363,3 +363,11 @@ Implementation: `isTwoPlayer` quirks (`robberProtected`, `discardLimit`) apply o
 Tests: `tests/ck2p.test.ts` (creation, setup, every card above with one opponent, attack outcomes, hub rules, bot sweeps). Bot sweeps: `scripts/ck2p-sweep.ts`.
 
 **Not sure about / flagged:** (1) the barbarian "both lose a city at 0/0" is harsh with 2 players (the first attack often hits both); we keep it as printed. (2) We did not add a Friendly-Robber-like safety for the opening; the robber only starts after the first attack. (3) 13 VP may be quicker/slower with 2 players than with 3-4; nobody has play-tested the balance beyond bot sweeps.
+
+## 14. Two-player Seafarers + Cities & Knights (house rule)
+
+**Status: house rule**, a combination of two house rules: 2-player C&K (section 13) and 2-player Seafarers (`docs/rules/seafarers.md` section 6). `newGame(seed, [a, b], { scenario, ck: true })` is allowed for the scenarios `CK_LOBBY_SCENARIOS` permits for 3-4 players (Heading for New Shores, The Four Islands, Through the Desert). Fog, Forgotten Tribe, Cloth, Pirate Islands, Wonders and New World stay unavailable with C&K (as at 3-4 players, section 11).
+
+Ruleset = section 11 (combo as for 3-4 players: scenario VP + 2, robber and pirate wait on the barbarian track and enter after the first attack, no dev cards) + section 13 (hand limit 7, +2 per city wall; no Friendly Robber; barbarian strength = all cities of both players; every "other players" progress card as in the section 13 table). Map = the 3-player scenario map. `twoPlayerBase` (game.ts) is false whenever C&K is on or the scenario is not `base`, so the 9-card limit and Friendly Robber exist only in plain 2-player base games.
+
+**Not sure about / flagged:** barbarian "both lose at 0/0" is as harsh as in section 13, and on the larger island maps (more cities spread across islands, ships needed to expand) the 13-16 VP targets are untested for balance beyond bot sweeps.
