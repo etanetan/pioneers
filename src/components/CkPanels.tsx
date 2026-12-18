@@ -49,7 +49,7 @@ function ShipSvg() {
   );
 }
 
-export function CkHud({ s, onOpen }: { s: ClientState; onOpen: () => void }) {
+export function CkHud({ s, onOpen, onImprove, dot, children }: { s: ClientState; onOpen: () => void; onImprove?: () => void; dot?: boolean; children?: React.ReactNode }) {
   const ck = s.ck!; const g = s as unknown as GameState;
   const barb = ckBarbarianStrength(g), def = ckTotalDefenderStrength(g);
   const [flash, setFlash] = useState<string[] | null>(null);
@@ -63,6 +63,7 @@ export function CkHud({ s, onOpen }: { s: ClientState; onOpen: () => void }) {
   }, [ck.attacks]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="cktop" data-testid="ck-hud">
+      <div className="ckrow1">
       <button type="button" className="ckhud" onClick={onOpen} aria-label="Barbarians and knights" data-testid="ck-hud-btn">
         <span className="btrack" data-testid="barbarian-track" data-pos={ck.barbarian} title={`Barbarian ship: space ${ck.barbarian} of ${CK_BARBARIAN_TRACK}`}>
           {Array.from({ length: CK_BARBARIAN_TRACK + 1 }).map((_, i) => (
@@ -74,7 +75,84 @@ export function CkHud({ s, onOpen }: { s: ClientState; onOpen: () => void }) {
         <span className={'bstr' + (barb > def ? ' bad' : ' ok')} data-testid="barb-strength" title="Barbarian strength (cities) vs defenders (active knights)">🏰 {barb} <b>vs</b> 🛡 {def}</span>
         <EventDie face={ck.eventDie} red={ck.redDie} />
       </button>
+      {onImprove && <button type="button" className="ck-imp-btn" onClick={onImprove} aria-label="City improvements" title="City improvements" data-testid="ck-improve-btn">🏙️<ImproveDot on={!!dot} /></button>}
+      </div>
+      {children}
       {flash && <div className="atkflash" data-testid="attack-flash">{flash.map((l, i) => <div key={i}>{l}</div>)}</div>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ city improvements: shared info, desktop dock, phone menu rows
+export type ImproveInfo = { t: Improvement; lvl: number; c: Commodity; cost: number; have: number; can: boolean; takes: boolean; pick: boolean; holder: number | null };
+/** Per-track improvement state for seat `me` (same legality as the engine's improveCity: a city, enough commodities, a free city for a metropolis). */
+export function ckImproveInfo(s: ClientState, me: number | null, myTurn: boolean): { rows: ImproveInfo[]; live: boolean; hasCity: boolean; any: boolean } {
+  const empty = { rows: [] as ImproveInfo[], live: false, hasCity: false, any: false };
+  if (!s.ck || me === null || !s.players[me]?.comm) return empty;
+  const g = s as unknown as GameState; const ck = s.ck; const comm = s.players[me].comm!;
+  const live = myTurn && (s.phase === 'main' || s.phase === 'sbp');
+  const hasCity = s.buildings.some(b => b && b.owner === me && b.kind === 'city');
+  const rows = TRACKS.map(t => {
+    const lvl = ck.improvements[me][t]; const c = CK_TRACK_COMMODITY[t]; const cost = lvl + 1;
+    const hv = ckMetropolisAt(g, t); const holder = hv >= 0 ? s.buildings[hv]!.owner : null;
+    const takes = (lvl + 1 === 4 && holder === null) || (lvl + 1 === 5 && (holder === null || (holder !== me && ck.improvements[holder][t] < 5)));
+    const free = takes && lvl < 5 ? ckFreeCities(g, me).length : 1;
+    const can = live && hasCity && lvl < 5 && comm[c] >= cost && free > 0;
+    return { t, lvl, c, cost, have: comm[c], can, takes, pick: takes && free > 1, holder };
+  });
+  return { rows, live, hasCity, any: s.phase === 'main' && rows.some(r => r.can) };
+}
+/** Small gold dot: you can afford at least one improvement right now. */
+export function ImproveDot({ on }: { on: boolean }) { return on ? <i className="impdot" data-testid="improve-dot" aria-label="You can afford an improvement" /> : null; }
+
+export const DOCK_KEY = 'ck-dock-collapsed';
+export function CkImproveDock({ s, me, myTurn, onImprove }: { s: ClientState; me: number; myTurn: boolean; onImprove: (r: ImproveInfo) => void }) {
+  const [col, setCol] = useState(false);
+  useEffect(() => { try { setCol(localStorage.getItem(DOCK_KEY) === '1'); } catch { /* ignore */ } }, []);
+  const toggle = () => setCol(c => { const n = !c; try { localStorage.setItem(DOCK_KEY, n ? '1' : '0'); } catch { /* ignore */ } return n; });
+  const { rows, live, hasCity, any } = ckImproveInfo(s, me, myTurn);
+  if (!rows.length) return null;
+  return (
+    <div className={'impdock' + (col ? ' col' : '')} data-testid="ck-improve-dock" data-collapsed={col ? '1' : '0'}>
+      <button type="button" className="imph" data-testid="ck-improve-dock-toggle" aria-expanded={!col} onClick={toggle} title={col ? 'Show city improvements' : 'Hide city improvements'}>
+        <b>🏙️ City improvements</b>{col && <ImproveDot on={any} />}<span className="chev">{col ? '▸' : '▾'}</span>
+      </button>
+      {!col && rows.map(r => {
+        const nm = r.holder === null ? 'free' : r.holder === me ? 'you' : s.players[r.holder].name.replace(/ \(bot\)$/, '');
+        const why = !live ? (myTurn ? 'Roll first' : 'Wait for your turn') : !hasCity ? 'Needs a city' : r.have < r.cost ? `Need ${r.cost}, have ${r.have}` : 'Needs a free city';
+        return (
+          <div key={r.t} className="impr" data-testid={`improve-dock-row-${r.t}`} data-level={r.lvl} style={{ borderLeftColor: TRACK_COLOR[r.t] }}>
+            <div className="imp-l">
+              <span className="imp-n" title={`${TRACK_NAME[r.t]}: ${TRACK_ABILITY[r.t].name} at level 3 — ${TRACK_ABILITY[r.t].l3}`}>{TRACK_ICON[r.t]} {TRACK_NAME[r.t]}</span>
+              <span className="imp-pips" aria-label={`${TRACK_NAME[r.t]} level ${r.lvl} of 5`}>{[1, 2, 3, 4, 5].map(n => <i key={n} className={n <= r.lvl ? 'on' : ''} style={n <= r.lvl ? { background: TRACK_COLOR[r.t] } : undefined} />)}</span>
+              <span className="imp-m" data-testid={`improve-dock-metro-${r.t}`} title="Metropolis holder (levels 4–5)">🏙 {nm}</span>
+            </div>
+            {r.lvl < 5 ? (
+              <button type="button" className={'imp-b' + (r.can ? ' go' : '')} data-testid={`improve-dock-${r.t}`} disabled={!r.can} title={r.can ? `Improve ${TRACK_NAME[r.t]} to level ${r.lvl + 1}${r.takes ? ' — takes the metropolis' : ''}` : why} onClick={() => onImprove(r)}>
+                <span className="imp-lv">L{r.lvl + 1}{r.takes ? '★' : ''}</span><span className="imp-cost">{RES_ICON[r.c]}<b className={r.have < r.cost ? 'short' : ''}>{r.have}/{r.cost}</b></span>
+              </button>
+            ) : <span className="imp-done">Max ✓</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Phone: the three tracks as one row group inside the Build menu. */
+export function ImproveMenuRow({ s, me, myTurn, onImprove }: { s: ClientState; me: number; myTurn: boolean; onImprove: (r: ImproveInfo) => void }) {
+  const { rows, any } = ckImproveInfo(s, me, myTurn);
+  if (!rows.length) return null;
+  return (
+    <div className="impmenu" role="group" aria-label="Improve city" data-testid="improve-menu">
+      <span className="impm-h">🏙️ Improve city <ImproveDot on={any} /></span>
+      <div className="impm-row">
+        {rows.map(r => (
+          <button key={r.t} type="button" role="menuitem" className={'impm-b' + (r.can ? ' go' : ' blocked')} data-testid={`improve-menu-${r.t}`} disabled={r.lvl >= 5 || !r.can} aria-label={`Improve ${TRACK_NAME[r.t]} to level ${r.lvl + 1}, costs ${r.cost} ${kindName(r.c)} (you have ${r.have})`} onClick={() => onImprove(r)} style={{ borderTopColor: TRACK_COLOR[r.t] }}>
+            <span>{TRACK_ICON[r.t]}</span><b>{r.lvl >= 5 ? 'Max' : `L${r.lvl + 1}`}</b>{r.lvl < 5 && <small>{RES_ICON[r.c]}{r.have}/{r.cost}</small>}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

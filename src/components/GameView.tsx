@@ -7,7 +7,7 @@ import type { RoomView } from '@/lib/api';
 import Board, { RES_ICON, RES_NAME, TERRAIN_COLOR, TERRAIN_DARK, TerrainArt, boardViewBox } from './Board';
 import PanZoom from './PanZoom';
 import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
-import { CardFlow, CkDiscardModal, CkHud, CkSheet, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
+import { CardFlow, CkDiscardModal, CkHud, CkImproveDock, CkSheet, ImproveDot, ImproveMenuRow, ckImproveInfo, type ImproveInfo, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
 import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
 import type { CkPick } from '@/lib/ckui';
 import { buildBlockReason } from '@/lib/buildhint';
@@ -52,7 +52,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const [rotDismissed, setRotDismissed] = useState(false);
   // Cities & Knights UI state: an active board pick, the sheet tab, a card needing arguments, the knight selected on the board
   const [ckPick, setCkPick] = useState<CkPick | null>(null);
-  const [ckTab, setCkTab] = useState<null | 'knights' | 'city' | 'cards'>(null);
+  const [ckTab, setCkTabRaw] = useState<null | 'knights' | 'city' | 'cards'>(null);
+  // remember the last Knights/City tab so the HUD button reopens it directly
+  const setCkTab = (t: null | 'knights' | 'city' | 'cards') => { if (t === 'knights' || t === 'city') { try { localStorage.setItem('ck-last-tab', t); } catch { /* ignore */ } } setCkTabRaw(t); };
+  const openCk = (t?: 'knights' | 'city') => { let last: string | null = null; try { last = localStorage.getItem('ck-last-tab'); } catch { /* ignore */ } setCkTab(t ?? (last === 'city' ? 'city' : 'knights')); };
   const [flow, setFlow] = useState<ProgressCard | null>(null);
   const [selKnight, setSelKnight] = useState<number | null>(null);
   const ck = s.ck;
@@ -66,6 +69,9 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const portsP = portsPhase ? portsPlayer(g) : 0;
   const actor = portsPhase ? portsP : setup ? setupP : s.current;
   const myTurn = me !== null && actor === me;
+  const ckDot = ckImproveInfo(s, me, myTurn).any;
+  // one tap = one improvement; only a metropolis with several eligible cities asks where to put it
+  const doImprove = (r: ImproveInfo) => { if (r.pick) { setCkPick({ kind: 'metropolis', track: r.t }); setCkTab(null); } else act({ type: 'improveCity', track: r.t }); };
   const sp = actor;
 
   const [sheet, setSheet] = useState<null | 'chat' | 'log'>(null);
@@ -365,14 +371,16 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       )}
 
       <Players s={s} room={room} chipLabel={chipLabel} />
-      {ck && <CkHud s={s} onOpen={() => me !== null && setCkTab('knights')} />}
+      {ck && <CkHud s={s} onOpen={() => me !== null && openCk()} onImprove={me !== null ? () => openCk('city') : undefined} dot={ckDot}>
+        {mine && me !== null && <CkImproveDock s={s} me={me} myTurn={myTurn} onImprove={doImprove} />}
+      </CkHud>}
       <Feed s={s} room={room} send={send} sheet={sheet} setSheet={setSheet} unread={unread} />
       <div className="tsheet-stack" data-testid="trade-stack">
         <TradeBanner s={s} me={me} act={act} onCounter={() => { setTradeGive(null); setPanel('counter'); }} />
       </div>
       {panel && s.phase !== 'over' && mine && hand && <div className="tdock" data-testid="trade-dock"><TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} /></div>}
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={mustAct ? prompt : undefined} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => setCkTab('knights')} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
@@ -666,8 +674,8 @@ function useHandDiff(hand: Cards) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void;
+function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -708,12 +716,13 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
         ? <button className={'dicebtn' + (canRoll ? ' go' : '')} data-testid="roll" disabled={!canRoll} aria-label="Roll the dice" title="Roll the dice" onClick={() => act({ type: 'roll' })}><Die v={5} t={-7} /><Die v={2} t={6} /><span className="rolltxt">{canRoll ? 'Roll' : '…'}</span></button>
         : <Dice key={`${s.turn}-${s.dice[0]}-${s.dice[1]}`} d={s.dice} ev={s.ck ? s.ck.eventDie : undefined} />}
       <div className="cbtns">
-        <button className={'sq' + (menu || (mode && mode !== 'moveShip') ? ' on' : '')} data-testid="open-build" aria-label="Build" aria-haspopup="menu" aria-expanded={menu} title="Build" disabled={!myTurn || rolling} onClick={() => setMenu(m => !m)}>🔨</button>
+        <button className={'sq' + (menu || (mode && mode !== 'moveShip') ? ' on' : '')} data-testid="open-build" aria-label="Build" aria-haspopup="menu" aria-expanded={menu} title="Build" disabled={!myTurn || rolling} onClick={() => setMenu(m => !m)}>🔨{s.ck && <ImproveDot on={ckImproveInfo(s, me, myTurn).any} />}</button>
         <button className="sq" data-testid="open-trade" aria-label="Trade" title="Trade" disabled={s.phase !== 'main'} onClick={openTrade}>🤝</button>
         <button className={'sq end' + (canEnd ? ' go' : '') + (pulse ? ' pulse' : '') + (warnEnd ? ' warn' : '')} data-testid={sbp ? 'sbp-skip' : 'end-turn'} aria-label={endLabel} title={endLabel} disabled={!canEnd} onClick={() => act({ type: 'endTurn' })}>»</button>
       </div>
       {menu && (
         <div className="buildmenu" role="menu" data-testid="build-menu">
+          {s.ck && onImprove && <ImproveMenuRow s={s} me={me} myTurn={myTurn} onImprove={r => { setMenu(false); onImprove(r); }} />}
           {kinds.map(([k, l, i]) => <B key={k} k={k} label={l} icon={i} />)}
           {s.ck
             ? <button className="bi" role="menuitem" data-testid="open-ck" disabled={!onCk} onClick={() => { setMenu(false); onCk?.(); }}><span className="ai">⚔️</span><span className="al">Knights</span></button>
