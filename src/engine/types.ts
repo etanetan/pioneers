@@ -148,6 +148,8 @@ export interface SfState {
   islandBonus: number;
   /** phase to return to once all gold picks are made */
   afterGold: Phase;
+  /** picks in `gold` that came from the C&K Aqueduct (UI label only) */
+  aq?: Record<number, number>;
   /** pirate piece exists in this scenario */
   pirateInPlay: boolean;
   /** gold picks still owed: player -> number of cards */

@@ -318,11 +318,11 @@ describe('Cities & Knights + Seafarers (CN3087 p.12)', () => {
 
 describe('Cities & Knights + Seafarers: extras (CKSF)', () => {
   it('CKSF-LOBBY server settings: C&K is allowed with Heading for New Shores and Through the Desert (VP = scenario + 2), still off for other scenarios and 2 players', () => {
-    expect(CK_LOBBY_SCENARIOS).toEqual(['newShores', 'desert']);
+    expect(CK_LOBBY_SCENARIOS).toEqual(['newShores', 'fourIslands', 'desert']);
     expect(ckVpTarget('newShores')).toBe(16);
-    for (const sc of ['newShores', 'desert']) { const c = cleanSettings({ ck: true, scenario: sc }); expect(c.ck).toBe(true); expect(c.vpTarget).toBe(SCENARIOS[sc as 'desert'].vp + 2); }
+    for (const sc of ['newShores', 'fourIslands', 'desert']) { const c = cleanSettings({ ck: true, scenario: sc }); expect(c.ck).toBe(true); expect(c.vpTarget).toBe(SCENARIOS[sc as 'desert'].vp + 2); }
     expect(cleanSettings({ ck: true, scenario: 'base' }).vpTarget).toBe(13);
-    for (const sc of ['fogIslands', 'fourIslands', 'cloth', 'pirates', 'wonders', 'tribe', 'newWorld']) expect(cleanSettings({ ck: true, scenario: sc }).ck).toBe(false);
+    for (const sc of ['fogIslands', 'cloth', 'pirates', 'wonders', 'tribe', 'newWorld']) expect(cleanSettings({ ck: true, scenario: sc }).ck).toBe(false);
     expect(cleanSettings({ ck: true, scenario: 'newShores', maxPlayers: 2 }).ck).toBe(false);
   });
 

@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, useMe } from '@/lib/api';
 import AuthForm from './Auth';
-import ScenarioPicker, { CkOption, scenarioVp, ckAllowed, scenarioName } from './ScenarioPicker';
-import { ckVpTarget, hasScenario56, SCENARIOS } from '@/engine';
+import ScenarioPicker, { CkOption, ModePicker, scenarioVp, ckAllowed, scenarioName } from './ScenarioPicker';
+import { ckVpTarget, hasScenario56, SCENARIOS, CK_LOBBY_SCENARIOS } from '@/engine';
 import type { ScenarioId } from '@/engine';
 import MapPreview from './MapPreview';
 import DailyBoard from './DailyBoard';
@@ -68,10 +68,11 @@ export default function Home() {
             <button className="cta customtoggle" data-testid="custom-toggle" onClick={() => setCustomOpen(o => !o)}>Custom game <span>{customOpen ? '▴' : '▾'}</span></button>
             <h2>Custom game</h2>
             <select className="scsel" data-testid="scenario-select" value={scenario} disabled={maxPlayers === 2} onChange={e => chooseScenario(e.target.value as ScenarioId)}>
-              {(['base', ...Object.keys(SCENARIOS)] as ScenarioId[]).map(id => <option key={id} value={id} disabled={maxPlayers >= 5 && id !== 'base' && !hasScenario56(id)}>{scenarioName(id)} · {scenarioVp(id)} VP</option>)}
+              {(scenario === 'base' ? ['base' as ScenarioId] : (Object.keys(SCENARIOS) as ScenarioId[]).filter(id => !(ck && ckOk) || CK_LOBBY_SCENARIOS.includes(id))).map(id => <option key={id} value={id} disabled={maxPlayers >= 5 && id !== 'base' && !hasScenario56(id)}>{scenarioName(id)} · {scenarioVp(id)} VP</option>)}
             </select>
             <MapPreview scenario={scenario} players={maxPlayers} className="big phonepv" />
-            <ScenarioPicker value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
+            <ModePicker scenario={scenario} ck={ck && ckOk} players={maxPlayers} onChange={m => { setScenario(m.scenario); setCk(m.ck); }} />
+            <ScenarioPicker ck={ck && ckOk} value={scenario} onChange={chooseScenario} disabled={maxPlayers === 2} players={maxPlayers} />
             <CkOption value={ck && ckOk} onChange={setCk} disabled={!ckOk} scenario={scenario} why={maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
             <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`players-${n}`} className={maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>
             {maxPlayers >= 5 && <p className="hint" data-testid="p56-note">5-6 player extension: bigger board (30-hex base map, or the official Seafarers 5-6 maps); player 1 takes the turn, then player 2 (third seat to the left) builds and trades with the bank (official Paired Players; the older Special Building Phase is a lobby option). Base game, Cities & Knights (base board) or the reproduced Seafarers scenarios.</p>}

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type { RoomView } from '@/lib/api';
-import ScenarioPicker, { CkOption, scenarioVp, ckAllowed } from './ScenarioPicker';
+import ScenarioPicker, { CkOption, ModePicker, scenarioVp, ckAllowed } from './ScenarioPicker';
 import { ckVpTarget, hasScenario56 } from '@/engine';
 
 export default function Lobby({ room, send, error }: { room: RoomView; send: (m: object) => void; error: string }) {
@@ -43,7 +43,8 @@ export default function Lobby({ room, send, error }: { room: RoomView; send: (m:
         <div className="panel">
           <h2>Settings</h2>
           <div className="sl">Game</div>
-          <ScenarioPicker value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} players={room.settings.maxPlayers} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
+          <ModePicker scenario={room.settings.scenario ?? 'base'} ck={!!room.settings.ck} players={room.settings.maxPlayers} disabled={!host} onChange={m => set(m)} />
+          <ScenarioPicker ck={!!room.settings.ck} value={room.settings.scenario ?? 'base'} disabled={!host || room.settings.maxPlayers === 2} players={room.settings.maxPlayers} onChange={s => set(ckAllowed(s, room.settings.maxPlayers) ? { scenario: s } : { scenario: s, ck: false })} />
           <CkOption host={host} scenario={room.settings.scenario ?? 'base'} value={!!room.settings.ck} onChange={v => set({ ck: v })} disabled={!ckAllowed(room.settings.scenario ?? 'base', room.settings.maxPlayers)}
             why={room.settings.maxPlayers === 2 ? 'Not available for 2 players (the 2-player variant is the base game).' : 'Cities & Knights works with the base game, Heading for New Shores and Through the Desert (the scenarios the rulebook recommends).'} />
           <label>Players <span className="seg">{[2, 3, 4, 5, 6].map(n => <button key={n} data-testid={`lobby-players-${n}`} disabled={!host} className={room.settings.maxPlayers === n ? 'tab on' : 'tab'} onClick={() => choosePlayers(n)}>{n}</button>)}</span></label>

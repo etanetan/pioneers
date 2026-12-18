@@ -238,6 +238,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     };
   }, [s, myTurn, bp, sp, sc]);
   const iOweDiscard = me !== null && s.phase === 'discard' && !!s.discards[me];
+  const aqOnly = (p: number | null) => p !== null && !!s.ck && (s.sf.aq?.[p] ?? 0) >= (s.sf.gold[p] ?? 0);
   const iOweGold = me !== null && s.phase === 'gold' && (s.sf.gold[me] ?? 0) > 0 && goldDue(g, me) > 0;
   const goldWaiting = Object.keys(s.sf.gold).map(Number).filter(p => goldDue(g, p) > 0);
 
@@ -263,7 +264,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
     if (s.phase === 'sbp') return myTurn ? 'Special Building Phase — build or skip' : `${nm(s.current)} may build (Special Building Phase)`;
     if (s.phase === 'roll') return myTurn ? 'Your turn — roll the dice' : `${nm(s.current)} is rolling…`;
     if (s.phase === 'discard') return iOweDiscard ? `Discard ${s.discards[me!]} cards` : `Waiting for discards (${Object.keys(s.discards).map(i => nm(Number(i))).join(', ')})`;
-    if (s.phase === 'gold') return iOweGold ? `🪙 Gold! Pick ${goldDue(g, me!)} resource${goldDue(g, me!) > 1 ? 's' : ''}` : `Waiting for gold picks (${goldWaiting.map(nm).join(', ') || '…'})`;
+    if (s.phase === 'gold') return iOweGold ? `${aqOnly(me) ? '🏛️ Aqueduct! Pick' : '🪙 Gold! Pick'} ${goldDue(g, me!)} resource${goldDue(g, me!) > 1 ? 's' : ''}` : `Waiting for ${s.ck ? 'picks' : 'gold picks'} (${goldWaiting.map(nm).join(', ') || '…'})`;
     if (s.phase === 'robber') return robberFree
       ? (myTurn ? 'Rolled a 7 — steal a card from a player' : `${nm(s.current)} is stealing…`)
       : myTurn ? (s.sf.pirateInPlay ? 'Move the robber (land) or the pirate (sea)' : 'Move the robber — pick a hex') : `${nm(s.current)} is moving the robber…`;
@@ -329,7 +330,10 @@ export default function GameView({ room, send, act, error, connected }: Props) {
         {room.daily && s.phase !== 'over' && <div className="chip" data-testid="daily-chip" title={room.daily.label}>📅 Daily · turn {room.daily.turns + (s.phase === 'roll' && s.current === me ? 1 : 0)}</div>}
         {me === null && <div className="chip spectating" data-testid="spectating-chip">👁 Spectating</div>}
         {sc && <button className="chip scbanner" data-testid="scenario-banner" onClick={() => setRulesOpen(true)} title="Scenario rules">{SC_ICON[s.scenario]} <span className="sname">{SCENARIOS[s.scenario as Exclude<typeof s.scenario, 'base'>].name}</span><span className="mobonly2"> Rules</span> ▾</button>}
+        {me !== null && room.reshuffle && (() => { const v = room.reshuffle!, voted = v.votes.includes(me); return <button className={'chip' + (voted ? ' warn' : '')} data-testid="reshuffle" title="Vote to reshuffle the map and numbers (needs every player)" onClick={() => send({ t: 'reshuffle' })}>🔀 Reshuffle {v.votes.length}/{v.needed}{voted ? ' ✓' : ''}</button>; })()}
+        <a className="chip" data-testid="home-link" href="/" title="Back to lobby (you stay seated — rejoin from the lobby)" aria-label="Back to lobby">🏠</a>
         <Timer room={room} />
+        {me !== null && s.phase !== 'over' && <button className="chip" data-testid="leave-game" title="Leave the game (a bot takes your seat)" onClick={() => { if (confirm('Leave this game? A bot will take your seat and you can\'t come back.')) { send({ t: 'leave' }); location.href = '/'; } }}>🚪 Leave</button>}
         {!connected && <div className="chip warn reconn" data-testid="reconnecting">Reconnecting…</div>}
       </div>
       </div>
@@ -378,7 +382,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       {ck && ckTab && mine && me !== null && <CkSheet s={s} me={me} myTurn={myTurn} act={act} tab={ckTab} setTab={setCkTab} onPick={p => { setCkPick(p); setCkTab(null); }} onPlay={playCard} sel={selKnight} onClose={() => { setCkTab(null); setSelKnight(null); }} />}
       {ck && flow && me !== null && <CardFlow card={flow} s={s} me={me} act={act} onClose={() => setFlow(null)} />}
       {ck && me !== null && s.phase === 'respond' && <RespondModal s={s} me={me} act={act} onSkipPlace={() => act({ type: 'ckRespond', vertex: -1 })} />}
-      {iOweGold && hand && <GoldModal owe={goldDue(g, me!)} bank={s.bank} act={act} me={me!} />}
+      {iOweGold && hand && <GoldModal aqueduct={aqOnly(me)} owe={goldDue(g, me!)} bank={s.bank} act={act} me={me!} />}
       {victim && (
         <div className="victimbar" data-testid="victim-modal" role="group" aria-label="Steal from">
           <span className="vb-t">{victim.kind === 'pirate' ? '🏴‍☠️ Steal from' : 'Steal from'}</span>
@@ -982,12 +986,12 @@ function DiscardModal({ owe, hand, act, me }: { owe: number; hand: Hand; act: (a
 }
 
 /** Seafarers gold field: pick `owe` resources from the bank (limited to what the bank still holds). */
-function GoldModal({ owe, bank, act, me }: { owe: number; bank: Hand; act: (a: Action) => void; me: number }) {
+function GoldModal({ aqueduct, owe, bank, act, me }: { aqueduct?: boolean; owe: number; bank: Hand; act: (a: Action) => void; me: number }) {
   const [sel, setSel] = useState<Partial<Hand>>({});
   const n = sum(sel);
   return (
     <div className="modal" data-testid="gold-modal"><div className="panel wide">
-      <h3>🪙 Gold! Pick {owe} resource{owe > 1 ? 's' : ''} <span className="hint">({n}/{owe})</span></h3>
+      <h3>{aqueduct ? '🏛️ Aqueduct! Pick' : '🪙 Gold! Pick'} {owe} resource{owe > 1 ? 's' : ''} <span className="hint">({n}/{owe})</span></h3>
       <div className="srow">{RESOURCES.map(r => (
         <div key={r} className="sc"><Card r={r} n={sel[r] ?? 0} dim={bank[r] === 0} />
           <div className="hint">bank {bank[r]}</div>

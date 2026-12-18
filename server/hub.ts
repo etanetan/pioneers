@@ -26,6 +26,7 @@ export interface Room {
   replay?: ReplayLog | null; // seeded action log for the post-game replay viewer (never sent in RoomView; served only when status === 'over')
   /** Daily game: one shared seeded position + dice per date; `turns` = how many turns the human has rolled so far (the score). */
   daily?: { date: string; label: string; turns: number };
+  reshuffle?: number[]; // seats that voted to reshuffle the map before the first placement
   botKey?: string; // pending signature of the state the due time was computed for (a new key = a fresh "thinking" pause)
 }
 export interface RoomView {
@@ -37,6 +38,8 @@ export interface RoomView {
   /** F-006: a human the game is waiting on who has not polled for STALL_WARN_MS; `skippable` once offline for STALL_SKIP_MS (any seated human may then auto-play their move). */
   stall: { seat: number; offlineMs: number; skippable: boolean } | null;
   daily?: { date: string; label: string; turns: number } | null;
+  /** pre-placement map reshuffle vote (null once play has begun) */
+  reshuffle?: { votes: number[]; needed: number } | null;
 }
 /** F-006 offline-actor thresholds (ms since the seat last polled). */
 export const STALL_WARN_MS = 60000, STALL_SKIP_MS = 120000;
@@ -176,7 +179,19 @@ export class Hub {
   }
 
   leave(r: Room, u: User) {
-    if (r.status !== 'lobby') return;
+    if (r.status === 'over') return; // nothing to give up; the client just navigates away
+    if (r.status === 'playing') {
+      // Mid-game leave: the seat is handed to a bot so the others can finish. Last human out (or a daily) ends the room.
+      const i = this.seatOf(r, u); if (i === null) return;
+      const rest = r.seats.filter((s, j) => j !== i && !s.bot);
+      if (r.daily || !rest.length) { this.rooms.delete(r.code); this.store.deleteRoom(r.code); this.onChange(r.code); return; }
+      const nm = `${r.seats[i].name} (bot)`;
+      r.seats[i] = { userId: -(100 + i), name: nm, isGuest: true, bot: r.settings.botLevel };
+      if (r.state) r.state.players[i].name = nm;
+      if (r.host === u.id) r.host = rest[0].userId;
+      r.botDue = null; delete r.botKey;
+      this.touchTimer(r); this.save(r); return;
+    }
     r.seats = r.seats.filter(s => s.userId !== u.id);
     if (!r.seats.length) { this.rooms.delete(r.code); this.store.deleteRoom(r.code); this.onChange(r.code); return; }
     if (r.host === u.id) r.host = r.seats[0].userId;
@@ -191,6 +206,31 @@ export class Hub {
     r.settings = s; this.save(r); return null;
   }
 
+  private gameOpts(r: Room) {
+    return { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true, ...(r.settings.maxPlayers >= 5 ? { ...(r.settings.classicSbp ? { classicSbp: true } : {}), ...(r.settings.beginnerBoard ? { beginnerBoard: true } : {}), ...(r.settings.randomHarbors ? { randomHarbors: true } : {}) } : {}) };
+  }
+
+  /** Pre-game map reshuffle: while nobody has placed anything, every human seat can vote; unanimous = a fresh seeded game, same seats/settings. */
+  reshuffle(r: Room, u: User, seed = randomInt(1, 2 ** 31)): string | null {
+    const seat = this.seatOf(r, u); if (seat === null) return 'Only players can vote';
+    if (r.status !== 'playing' || !r.state || r.daily) return 'Nothing to reshuffle';
+    if (!this.canReshuffle(r)) return 'Too late — someone already placed a piece';
+    const votes = new Set(r.reshuffle ?? []);
+    if (votes.has(seat)) votes.delete(seat); else votes.add(seat);
+    const humans = r.seats.map((x, i) => (x.bot ? -1 : i)).filter(i => i >= 0);
+    if (humans.every(i => votes.has(i))) {
+      const names = r.seats.map(x => x.name), opts = this.gameOpts(r);
+      r.state = newGame(seed, names, opts); r.replay = newReplay(seed, names, opts);
+      r.reshuffle = []; r.timerKey = ''; r.botDue = null; delete r.botKey; r.stalls = 0;
+      this.touchTimer(r);
+    } else r.reshuffle = [...votes];
+    this.save(r); return null;
+  }
+  canReshuffle(r: Room): boolean {
+    const s = r.state;
+    return r.status === 'playing' && !!s && !r.daily && s.phase === 'setup' && s.setup.index === 0 && !s.setup.lastVertex && !Object.values(s.buildings).some(Boolean);
+  }
+
   start(r: Room, u: User, seed = randomInt(1, 2 ** 31)): string | null {
     if (r.host !== u.id) return 'Only the host can start';
     if (r.status !== 'lobby') return 'Already started';
@@ -199,7 +239,7 @@ export class Hub {
     for (let i = 0; i < r.settings.bots; i++) r.seats.push({ userId: -(i + 1), name: `${BOT_NAMES[i]} (bot)`, isGuest: true, bot: r.settings.botLevel });
     // Seafarers scenarios carry their own VP target; the base game uses the lobby setting. First player is decided by a dice roll.
     const names = r.seats.map(s => s.name);
-    const opts = { vpTarget: r.settings.scenario === 'base' && !r.settings.ck ? r.settings.vpTarget : undefined, scenario: r.settings.scenario, ck: !!r.settings.ck, rollForFirst: true, ...(r.settings.maxPlayers >= 5 ? { ...(r.settings.classicSbp ? { classicSbp: true } : {}), ...(r.settings.beginnerBoard ? { beginnerBoard: true } : {}), ...(r.settings.randomHarbors ? { randomHarbors: true } : {}) } : {}) };
+    const opts = this.gameOpts(r);
     r.state = newGame(seed, names, opts);
     r.replay = newReplay(seed, names, opts);
     r.status = 'playing'; r.timerKey = ''; this.touchTimer(r); this.save(r); return null;
@@ -344,6 +384,14 @@ export class Hub {
     try { step = nextBotStep(st, levels, this.botRnd); } catch { step = null; }
     if (step) {
       if (!this.applyAction(r, step.action, true)) {
+        // Trade answers land together: once one bot answers an open offer, every other bot target answers in the same step.
+        if (step.action.type === 'respondTrade') {
+          for (let g = 0; g < 6 && r.state!.trade && r.state!.phase === 'main'; g++) {
+            let nx: { player: number; action: Action } | null = null;
+            try { nx = nextBotStep(r.state!, levels, this.botRnd); } catch { nx = null; }
+            if (!nx || nx.action.type !== 'respondTrade' || this.applyAction(r, nx.action, true)) break;
+          }
+        }
         r.stalls = 0;
         r.botKey = botTurnKey(r.state!);
         // no due time when the action leaves nobody bot-pending (e.g. a bot offer now waits on a human target)
@@ -424,6 +472,7 @@ export class Hub {
       game: r.state ? viewFor(r.state, seat) : null, chat: r.chat, deadline: r.deadline, now: this.now(),
       botDue: r.status === 'playing' ? r.botDue ?? null : null, botSeat: this.botSeat(r),
       stall: this.stall(r), daily: r.daily ?? null,
+      reshuffle: this.canReshuffle(r) ? { votes: r.reshuffle ?? [], needed: r.seats.filter(x => !x.bot).length } : null,
     };
   }
 

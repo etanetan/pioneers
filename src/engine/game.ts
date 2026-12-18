@@ -33,7 +33,7 @@ export interface GameOptions { /** Daily game: roll dice from a separate seeded 
 /** Seafarers scenarios the engine can combine with Cities & Knights (CN3087 p.12 recommends newShores + desert; fourIslands works but is discouraged there). */
 export const CK_SF_SCENARIOS: ScenarioId[] = ['newShores', 'desert', 'fourIslands'];
 /** Scenarios offered with Cities & Knights in the lobby (the two CN3087 p.12 recommends); fourIslands/fog stay disabled there. */
-export const CK_LOBBY_SCENARIOS: ScenarioId[] = ['newShores', 'desert'];
+export const CK_LOBBY_SCENARIOS: ScenarioId[] = ['newShores', 'fourIslands', 'desert'];
 /** Victory target for a C&K game: 13 on the base board, scenario VP + 2 for the Seafarers combo. */
 export const ckVpTarget = (scenario: ScenarioId): number => (scenario === 'base' ? 13 : SCENARIOS[scenario].vp + 2);
 
@@ -1222,7 +1222,8 @@ function ckRoll(s: GameState) {
     const goldOwed = new Set(Object.keys(s.sf.gold).map(Number));
     // Aqueduct (science level 3, CN3087 p.8): a player who received no cards in the Production phase takes 1 resource of their
     // choice (not on a 7). Reuses the gold pick: the player chooses the resource in phase 'gold'.
-    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id] || goldOwed.has(p.id))) oweGold(s, p.id, 1);
+    s.sf.aq = {};
+    for (const p of s.players) if (ckAqueductOwed(s, p.id, cardTotal(p.hand, p.comm) > before[p.id] || goldOwed.has(p.id))) { oweGold(s, p.id, 1); s.sf.aq[p.id] = 1; }
     for (const k of Object.keys(s.sf.gold)) if (goldDue(s, Number(k)) === 0) delete s.sf.gold[Number(k)];
     if (Object.keys(s.sf.gold).length && (s.phase as string) !== 'gold') { s.sf.afterGold = 'main'; s.phase = 'gold'; }
   }

@@ -1,6 +1,7 @@
 import { totalVP } from '../src/engine';
 import { FAST_PACE, Hub, Room } from './hub';
 import { dailyMode, isDateKey, todayKey } from '../src/bots/daily';
+import { bestLine } from '../src/bots/dailybest';
 import type { AuthStore, User } from './store';
 import { rankDaily, type Backend } from './backend';
 
@@ -38,10 +39,11 @@ export type RoomMsg =
   | { t: 'join' }
   | { t: 'rejoin' }
   | { t: 'rematch' }
+  | { t: 'reshuffle' }
   | { t: 'skip' }
   | { t: 'leave' };
 
-const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name first', chat: 'Join the game to chat', start: 'Sign in or pick a name first', settings: 'Sign in or pick a name first', join: 'Sign in or pick a name first', rejoin: 'Sign in or pick a name first', rematch: 'Sign in or pick a name first', skip: 'Sign in or pick a name first' };
+const NEEDS_USER: Record<string, string> = { action: 'Sign in or pick a name first', chat: 'Join the game to chat', start: 'Sign in or pick a name first', settings: 'Sign in or pick a name first', join: 'Sign in or pick a name first', rejoin: 'Sign in or pick a name first', rematch: 'Sign in or pick a name first', reshuffle: 'Sign in or pick a name first', skip: 'Sign in or pick a name first' };
 
 /**
  * One room request transaction: lock -> load -> apply message -> auto-advance (timers + bots) -> save -> view.
@@ -94,6 +96,7 @@ export async function roomOp(
           case 'settings': err = hub.setSettings(room, user!, msg.settings); break;
           case 'join': { const r = hub.join(code, user!); err = typeof r === 'string' ? r : null; break; }
           case 'rejoin': err = hub.rejoin(room, user!); break;
+          case 'reshuffle': err = hub.reshuffle(room, user!); break;
           case 'rematch': err = hub.rematch(room, user!); break;
           case 'skip': err = hub.skip(room, user!); break;
           case 'leave': hub.leave(room, user!); err = null; break;
@@ -194,7 +197,19 @@ export async function replayOp(backend: Backend, codeRaw: string): Promise<RoomO
   return { status: 200, body: { replay: room.replay, seats: room.seats.map(s => ({ name: s.name, bot: s.bot })), winner: room.state?.winner ?? null } };
 }
 
-/** Today's daily game for this user: resume the room if they already started it, otherwise create it (one per user per UTC day). */
+/** Daily "best line" (after finishing your own daily): a blind strong line from your start, for the results screen. */
+export async function dailyBestOp(backend: Backend, user: User, codeRaw: string): Promise<RoomOpResult> {
+  const code = String(codeRaw ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return { status: 400, body: { error: 'Bad game code' } };
+  const { json } = await backend.getRoomWithSeen(code);
+  let room: Room | null = null; try { room = json ? JSON.parse(json) : null; } catch { /* fallthrough */ }
+  if (!room?.daily) return { status: 404, body: { error: 'Not a daily game' } };
+  if (room.status !== 'over') return { status: 403, body: { error: 'Finish the daily game first' } };
+  if (room.seats[0]?.userId !== user.id) return { status: 403, body: { error: 'Only the player of this daily game can view it' } };
+  return { status: 200, body: bestLine(room.daily.date) };
+}
+
+/** Today's daily game for this user: resume the room if they already started it, otherwise create it (one per user per Eastern day). */
 export async function dailyOp(backend: Backend, user: User, now = Date.now()): Promise<RoomOpResult> {
   const date = todayKey(now);
   for (const j of await backend.listMine(user.id)) {

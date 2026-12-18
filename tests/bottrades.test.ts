@@ -360,3 +360,18 @@ describe('bots accept fair offers and never wait on a target that cannot pay', (
     expect(nextBotStep(s, lv, () => 0)).toMatchObject({ player: 1, action: { type: 'cancelTrade' } });
   });
 });
+
+describe('bot answers to a human offer', () => {
+  it('BOT-TRADE-HUB-03 every bot target answers in the same step (not one at a time)', () => {
+    const store = new Store(':memory:'); const hub = new Hub(store, undefined, FAST_PACE, () => 0);
+    const host = store.createGuest('Hugh');
+    const room = hub.create(host, { maxPlayers: 4, bots: 3, botLevel: 'smart' });
+    expect(hub.start(room, host, 11)).toBeNull();
+    const st = blank(4); setHand(st, 0, { brick: 2 }); for (const p of [1, 2, 3]) setHand(st, p, { ore: 1 });
+    room.state = st;
+    expect(hub.act(room, host, { type: 'proposeTrade', give: { brick: 1 }, get: { ore: 1 } })).toBeNull();
+    expect(Object.keys(room.state!.trade!.responses).length).toBe(0);
+    expect(hub.botStep(room)).toBe(true); // ONE bot step
+    expect(Object.keys(room.state!.trade!.responses).sort()).toEqual(['1', '2', '3']);
+  });
+});

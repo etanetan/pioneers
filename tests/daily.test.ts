@@ -4,10 +4,11 @@ import { FakeRedis } from './fake-redis';
 import { Store } from '../server/db';
 import { Hub } from '../server/hub';
 import { MemoryBackend } from '../server/memory-backend';
-import { dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
+import { dailyBestOp, dailyBoardOp, dailyOp, roomOp } from '../server/room-service';
+import { replayTo } from '../src/engine';
 import { apply, newGame, actorFor, steal } from '../src/engine';
 import { totalVP } from '../src/engine';
-import { buildDaily, dailyMode, dailySeed, DAILY_MODES } from '../src/bots/daily';
+import { buildDaily, dailyMode, dailySeed, todayKey, DAILY_MODES } from '../src/bots/daily';
 import { nextBotStep, botRng, pendingActors } from '../src/bots';
 import plan from '../src/bots/daily-plan.json';
 import { rankDaily } from '../server/backend';
@@ -57,6 +58,10 @@ describe('daily game', () => {
     }
     expect(shares.size).toBeGreaterThan(5);
   });
+  it('daily rolls over at midnight US Eastern, including DST', () => {
+    expect(todayKey(Date.parse('2026-12-18T04:59:00Z'))).toBe('2026-12-17'); expect(todayKey(Date.parse('2026-12-18T05:00:00Z'))).toBe('2026-12-18'); // EST = UTC-5
+    expect(todayKey(Date.parse('2027-07-01T03:59:00Z'))).toBe('2027-06-30'); expect(todayKey(Date.parse('2027-07-01T04:00:00Z'))).toBe('2027-07-01'); // EDT = UTC-4
+  });
   it('a game without fixedDice is unchanged (no diceRng)', () => {
     expect(newGame(5, ['a', 'b', 'c']).diceRng).toBeUndefined();
   });
@@ -65,7 +70,7 @@ describe('daily game', () => {
     const u = store.createGuest('Gus'); const now = Date.parse('2026-12-17T15:00:00Z');
     const r1 = await dailyOp(backend, u, now); const r2 = await dailyOp(backend, u, now + 3600_000);
     expect(r1.body.code).toBe(r2.body.code); expect(r2.body.resumed).toBe(true);
-    const r3 = await dailyOp(backend, u, Date.parse('2026-12-18T01:00:00Z')); expect(r3.body.code).not.toBe(r1.body.code);
+    const r3 = await dailyOp(backend, u, Date.parse('2026-12-18T06:00:00Z')); expect(r3.body.code).not.toBe(r1.body.code);
     const v = await roomOp(backend, r1.body.code, u, null, { fast: true, now });
     expect(v.body.room.daily.date).toBe('2026-12-17'); expect(v.body.room.mySeat).toBe(0);
     const roll = await roomOp(backend, r1.body.code, u, { t: 'action', action: { type: 'roll' } }, { fast: true, now });
@@ -94,6 +99,15 @@ describe('daily game', () => {
     expect(b.body.players).toBe(1); expect(b.body.me.turns).toBe(room.daily.turns); expect(b.body.me.won).toBe(room.state.winner === 0);
     const again = await backend.submitDailyScore('2026-12-17', { userId: u.id, name: 'x', won: true, turns: 1, vp: 10, at: 1 });
     expect(again).toBe(false);
+    // best line: only the player of a finished daily game may fetch it; the replay log reproduces the winner
+    const other = store.createGuest('Other');
+    expect((await dailyBestOp(backend, other, code)).status).toBe(403);
+    const bl = await dailyBestOp(backend, u, code); expect(bl.status).toBe(200);
+    expect(bl.body.steps.length).toBeGreaterThan(0); expect(bl.body.startAt).toBeGreaterThan(20);
+    expect(replayTo(bl.body.replay).winner).toBe(bl.body.winner);
+    for (const st of bl.body.steps) { expect(st.to).toBeGreaterThan(st.from); expect(st.to).toBeLessThanOrEqual(bl.body.replay.actions.length); }
+    expect(bl.body.replay.actions.slice(0, bl.body.startAt).length).toBe(bl.body.startAt);
+    expect((await dailyBestOp(backend, u, 'ZZZZZZ')).status).toBe(404);
   });
   it('rankDaily: winners by turns, ties by VP then time, losers last', () => {
     const r = (userId: number, won: boolean, turns: number, vp: number, at = 0) => ({ userId, name: 'n' + userId, won, turns, vp, at });
@@ -113,7 +127,8 @@ describe('daily game', () => {
   });
   it('precomputed plan: every planned date passed the winnability gate and rebuilds to the same start', () => {
     const dates = Object.keys(plan as any);
-    expect(dates.length).toBeGreaterThanOrEqual(90);
+    expect(dates.length).toBeGreaterThanOrEqual(25);
+    for (let i = 0; i < 14; i++) expect((plan as any)[todayKey(Date.now() + i * 86400000)], `plan covers today+${i}; run scripts/daily-plan.ts`).toBeTruthy(); // alarm: extend the plan before it runs out
     for (const d of dates) expect((plan as any)[d].wr).toBeGreaterThanOrEqual(0.7);
     const first = dates.sort()[0];
     const a = buildDaily(first), b = buildDaily(first);
