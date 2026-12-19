@@ -30,12 +30,14 @@ export default function Home() {
     const r = await apiDelete(`/api/rooms/mine/${c}`);
     if (r.error) setMine(before);
   };
+  // No polling: each load reads every listed room from Redis. Load on open, when the tab becomes visible again, and on the Refresh button.
+  const [refreshing, setRefreshing] = useState(false);
+  const loadLists = async () => { setRefreshing(true); try { setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); } finally { setRefreshing(false); } };
   useEffect(() => {
-    // Each load reads every listed room from Redis, so: no polling in hidden tabs, 10s cadence, refresh the moment the tab is visible again.
-    const load = async () => { if (document.hidden) return; setPubs((await api('/api/rooms/public')).rooms ?? []); setMine((await api('/api/rooms/mine')).rooms ?? []); };
-    load(); const t = setInterval(load, 10000);
-    document.addEventListener('visibilitychange', load);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', load); };
+    loadLists();
+    const onVis = () => { if (!document.hidden) loadLists(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [me]);
   const create = async () => {
     const r = await api('/api/rooms', { scenario, maxPlayers, vpTarget: vp, turnTimer: timer, isPublic: pub, bots: Math.min(bots, maxPlayers - 1), botLevel, ck: ck && ckOk });
@@ -104,7 +106,7 @@ export default function Home() {
           <div className="panel">
             <h2>{me.name}{me.isGuest && <span className="badge">guest</span>}</h2>
             {!me.isGuest && <p className="hint">{me.games} games · {me.wins} wins</p>}
-            <h3>Your games</h3>
+            <h3>Your games <button type="button" className="link" data-testid="home-refresh" disabled={refreshing} onClick={loadLists} style={{ fontSize: 13, fontWeight: 600, marginLeft: 8 }}>{refreshing ? "Refreshing…" : "↻ Refresh"}</button></h3>
             {mine.length === 0 && <p className="hint">None yet.</p>}
             {mine.map(g => (
               <div key={g.code} className="row-wrap" data-testid="mine-row" onKeyDown={e => { if (e.key === 'Delete') { e.preventDefault(); removeMine(g.code); } }}>
