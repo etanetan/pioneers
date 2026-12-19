@@ -9,8 +9,8 @@ export interface Me { id: number; name: string; isGuest: boolean; games: number;
 export async function api<T = any>(path: string, body?: unknown): Promise<T & { error?: string }> {
   try {
     const init: RequestInit = body === undefined
-      ? { method: 'GET', cache: 'no-store' }
-      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' };
+      ? { method: 'GET', headers: { 'x-pv': '2' }, cache: 'no-store' } // x-pv: 2 = current client; older bundles get cached Home lists (server/http.ts legacyCached)
+      : { method: 'POST', headers: { 'content-type': 'application/json', 'x-pv': '2' }, body: JSON.stringify(body), cache: 'no-store' };
     const r = await fetch(path, init);
     const j = await r.json().catch(() => ({}));
     if (!r.ok && !j.error) j.error = r.status === 429 ? 'Too many requests. Please wait a moment and try again.' : r.status === 403 ? 'Request blocked. Reload the page and try again.' : `Error ${r.status}`;
