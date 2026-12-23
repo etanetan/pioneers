@@ -359,16 +359,9 @@ function canMoveShip(s: GameState, p: number, e: number): boolean {
   if (s.sf.pirates && s.sf.pirates.warships.includes(e)) return false;
   // an end is "open" when it is not next to one of your ships or buildings
   const open = (v: number) => s.buildings[v]?.owner !== p && !s.board.vertices[v].edges.some(x => x !== e && s.sf.ships[x] === p);
-  if (!open(ed.a) && !open(ed.b)) return false;
-  // not part of a continuous line of ships connecting two of your buildings (even if interrupted by an opponent building)
-  const comp = new Set<number>([e]); const stack = [e];
-  while (stack.length) {
-    const x = stack.pop()!; const xe = s.board.edges[x];
-    for (const v of [xe.a, xe.b]) for (const y of s.board.vertices[v].edges) if (s.sf.ships[y] === p && !comp.has(y)) { comp.add(y); stack.push(y); }
-  }
-  const ends = new Set<number>();
-  for (const x of comp) { const xe = s.board.edges[x]; for (const v of [xe.a, xe.b]) if (s.buildings[v]?.owner === p) ends.add(v); }
-  return ends.size < 2;
+  // This also covers "not part of a continuous line of ships connecting two of your buildings (even if interrupted by an opponent)":
+  // a ship with an open end is the tip of its line, so it never lies between two buildings. Spurs off a closed line stay movable.
+  return open(ed.a) || open(ed.b);
 }
 /**
  * Seafarers combo (CN3087 p.12 "Move a Ship"): every knight must stay connected to a route of its colour. Deliberately simple check:

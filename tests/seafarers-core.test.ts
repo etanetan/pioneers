@@ -318,15 +318,19 @@ describe('Moving ships [CN3083 p.2]', () => {
       const s = blank(); bld(s, 0, y.A); if (withB) bld(s, 0, y.B); if (interrupt) bld(s, 1, y.m);
       for (const e of [y.e1, y.e2, y.e3, y.e5]) s.sf.ships[e] = 0; return s;
     };
-    // e5 hangs off the middle vertex with a free end, yet the component touches A and B -> frozen
+    // the ships between A and B are frozen, with or without an opponent building in the middle; the spur e5 has an open end and is not on that line
     for (const interrupt of [false, true]) {
       const s = mk(true, interrupt);
-      expect(shipMoveOptions(s, 0).map(o => o.from)).not.toContain(y.e5);
-      expect(err(s, { type: 'moveShip', from: y.e5, to: seaEdgesAt(s, y.A).find(e => e !== y.e1) ?? y.e1 })).toBe('That ship cannot be moved');
+      const to = seaEdgesAt(s, y.A).find(e => e !== y.e1) ?? y.e1;
+      for (const e of [y.e1, y.e2, y.e3]) expect(err(s, { type: 'moveShip', from: e, to })).toBe('That ship cannot be moved');
+      expect(err(s, { type: 'moveShip', from: y.e5, to })).not.toBe('That ship cannot be moved');
     }
-    // without the building at B the line only touches one building -> e5 may move
-    const free = mk(false, true);
-    expect(err(free, { type: 'moveShip', from: y.e5, to: seaEdgesAt(free, y.A).find(e => e !== y.e1) ?? y.e1 })).not.toBe('That ship cannot be moved');
+  });
+  it('SF-009 a line that runs on past your second settlement keeps its open tip movable', () => {
+    const s = blank(); const { v, edges: [e1, e2, e3] } = shipLine(s, 3); bld(s, 0, v);
+    for (const e of [e1, e2, e3]) s.sf.ships[e] = 0;
+    bld(s, 0, otherEnd(s, e1, v));
+    expect(shipMoveOptions(s, 0).map(o => o.from)).toEqual([e3]);
   });
   it('SF-010 a ship cannot move to or from an edge of the pirate hex', () => {
     const s = blank(); const pair = (() => {

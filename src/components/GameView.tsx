@@ -11,7 +11,7 @@ import { RulesSheet, SC_ICON, ScenarioHud } from './ScenarioPanels';
 import { CardFlow, CkDiscardModal, CkHud, CkSheet, ImproveDot, ImproveMenuRow, ckImproveInfo, type ImproveInfo, EventDie, RespondModal, ckPlayerBits, respondWaiting } from './CkPanels';
 import { BOARD_CARDS, CARD_INFO, NO_ARG_CARDS, TRACK_ABILITY, ckPickText, ckSpots, ckTap } from '@/lib/ckui';
 import type { CkPick } from '@/lib/ckui';
-import { buildBlockReason } from '@/lib/buildhint';
+import { buildBlockReason, moveShipBlockReason } from '@/lib/buildhint';
 import { chatFromOthers, unreadChat } from '@/lib/chat';
 import { useIsDesktop } from '@/lib/useDesktop';
 import { handDensity } from '@/lib/handfit';
@@ -143,6 +143,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
   const effMode: Mode = !myTurn ? null : setup ? (s.setup.step === 'settlement' ? 'settlement' : freeKind) : s.phase === 'roadBuilding' ? freeKind : bp ? mode : null;
 
   const moveOpts = useMemo(() => myTurn && s.phase === 'main' && sc ? shipMoveOptions(g, sp) : [], [s, myTurn, sp, sc]);
+  const moveShipWhy = moveShipBlockReason({ myTurn, main: s.phase === 'main', ships: s.sf.ships.filter(o => o === me).length, moved: s.sf.shipMoved, movable: moveOpts.length });
   const movableShips = useMemo(() => new Set(effMode === 'moveShip' ? moveOpts.map(o => o.from) : []), [moveOpts, effMode]);
 
   const vertexSpots = useMemo(() => {
@@ -438,9 +439,6 @@ export default function GameView({ room, send, act, error, connected }: Props) {
               <button className={'tab' + (freeKind === 'road' ? ' on' : '')} data-testid="kind-road" onClick={() => setPlaceKind('road')}>🛤️ Road</button>
               <button className={'tab' + (freeKind === 'ship' ? ' on' : '')} data-testid="kind-ship" onClick={() => setPlaceKind('ship')}>⛵ Ship</button>
             </>}
-            {myTurn && s.phase === 'main' && moveOpts.length > 0 && (
-              <button className={'tab' + (effMode === 'moveShip' ? ' on' : '')} data-testid="move-ship" onClick={() => { setSelShip(null); setMode(effMode === 'moveShip' ? null : 'moveShip'); }}>⛵ Move a ship</button>
-            )}
             {myTurn && s.phase === 'main' && s.sf.shipMoved && <span className="chip">ship moved</span>}
             {myTurn && s.phase === 'robber' && s.sf.pirateInPlay && !robberFree && s.sf.pirate !== null && (
               <button className="tab" data-testid="pirate-frame" onClick={() => act({ type: 'movePirate', hex: null })}>🏴‍☠️ Put pirate on the frame</button>
@@ -470,7 +468,7 @@ export default function GameView({ room, send, act, error, connected }: Props) {
       </div>
       {panel && s.phase !== 'over' && mine && hand && <div className="tdock" data-testid="trade-dock"><TradeComposer s={s} me={me!} hand={allCards(mine)} counter={panel === 'counter'} preset={tradeGive} act={act} onClose={closeTrade} /></div>}
       {mine && hand && <HandBar s={s} mine={mine} act={act} myTurn={myTurn} canTrade={s.phase === 'main'} onTrade={openTrade} onDevPick={setDevPick} onCards={() => setCkTab('cards')} needs={kindChooser ? FREE_KIND_HINT : mustAct ? prompt : undefined} />}
-      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} desktop={desktop} onPick={setCkPick} />}
+      {mine && hand && <Actions s={s} hand={hand} me={me!} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={setBuildNote} mode={mode} setMode={setMode} act={act} openTrade={() => openTrade()} warnEnd={!!endWarn} onCk={() => openCk('knights')} onImprove={doImprove} desktop={desktop} onPick={setCkPick} moveShip={sc ? { why: moveShipWhy, on: () => { setSelShip(null); setMode(effMode === 'moveShip' ? null : 'moveShip'); } } : undefined} />}
       {ck && mine && myTurn && s.phase === 'roll' && (ck.hands[me!] ?? []).includes('alchemy') && !flow && (
         <button className="alchbtn" data-testid="play-alchemy" onClick={() => setFlow('alchemy')}>⚗️ Play Alchemy first</button>
       )}
@@ -833,8 +831,9 @@ function useHandDiff(hand: Cards) {
   return items;
 }
 
-function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, desktop, onPick }: {
-  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; desktop?: boolean; onPick?: (p: CkPick | null) => void;
+type MoveShipCtl = { why: string; on: () => void };
+function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, desktop, onPick, moveShip }: {
+  s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; desktop?: boolean; onPick?: (p: CkPick | null) => void; moveShip?: MoveShipCtl;
 }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -854,7 +853,7 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
   );
   const blocked = (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => buildBlockReason({ label, cost: c, hand, myTurn, canBuild, spotOk: spotOk[k] });
   const devWhy = buildBlockReason({ label: 'Dev card', cost: COSTS.dev, hand, myTurn, canBuild, spotOk: true, noStock: s.devDeckCount < 1 ? 'No development cards left' : undefined });
-  if (desktop) return <DeskActions s={s} hand={hand} me={me} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={note} mode={mode} setMode={setMode} act={act} openTrade={openTrade} warnEnd={warnEnd} onCk={onCk} onImprove={onImprove} onPick={onPick} cost={cost} Cost={Cost} blocked={blocked} devWhy={devWhy} />;
+  if (desktop) return <DeskActions s={s} hand={hand} me={me} myTurn={myTurn} canBuild={canBuild} spotOk={spotOk} note={note} mode={mode} setMode={setMode} act={act} openTrade={openTrade} warnEnd={warnEnd} onCk={onCk} onImprove={onImprove} onPick={onPick} moveShip={moveShip} cost={cost} Cost={Cost} blocked={blocked} devWhy={devWhy} />;
   const kinds = [['road', 'Road', '🛤️'], ...(s.scenario !== 'base' ? [['ship', 'Ship', '⛵']] : []), ['settlement', 'Settlement', '🏠'], ['city', 'City', '🏙️']] as ['road' | 'ship' | 'settlement' | 'city', string, string][];
   const anyBuild = kinds.some(([k, l]) => !blocked(k, l, COSTS[k])) || (!s.ck && !devWhy);
   const B = ({ k, label, icon }: { k: 'road' | 'ship' | 'settlement' | 'city'; label: string; icon: string }) => {
@@ -884,6 +883,7 @@ function Actions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, a
         <div className="buildmenu" role="menu" data-testid="build-menu">
           {s.ck && onImprove && <ImproveMenuRow s={s} me={me} myTurn={myTurn} onImprove={r => { setMenu(false); onImprove(r); }} />}
           {kinds.map(([k, l, i]) => <B key={k} k={k} label={l} icon={i} />)}
+          {moveShip && <button className={'bi' + (mode === 'moveShip' ? ' on' : '') + (moveShip.why ? ' blocked' : '')} role="menuitem" data-testid="move-ship" aria-disabled={!!moveShip.why} onClick={() => { if (moveShip.why) note(moveShip.why); else { moveShip.on(); setMenu(false); } }}><span className="ai">⛵</span><span className="al">Move ship <small>(free)</small></span></button>}
           {s.ck
             ? <button className="bi" role="menuitem" data-testid="open-ck" disabled={!onCk} onClick={() => { setMenu(false); onCk?.(); }}><span className="ai">⚔️</span><span className="al">Knights</span></button>
             : <button className={'bi' + (devWhy ? ' blocked' : '')} role="menuitem" data-testid="buy-dev" aria-disabled={!!devWhy} aria-label={`Development card — costs ${cost(COSTS.dev)}`} onClick={() => { if (devWhy) note(devWhy); else { act({ type: 'buyDev' }); setMenu(false); } }}><span className="ai">📜</span><span className="al">Dev card <small>({s.devDeckCount} left)</small></span><Cost c={COSTS.dev} /></button>}
@@ -906,6 +906,7 @@ function BarIcon({ k }: { k: string }) {
       {k === 'settlement' && <><path d="M3 11 12 4l9 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>}
       {k === 'city' && <><path d="M3 20h18" /><path d="M5 20V9l5-3v14" /><path d="M10 20V5l6 3v12" /><path d="M16 20v-9h3v9" /><path d="M7 12h1M7 15h1M12.5 10h1M12.5 13h1" /></>}
       {k === 'ship' && <><path d="M3 15h18l-3 5H6z" /><path d="M12 15V4" /><path d="M12 5c4 1 6 3 6 6h-6" /></>}
+      {k === 'moveship' && <><path d="M2 16h12l-2 4H4z" /><path d="M8 16V5" /><path d="M8 6c3 1 4 3 4 5H8" /><path d="M16 9h6" /><path d="M19.5 6.5 22 9l-2.5 2.5" /></>}
       {k === 'end' && <><path d="M7 3h10" /><path d="M7 21h10" /><path d="M7 3c0 5 5 6 5 9s-5 4-5 9" /><path d="M17 3c0 5-5 6-5 9s5 4 5 9" /></>}
       {k === 'go' && <><path d="M5 5l7 7-7 7" /><path d="M13 5l7 7-7 7" /></>}
       {k === 'trade' && <><path d="M4 8h14l-3-3" /><path d="M20 16H6l3 3" /></>}
@@ -921,9 +922,9 @@ function BarIcon({ k }: { k: string }) {
   );
 }
 
-function DeskActions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, onPick, cost, Cost, blocked, devWhy }: {
+function DeskActions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMode, act, openTrade, warnEnd, onCk, onImprove, onPick, moveShip, cost, Cost, blocked, devWhy }: {
   s: ClientState; hand: Hand; me: number; myTurn: boolean; canBuild: boolean; spotOk: Record<'road' | 'ship' | 'settlement' | 'city', boolean>; note: (m: string) => void; mode: Mode; setMode: (m: Mode) => void; act: (a: Action) => void; openTrade: () => void; warnEnd?: boolean; onCk?: () => void; onImprove?: (r: ImproveInfo) => void; onPick?: (p: CkPick | null) => void;
-  cost: (c: Partial<Hand>) => string; Cost: (p: { c: Partial<Hand> }) => React.ReactElement; blocked: (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => string; devWhy: string;
+  moveShip?: MoveShipCtl; cost: (c: Partial<Hand>) => string; Cost: (p: { c: Partial<Hand> }) => React.ReactElement; blocked: (k: 'road' | 'ship' | 'settlement' | 'city', label: string, c: Partial<Hand>) => string; devWhy: string;
 }) {
   const [fly, setFly] = useState<null | 'knight' | 'imp'>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -1045,6 +1046,12 @@ function DeskActions({ s, hand, me, myTurn, canBuild, spotOk, note, mode, setMod
             </button>
           )}
           {kinds.map(([k, l, icon]) => buildBtn(k, l, icon))}
+          {moveShip && (
+            <button type="button" className={'btile' + (mode === 'moveShip' ? ' on' : '') + (moveShip.why ? ' blocked' : '')} data-testid="move-ship" aria-disabled={!!moveShip.why} aria-pressed={mode === 'moveShip'} aria-label="Move ship" title={moveShip.why || 'Move ship (free, once per turn)'} onClick={() => { if (moveShip.why) note(moveShip.why); else { moveShip.on(); setFly(null); } }}>
+              <BarIcon k="moveship" />
+              <span className="btip" role="tooltip"><b>Move ship</b><small>Free, one per turn</small></span>
+            </button>
+          )}
           <button type="button" className={'btile end' + (canEnd ? ' go' : '') + (pulse ? ' pulse' : '') + (warnEnd ? ' warn' : '')} data-testid={sbp ? 'sbp-skip' : 'end-turn'} aria-label={endLabel} title={endLabel} disabled={!canEnd} onClick={() => act({ type: 'endTurn' })}>
             <BarIcon k={canEnd && !sbp ? 'go' : 'end'} />
             <span className="btip" role="tooltip"><b>{endLabel}</b></span>

@@ -49,8 +49,8 @@ sea hex or the frame) and is not an edge of the pirate's hex (`legalSetupShip`).
 One ship per Action phase (`sf.shipMoved`), with these restrictions, all implemented in `canMoveShip` / `shipDestOk`:
 1. not a ship built/moved this turn;
 2. one of its two ends is **open** = not next to one of *your* ships or buildings (an opponent's building at the end does not close it) (SF-008);
-3. not part of a continuous line of your ships connecting two of your buildings "even if another player's building is built on that line to interrupt it" — **Engine:** the whole connected set of
-   your ships (connectivity ignores opponent buildings) is collected; if it touches ≥2 of your buildings no ship of it may move, even a branch with a free end (SF-009);
+3. not part of a continuous line of your ships connecting two of your buildings "even if another player's building is built on that line to interrupt it" — **Engine:** implied by 2: a ship with
+   an open end is the tip of its line, so it is never between two buildings. Spurs and extensions of a closed line stay movable (SF-009);
 4. not from or to an edge of the pirate hex (SF-010);
 5. the destination obeys every placement rule *with the old position vacated* (so an edge connected only via the old spot is illegal) (SF-011). Moving is free.
 
