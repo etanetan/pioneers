@@ -47,7 +47,7 @@ export const DAILY_NAMES = ['You', 'Ada (bot)', 'Bram (bot)', 'Cleo (bot)'];
 /** Winnability gate: a smart bot playing your seat must win at least this share of playouts from the start position (different bot RNGs). */
 /** Live-search breadth; scripts/daily-plan.ts raises `variants` for dates the first pass couldn't make winnable. */
 export const DAILY_CFG = { variants: 24 };
-export const DAILY_MIN_WINRATE = 0.7, DAILY_PLAYOUTS = 16, DAILY_MAX_TRIES = 4, DAILY_MAX_DEFICIT = 2;
+export const DAILY_MIN_WINRATE = 0.7, DAILY_PLAYOUTS = 32, DAILY_MAX_TRIES = 4, DAILY_MAX_DEFICIT = 2;
 
 /** Share of playouts a smart bot wins from seat 0 (proxy for "winnable with good play"). Opponents are smart bots too. */
 export function dailyWinRate(s0: GameState, playouts = DAILY_PLAYOUTS, stopAt = Infinity, seat0: BotLevel = DAILY_BOT_LEVEL): number {
@@ -95,14 +95,16 @@ function buildDailyUncached(date: string, known?: { variant: number; turn: numbe
     let s = newGame(seed, names, { scenario: mode.scenario, ck: mode.ck, rollForFirst: true, fixedDice: seed });
     const lv: Record<number, BotLevel> = {}; names.forEach((_, i) => (lv[i] = DAILY_BOT_LEVEL));
     const rnd = botRng(seed * 7919 + 13 + variant * 104729);
-    let setupDone = false, tries = 0, accepted = false;
+    let setupDone = false, tries = 0, accepted = false, seen = -1;
     for (let i = 0; i < 20000 && !accepted; i++) {
       if (s.phase === 'over') break; // a bot won between your turns: this variant ends here
       if (s.phase !== 'setup' && s.phase !== 'ports') setupDone = true;
       if (setupDone && s.phase === 'roll' && s.current === 0) {
         const vps = s.players.map(p => totalVP(s, p.id)), lead = Math.max(...vps);
         if (known) { if (s.turn === known.turn) { best = { s, wr: known.wr, variant }; accepted = true; break; } }
-        else {
+        // one look per turn: a Knight played before rolling returns to the same turn's roll phase, but a rebuild from the plan always lands on the first one
+        else if (s.turn !== seen) {
+        seen = s.turn;
         const forced = lead >= s.vpTarget - DAILY_MAX_LEAD_GAP || s.turn > mode.players * DAILY_MAX_ROUNDS;
         const eligible = s.turn > mode.players * DAILY_MIN_ROUNDS && lead >= Math.ceil(progress * s.vpTarget);
         if (eligible || forced) {

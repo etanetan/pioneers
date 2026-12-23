@@ -8,7 +8,7 @@ import { dailyBestOp, dailyBoardOp, dailyOp, roomOp } from '../server/room-servi
 import { replayTo } from '../src/engine';
 import { apply, newGame, actorFor, steal } from '../src/engine';
 import { totalVP } from '../src/engine';
-import { buildDaily, dailyMode, dailySeed, todayKey, DAILY_MODES } from '../src/bots/daily';
+import { buildDaily, dailyGate, dailyMode, dailySeed, todayKey, DAILY_MIN_WINRATE, DAILY_MODES } from '../src/bots/daily';
 import { nextBotStep, botRng, pendingActors } from '../src/bots';
 import plan from '../src/bots/daily-plan.json';
 import { rankDaily } from '../server/backend';
@@ -134,6 +134,11 @@ describe('daily game', () => {
     const a = buildDaily(first), b = buildDaily(first);
     expect(a.winRate).toBeGreaterThanOrEqual(0.7); expect(a.state.turn).toBe((plan as any)[first].turn); expect(a).toBe(b);
   });
+  it('the next 14 dailies are still winnable with TODAY\'S engine and bots (stored wr goes stale; fix: npx tsx scripts/daily-plan.ts 60)', () => {
+    const bad: string[] = [];
+    for (let i = 0; i < 14; i++) { const d = todayKey(Date.now() + i * 86400000), g = dailyGate(buildDaily(d).state); if (g < DAILY_MIN_WINRATE) bad.push(`${d}: ${g.toFixed(2)}`); }
+    expect(bad).toEqual([]);
+  }, 180_000);
   it('robber steals are deterministic: the Nth steal draws the same card no matter what else happened (main rng differs)', () => {
     const { state } = buildDaily('2026-12-17');
     const mk = (burn: number) => {
